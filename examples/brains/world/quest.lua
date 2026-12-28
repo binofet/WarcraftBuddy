@@ -96,11 +96,28 @@ local function record_of(obs, id)
   return facts
 end
 
+-- The answer for a name and a text never changes: remembered by text, then name,
+-- as word_in's is. Without it every ask cut the name's last word out anew and
+-- walked word_in's two tables twice.
+local named, named_texts = {}, 0
 local function named_in(name, text)
   if not name or not text or #name < 4 then return false end
-  if word_in(name, text) then return true end
-  local last = string.match(name, "(%a+)$")            -- "Adult Plainstrider" -> "plainstrider"
-  return last ~= nil and #last > 4 and word_in(last, text)
+  local of = named[text]
+  if not of then
+    if named_texts >= 128 then named, named_texts = {}, 0 end        -- texts of quests long done
+    of, named_texts = {}, named_texts + 1
+    named[text] = of
+  end
+  local known = of[name]
+  if known == nil then
+    if word_in(name, text) then known = true
+    else
+      local last = string.match(name, "(%a+)$")            -- "Adult Plainstrider" -> "plainstrider"
+      known = last ~= nil and #last > 4 and word_in(last, text) or false
+    end
+    of[name] = known
+  end
+  return known
 end
 
 local function unfinished_items(obs)
