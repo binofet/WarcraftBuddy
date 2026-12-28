@@ -115,6 +115,13 @@ expect(to and to.x ~= C.x, "after six minutes, 700 yd to walk: not turned back",
 to = nil
 life.recover(obs(began + 1440 + 300, 700, -1300, { units = {} }))
 expect(to and to.x == C.x, "after the time of its way on top: to the body for a while", to and to.x)
+-- Chosen by the files of before, no way named, and the files loaded anew under it: chosen again, once.
+memory.life.pick = { key = memory.life.pick.key, spot = { x = 902, y = -1517, z = 55 } }
+life.recover(obs(began + 2400 + 5, 700, -1300, { units = {} }))
+local anew = memory.life.pick
+expect(anew.spot and anew.spot.way == 700, "one without its way from before the load: chosen anew", anew.spot and anew.spot.way)
+life.recover(obs(began + 2400 + 6, 700, -1300, { units = {} }))
+expect(memory.life.pick == anew, "and then kept")
 wb.path = nil
 memory.life = { died = true, ghost_at = 100, pick = 7 }
 expect(pcall(life.recover, obs(2000, 902, -1514)), "an odd thing in memory: no fault")

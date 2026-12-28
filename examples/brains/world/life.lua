@@ -138,7 +138,10 @@ local function healer_pick(obs, s)
   local n = 0
   for _ in pairs(type(s.passed) == "table" and s.passed or {}) do n = n + 1 end
   local key = string.format("%d %.0f %.0f %d", obs.map, c.x, c.y, n)
-  if type(s.pick) ~= "table" or s.pick.key ~= key then
+  -- One chosen before the ways were planned (to 28 Dec, 05:22) names none, and the turn back to the body came after six
+  -- minutes as before: Bertok, a ghost from 04:51, turned round on its way with the new files loaded. Chosen anew.
+  local old = type(s.pick) == "table" and type(s.pick.spot) == "table" and type(s.pick.spot.way) ~= "number"
+  if type(s.pick) ~= "table" or s.pick.key ~= key or old then
     if type(s.picking) ~= "table" or s.picking.key ~= key then s.picking = { key = key, ways = {} } end
     local spot, first = include("healers").pick(obs, travel.side(obs), c, s.passed, s.picking.ways)
     if spot == "planning" then return spot end
