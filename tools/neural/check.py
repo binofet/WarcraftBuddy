@@ -271,6 +271,91 @@ with tempfile.TemporaryDirectory() as folder:
     assert both.shape == (2,) and torch.isfinite(both).all()
 print("serve.py withholds advice a refusal head expects refused, and only then")
 
+# The verdict of a run by coin: whole matches only, each life's yield in its own arm, matches as the unit.
+import verdict
+
+
+def lived(guid, rates, starts, played, refuse=()):
+    """A character who yields rates[on] a second, in one amount a second, and presses once a second."""
+    lives = [dict(guid=guid, life=k + 1, on=on, tick=t, time_ms=1000 * t, map=489) for k, (t, on) in enumerate(starts)]
+    t = np.arange(starts[0][0], played[-1][1] // 1000)
+    on = np.array([[o for a, o in starts if a <= x][-1] for x in t])
+    return lives, dict(guid=guid, played=played, time=1000 * t + 500, amount=np.array(rates, "f8")[on], pressed=1000 * t + 500,
+                       refused=np.isin(t, refuse), advised=on == 1, fight=np.ones(len(t), bool))
+
+
+# The first match runs already when the dealing begins (life 1), the last never ends for the second character.
+one = lived(1, (100, 110), [(50, 1), (120, 0), (200, 1), (320, 0), (400, 1)], [(40000, 100000, {1, 2}), (121000, 300000, {1, 2}), (321000, 500000, {1, 2})], refuse=(130, 131, 210))
+two = lived(2, (50, 55), [(50, 0), (120, 1), (210, 0), (320, 1), (430, 0)], [(40000, 100000, {1, 2}), (121000, 300000, {1, 2}), (321000, 500000, {1, 2})])
+got = verdict.judge([one[1], two[1]], one[0] + two[0])
+assert got["matches"] == 2 and got["lives"] == [4, 4], got
+# Match 2: without 79 s at 100 and 90 s at 50; with 100 s at 110 and 89 s at 55. Match 3: 79, 70 s without; 100, 109 s with.
+without, advised = (79 * 100 + 90 * 50 + 79 * 100 + 70 * 50) / 318, (100 * 110 + 89 * 55 + 100 * 110 + 109 * 55) / 398
+assert abs(got["yield"]["without"] - without) < 1e-9 and abs(got["yield"]["advised"] - advised) < 1e-9, (got, without, advised)
+assert got["refused"]["presses"] == [318, 398] and got["refused"]["without"] == 2 / 318 and got["refused"]["advised"] == 1 / 398, got
+assert verdict.judge([one[1], two[1]], one[0] + two[0], limit=1)["matches"] == 1
+rate, gap, se = verdict.ratio_gap(np.array([[10., 12], [20, 24], [30, 36]]), np.array([[1., 1], [2, 2], [3, 3]]))
+assert rate.tolist() == [10, 12] and gap == 2 and se < 1e-9                  # Every match says the same.
+# Two standard errors hold what they say: no difference, and beyond them about once in twenty.
+rng, beyond = np.random.default_rng(1), 0
+for _ in range(1000):
+    den = rng.uniform(1, 3, (30, 2))
+    _, gap, se = verdict.ratio_gap(den * 5 + rng.normal(0, 1, (30, 2)), den)
+    beyond += abs(gap) > 2 * se
+assert 0.03 < beyond / 1000 < 0.09, beyond
+print("verdict.py compares lives with and without advice over whole matches, with matches as the unit")
+
+# A run by coin, start to end, with stand-in characters: recorded and advised from the start, judged after each
+# match, ended at the number set beforehand and never sooner for a good result; whatever ends it, all is switched off.
+import json
+import arms_run
+
+
+class Group:
+    """Two characters in one endless row of matches of 600 s; a recording ends by itself after 1,000 s."""
+
+    def __init__(self, errors_at=None):
+        self.now, self.sent, self.advice, self.recorded, self.errors_at = 0.0, [], {}, {}, errors_at
+
+    def sleep(self, s):
+        self.now += s
+
+    def ctl(self, name, *words):
+        self.sent.append((name, *words))
+        if words == ("bg",):
+            return f"battleground type 2: in progress, map 489, alliance, {int(self.now % 600)} s elapsed"
+        if words == ("brain",):
+            return f"lua_errors={int(self.errors_at is not None and self.now > self.errors_at)}\nadvice={self.advice.get(name, 'off')}\n"
+        if words == ("record",):
+            return f"recording={'yes' if self.now - self.recorded.get(name, -9999) < 1000 else 'no'}\n"
+        if words[:3] == ("brain", "input", "advice"):
+            self.advice[name] = words[3]
+        elif words[0] == "record" and words[1] != "stop":
+            assert not os.path.exists(words[1]) and os.path.isdir(os.path.dirname(words[1]))
+            self.recorded[name] = self.now
+        return "level=60\n"
+
+
+def arms_go(more=0.0, matches=3, alive=lambda: True, **how):
+    group = Group(**how)
+    with tempfile.TemporaryDirectory() as folder:
+        judge = lambda: dict(matches=int(group.now // 600), refused=dict(presses=[1000, 1000], without=0.04, advised=0.04 + more, more=more, two_se=1))
+        run = arms_run.Run(["a", "b"], folder, os.path.join(folder, "rec"), matches, judge, alive, hours=5, ctl=group.ctl, clock=lambda: group.now, sleep=group.sleep)
+        why = run.run()
+        events = [json.loads(line) for line in open(os.path.join(folder, "run.jsonl"))]
+    assert group.advice == dict(a="off", b="off") and group.sent.count(("a", "record", "stop")) == group.sent.count(("b", "record", "stop")) == 1
+    assert events[-1]["event"] == "end" and events[-1]["why"] == why and set(events[-1]["advice"].values()) == {"off"}
+    return why, events, group
+
+
+why, events, group = arms_go(more=-0.03)
+assert why == "matches" and events[-1]["matches"] == 3 and 1800 < group.now < 2000 and [e["event"] for e in events].count("next recording") == 2
+assert arms_go(more=0.03)[:1] == ("advised presses are refused more often",) and arms_go(more=0.03)[1][-1]["matches"] == 2
+assert arms_go(more=0.01)[0] == "matches"                                    # Within the noise of a thousand presses.
+assert arms_go(errors_at=700)[0].endswith("lua_errors 1") and arms_go(alive=lambda: False)[0] == "the service is gone"
+assert arms_go(matches=99)[0] == "hours"
+print("arms_run.py runs advice by coin to a number of matches set beforehand, stops for harm, and switches all off")
+
 # Matches are told apart by who played in them, also when two run at once; both sides of one are one, whichever
 # recording saw it start; the same players again later are another match.
 assert train.matches([[(0, 100, {1, 2, 9}), (150, 300, {1, 2, 9})],      # Two matches, one after the other.
