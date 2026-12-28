@@ -316,3 +316,10 @@ expect(r.show.about_turns('Hunta') == 3 and isinstance(r.show.turns, dict), 'the
 r.camera('Hunta', 1)
 r.go(12)
 expect(not any('failed' in str(x) for x in r.show.sent), 'a due glance with the real reading does not fail', r.show.sent)
+# The switcher's one file for all its cameras: each slot follows its own lane; a file nobody writes any more says nothing.
+one = os.path.join(tempfile.mkdtemp(), 'on-air.json')
+json.dump({'version': 1, 'at': 1000.0, 'on_air': 'WB_A', 'lanes': {'WB_A': {'character': 'Hunta', 'camera': '1', 'since': 990.0, 'preparing': None},
+          'WB_B': {'character': None, 'camera': None, 'since': None, 'preparing': None}}}, open(one, 'w'))
+expect(C.slot_state(one + '#WB_A', 1002) == ('Hunta', 1, 990.0, True), 'a lane of the switcher', C.slot_state(one + '#WB_A', 1002))
+expect(C.slot_state(one + '#WB_B', 1002) is None and C.slot_state(one + '#WB_C', 1002) is None, 'an empty or missing lane is nobody')
+expect(C.slot_state(one + '#WB_A', 1040) is None, 'an old file is nobody')

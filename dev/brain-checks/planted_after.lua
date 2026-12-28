@@ -23,6 +23,7 @@ local function scene(name, class, at, opt)
     path = function(x, y) return { length = math.sqrt(x * x + y * y), partial = false, points = {} } end }, { __index = function() return none end })
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  include("exit_reach").OUT = {}   -- the fight is played about 0 0, where the way out of the Underbog lies
   on_input("instance ubog")
   memory.woke, memory.inside, memory.shop = "used", true, false
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 9, down = {} }

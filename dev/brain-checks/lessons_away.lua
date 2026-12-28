@@ -100,6 +100,7 @@ W.x, W.y = 1269, -4899 run(20)
 expect(not has("landed"), "aboard, on the other map: not landed yet", all())
 W.x, W.y, W.aboard = 1331, -4649, nil memory.life.ride = nil run(5)
 expect(has("landed") and memory.errands.job and memory.errands.job.entry == FAR_TEACHER, "set down: to the one nearest the tower", all())
+expect(memory.errands.job.trip.flew, "set down by the ship: what can be walked in the time is worth it, as after a flight (training_trip.lua)")
 
 -- When nobody sails.
 world({ shut = true }) expect(not run(200, far), "the gate shut: nobody", all())
@@ -240,6 +241,9 @@ expect(step(9000, function() return W.rides > 0 and not far() end) and not learn
 jeweller() W.trades.input("trade jewelcrafting") step(60, far) step(3)
 start_up() W.trades = include("trades") W.trades.picks = true
 expect(step(900, function() return not far() end) and learnt() and W.map == 1, "a restart over there: the lesson, and home", all())
+jeweller() memory.trades = { job = { craft = "Alchemy", lesson = "Apprentice Alchemist", need = "learn", line = 171, entry = 11042, at = { entry = 11042, map = 1, x = 6900, y = 500, z = 8 }, since = W.t } }
+W.trades.input("trade jewelcrafting")
+expect(step(1500, function() return W.rides > 0 and not far() end) and learnt() and has("Alchemy is no craft of ours now"), "on the way to another craft's teacher as the order comes: that way is left", all())
 jeweller({ map = 0, x = -900, y = -3500 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("the craft waits: no ride to a teacher from here"), "from the Eastern Kingdoms: no one ride, said", all())
 jeweller({ money = 100 }) W.trades.input("trade jewelcrafting") step(200)

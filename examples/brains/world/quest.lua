@@ -2297,9 +2297,13 @@ local function round(obs, go)
   -- never once done, they ran to and fro on the roof over them (27 Dec: 239 of 670 bouts of turning about, noon to 17:44).
   -- What lies under water is hunted from the surface: only a way that ends well above that, too, is none (the fourth
   -- sapphire, 3.9 yards deep in the cave: Rexxar). Nor where a lift leads.
-  if not goal.complete and goal.z and not goal.asked and obs.tick % 8 == 0 and apart(goal, obs) < BELOW_FLAT then
+  if not goal.complete and goal.z and not goal.asked and obs.tick % 8 < 4 and apart(goal, obs) < BELOW_FLAT then
     local height
     goal.asked, height = reaches_taker(obs, goal)
+    -- The planner works on one question at a time, and the walk's own put ours out: asked in between, the answer took 30 to
+    -- 40 seconds of running to and fro (27 Dec, 18:20 to 19:00). So for a second out of two only ours is asked, and the
+    -- body goes on as it was: of 45,600 slow plans that day 99 in 100 took less than half a second.
+    if not goal.asked then return true end
     if goal.asked == "no" then
       local _, surface
       if wb.water then _, surface = wb.water(goal.x, goal.y, goal.z) end

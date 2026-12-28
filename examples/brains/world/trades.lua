@@ -507,6 +507,17 @@ function M.step(obs, reach)
   end
   local list = crafts(obs, t)
   if t.job and t.job.item then list = { { spell = t.job.craft, line = 0, level = 1, goods = true } } end
+  -- A way begun for a craft we no longer take up. Nothing below looks at it, and it held up every other: Elntok had set
+  -- out for a teacher of Alchemy when Jewelcrafting was ordered, landed by the Exodar and went nowhere for 40 minutes
+  -- (27 Dec, 18:14).
+  if t.job then
+    local ours = false
+    for _, craft in ipairs(list) do ours = ours or craft.spell == t.job.craft end
+    if not ours then
+      wb.log("trade: " .. t.job.craft .. " is no craft of ours now: that way is left")
+      t.job, t.quick = nil, nil
+    end
+  end
   for _, craft in ipairs(list) do
     local able = craft.goods or known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)

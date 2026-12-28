@@ -214,6 +214,16 @@ local function tooled(obs, r)
   return true
 end
 
+-- The skill a plant asks of who mills it, by its item level: the game's own steps. The client does not tell the skill, and
+-- a beginner's first order was twenty Swiftthistle, which ask for 25 (27 Dec).
+local STEPS = { { 42, 175 }, { 32, 125 }, { 22, 75 }, { 15, 25 }, { 0, 1 } }
+function M.mills(entry)
+  local f, s = wb.item(entry), skills()[773]
+  if not f or not s then return false end
+  for _, x in ipairs(STEPS) do if (f.item_level or 0) >= x[1] then return s.value >= x[2] end end
+  return false
+end
+
 -- Something to break up for what is in it: gear nobody of us wears, five of a plant or an ore.
 local function rubble(obs, w, b)
   local errands, need = include("errands"), asked_for(obs)
@@ -221,7 +231,7 @@ local function rubble(obs, w, b)
     local f = not i.worn and not need[i.entry] and not protect.keep(obs, i) and not blocked(obs, w.refused, i.entry) and wb.item(i.entry)
     if f then
       if b.breaks[DISENCHANT] and i.quality == 2 and (f.class == 2 or f.class == 4) and errands.junk(obs, i) then return b.breaks[DISENCHANT], i, 1 end
-      if b.breaks[MILL] and f.class == 7 and f.subclass == 9 and (i.count or 1) >= 5 then return b.breaks[MILL], i, 5 end
+      if b.breaks[MILL] and f.class == 7 and f.subclass == 9 and (i.count or 1) >= 5 and M.mills(i.entry) then return b.breaks[MILL], i, 5 end
       if b.breaks[PROSPECT] and f.class == 7 and f.subclass == 7 and (i.count or 1) >= 5 and string.find(f.name or "", " Ore$") then return b.breaks[PROSPECT], i, 5 end
     end
   end

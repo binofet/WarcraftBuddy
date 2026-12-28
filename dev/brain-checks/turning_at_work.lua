@@ -9,18 +9,29 @@ end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, spots, level, route, water, asks = {}, {}, 22, nil, nil, 0
+-- The client's planner: with `slow` ticks to a plan, one at a time; the walk's questions (walked) put ours out.
+local slow, begun, tick = nil, nil, 0
 wb = setmetatable({ log = function(t) said[#said + 1] = t end, quest = function() return { level = level } end,
   object_spawns = function() return spots end, water = function() if water then return 4, water, -30 end end,
-  path = function() asks = asks + 1 return route end }, { __index = function() return function() end end })
+  path = function()
+    if slow then
+      begun = begun or tick
+      if tick - begun < slow then return nil, "planning" end
+      begun = nil
+    end
+    asks = asks + 1
+    return route
+  end }, { __index = function() return function() end end })
 memory = {}
 local quest = include("quest")
 local function heard(what) local n = 0 for _, l in ipairs(said) do if string.find(l, what, 1, true) then n = n + 1 end end return n end
 -- The body goes 1.75 yards a tick: to the quest's work, or, with none, to other work at `other`. The most about-turns in
 -- ten seconds, all of them, and the ticks spent on the quest.
 local function play(ticks, body, other, mates)
-  memory, said, asks = {}, {}, 0
+  memory, said, asks, begun = {}, {}, 0, nil
   local turns, most, dir, worked = {}, 0, nil, 0
   for t = 1000, 1000 + ticks do
+    tick = t
     local party = {}
     for i, m in ipairs(mates or {}) do
       local d = math.abs(body.x - m.x)
@@ -29,7 +40,7 @@ local function play(ticks, body, other, mates)
     local to
     local o = { tick = t, map = 1, x = body.x, y = 0, z = body.z, level = 20, class = 1, race = 2, moving = body.moving or false, move_remaining = 20, health = 100, max_health = 100, units = {}, objects = {}, party = party,
                 items = {}, errands = {}, presses = {}, auras = {}, quests = { { id = 6563, complete = false, objectives = { { kind = "gameobject", id = 178184, have = 0, need = 20, done = false } } } } }
-    if quest.round(o, function(_, goal, within) if math.abs(goal.x - body.x) <= within and math.abs(goal.z - body.z) < 12 then return "there" end to = goal.x return "going" end) then worked = worked + 1
+    if quest.round(o, function(_, goal, within) begun = nil if math.abs(goal.x - body.x) <= within and math.abs(goal.z - body.z) < 12 then return "there" end to = goal.x return "going" end) then worked = worked + 1
     else to = other end
     body.moving = to ~= nil and math.abs(to - body.x) > 1.75
     if body.moving then
@@ -65,6 +76,13 @@ route = { partial = true, points = { { 20, 0, 28 } } }
 most, all, worked = play(2000, { x = 20, z = 28 }, 20)
 expect(worked <= 24 and heard("is on another level, no way there") == 3, "under the floor: each place asked once, and left", worked .. ", " .. heard("on another level"))
 expect(asks == 3, "with one way planned for each", asks)
+slow = 2
+most, all, worked = play(2000, { x = 20, z = 28 }, 20)
+expect(worked <= 36 and heard("is on another level, no way there") == 3, "half a second to a plan: the answer comes all the same", worked .. ", " .. heard("on another level"))
+slow = math.huge
+most, all, worked = play(400, { x = 20, z = 28 }, 20)
+expect(worked < 300 and heard("on another level") == 0, "no answer ever: walked to its end between the questions", worked)
+slow = nil
 local function kept(what)
   most, all, worked = play(100, { x = 20, z = 28 }, 20)
   expect(heard("is on another level") == 0, what, said[1])
