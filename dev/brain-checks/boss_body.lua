@@ -126,4 +126,22 @@ local said = gone("opened")
 expect(#opened == 1 and string.find(said, "opened once", 1, true) and not string.find(said, "left closed", 1, true), "opened, a roll still on: not called closed", said)
 said = gone("no way")
 expect(#opened == 0 and string.find(said, "left closed: no way to it, tried once", 1, true), "no way to him: closed, and why", said)
+-- The server's mark and nobody in view who fights is no fight (Rattlegore, 28 December 2026, 07:18:28).
+do
+  local function opens(more, in_combat)
+    local C, looted = include("camp"), nil
+    memory = {}
+    wb.loot = function(g) looted = g end
+    local o = { tick = 50, guid = "me", in_combat = in_combat ~= false, free_slots = 2, quests = {}, party = {}, items = {}, x = 0, y = 0, z = 0, moving = false,
+                units = { { guid = "f1", entry = 6243, dead = true, health = 0, lootable = true, hostile = true, unit_flags = 0x80000, distance = 3, x = 3, y = 0, z = 0 }, more } }
+    C.loot(o)
+    return looted, C.closed(o, o.units[1])
+  end
+  local got, why = opens()
+  expect(got == "f1", "marked, nobody fights: the body is opened", tostring(why))
+  got, why = opens({ guid = "f3", entry = 1, name = "one who fights", hostile = true, health = 100, max_health = 100, unit_flags = 0x80000, distance = 50, x = 50, y = 0, z = 0, level = 24 })
+  expect(got == nil and why == "in a fight", "an enemy in the fight: not", tostring(why))
+  got = opens({ guid = "f4", entry = 2, name = "Rat", hostile = false, health = 9, max_health = 9, unit_flags = 0x80000, distance = 50, x = 50, y = 0, z = 0, level = 1 })
+  expect(got == "f1", "a Rat in it: opened", tostring(got))
+end
 if bad > 0 then error("failed: " .. bad) end

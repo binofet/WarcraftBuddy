@@ -12,12 +12,21 @@
 -- Mana-Tombs, 2026-12-26 23:35:34, from the recording: our hunter's trap caught a
 -- Spider of level 1; from then on hunter and healer were in combat, and the tank lay
 -- dead beside them for over ten minutes.)
+--
+-- A critter never comes and never lets go, so it is not waited for: at once when nobody else fights, before the
+-- party goes on, which waits for who is at it (`going`, party.lua). And it is remembered from the fight: with the
+-- fallen of a pull about, one 45 yards off is not among the units we are shown. (Scholomance, 28 December 2026,
+-- from the recordings: two Rats by the first hall, caught in our spells at 06:12:34 and 09:46:19, held four of
+-- Maldan's five in combat until one of them died at 07:45:44, and four of Sevdan's, the longest for
+-- three hours. "Nobody in view who fights" was said after fight upon fight, and Malsyn left Rattlegore's body closed.)
 local field = include("field")
 local M = {}
 
 local LETS_GO = 40    -- ticks: the server's ten seconds for one that has lost us
 local RANGE = 30      -- yards: what our shooters' spells and shots reach (Spell.dbc)
 
+local VIEW = 60       -- yards: as far as units are shown to us (contract.h, kViewYards)
+local FAILED = 120    -- ticks: thirty seconds and no nearer is a way that failed (party.lua, wb.approach)
 local CRITTER = 8     -- the creature type (CreatureType.dbc)
 
 local function critter(u)
@@ -76,24 +85,85 @@ local function seen_at(obs, at)
   return false
 end
 
+-- And on the straight way there? Looked at every ten yards: nobody notices from nearer than five (field.lua).
+local function way_seen(obs, u)
+  local d = field.gap(obs, u)
+  for i = 1, math.floor(d / 10) do
+    local part = 10 * i / d
+    if seen_at(obs, { guid = "way", x = obs.x + (u.x - obs.x) * part, y = obs.y + (u.y - obs.y) * part, z = obs.z + (u.z - obs.z) * part }) then return true end
+  end
+  return seen_at(obs, u)
+end
+
+-- The critters in the fight, by guid, where each was seen last; forgotten when dead or at peace, or when we are out of it.
+local function note(obs)
+  local list = memory.critters_hold
+  if not obs.in_combat or obs.dead or obs.ghost then memory.critters_hold = nil return {} end
+  if type(list) ~= "table" then list = {} memory.critters_hold = list end
+  for _, u in ipairs(obs.units or {}) do
+    if u.guid and critter(u) then
+      if u.dead or (u.health or 0) <= 0 or not field.in_fight(u) then list[u.guid] = nil
+      else
+        local was = list[u.guid]
+        list[u.guid] = { x = u.x, y = u.y, z = u.z, name = u.name or tostring(u.entry), no = type(was) == "table" and was.no or nil }
+      end
+    end
+  end
+  return list
+end
+
+-- The nearest of those not among the units shown: walked to where it was. True when this tick went to it.
+local function go_back(obs, list, say)
+  local shown, near, guid = {}, nil, nil
+  for _, u in ipairs(obs.units) do shown[u.guid] = true end
+  for g, c in pairs(list) do
+    if type(c) == "table" and type(c.x) == "number" and type(c.y) == "number" and type(c.z) == "number" and not shown[g] and not c.no then
+      local d = field.gap(obs, c)
+      if d <= VIEW and (not near or d < near.d) then near, guid = { guid = g, x = c.x, y = c.y, z = c.z, d = d, name = c.name }, g end
+    end
+  end
+  if not near then return false end
+  if near.d <= 5 then list[guid] = nil return false end      -- there, and it is not: gone or dead
+  if way_seen(obs, near) then return false end
+  local c = list[guid]
+  -- Tried on this very walk, and nearer since? Taken up again later, it is counted afresh.
+  if type(c.d) ~= "number" or type(c.at) ~= "number" or type(c.tick) ~= "number" or obs.tick - c.tick > 1 or obs.tick < c.tick or near.d < c.d - 1 then c.d, c.at = near.d, obs.tick end
+  c.tick = obs.tick
+  if obs.tick - c.at >= FAILED or not obs.moving and not wb.move_to(near.x, near.y, near.z) then c.no = true return false end      -- no way there: not again
+  if memory.back_to ~= guid then
+    memory.back_to = guid
+    say(obs, string.format("%s, %.0f yards off, was in the fight and holds us in combat: back to it", near.name, near.d))
+  end
+  return true
+end
+
+-- At a critter that holds us, or on the way: the party waits for us.
+function M.going(obs)
+  local at = memory.at_critter
+  return type(at) == "number" and obs.tick >= at and obs.tick - at < 6      -- as chance.lua's own word for the same
+end
+
 -- True when this tick went to it. `shoots`: we are one of those who shoot.
 function M.step(obs, foes, shoots, fight, say, healer)
   let_be(obs, foes, say)
+  local kept = note(obs)
   if #foes > 0 or not obs.in_combat or obs.dead or obs.ghost then memory.held_by = nil return false end
   local h = memory.held_by
   if type(h) ~= "table" or type(h.since) ~= "number" or obs.tick < h.since then h = { since = obs.tick } memory.held_by = h end
-  if obs.tick - h.since < LETS_GO then return false end
-  local ours, list, at, small = field.ours(obs), {}, nil, nil
+  local ours, list, at, small, others = field.ours(obs), {}, nil, nil, false
+  local early = obs.tick - h.since < LETS_GO
   for _, u in ipairs(obs.units) do
     if holds(u, ours) then
       list[#list + 1] = string.format("%s, %.0f yards off", u.name or tostring(u.entry), u.distance or 0)
-      if shoots and not M.evades(u) and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
+      others = others or not critter(u)
+      if shoots and not (early and not critter(u)) and not M.evades(u) and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
          not (wb.sight and wb.sight(u.guid) == false) then at = u end
-      if critter(u) and (healer ~= true or obs.tick - h.since >= 2 * LETS_GO) and (not small or u.distance < small.distance) and
-         not seen_at(obs, u) then small = u end
+      if critter(u) and (healer ~= true or not early) and (not small or u.distance < small.distance) and
+         not way_seen(obs, u) then small = u end
     end
   end
-  if not h.said or (#list > 0 and h.said == "none") then
+  if early and (others or healer == true) then return false end      -- a fight not over yet, or let go by itself
+  if not early and (not h.said or (#list > 0 and h.said == "none")) then
     h.said = #list > 0 and "some" or "none"
     say(obs, "still in combat ten seconds after the fight: " .. (#list > 0 and table.concat(list, "; ") or "nobody in view who fights"))
   end
@@ -101,9 +171,11 @@ function M.step(obs, foes, shoots, fight, say, healer)
     if (small.distance or 99) <= RANGE and (shoots or small.distance <= 5) and not (wb.sight and wb.sight(small.guid) == false) then at = small
     else
       if not obs.moving and not wb.approach(small.guid, 3) then return false end
+      memory.at_critter = obs.tick
       return true
     end
   end
+  if not at and not small and not others and go_back(obs, kept, say) then memory.at_critter = obs.tick return true end
   if not at then return false end
   if obs.moving then wb.stop() end
   fight(obs, at)

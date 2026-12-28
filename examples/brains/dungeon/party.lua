@@ -9230,7 +9230,7 @@ local function hello(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
-                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening") or party.single and include("chance").busy(obs)) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening") or include("held_by").going(obs) or party.single and include("chance").busy(obs)) and 1 or 0,
                            include("hold").word(obs),
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or

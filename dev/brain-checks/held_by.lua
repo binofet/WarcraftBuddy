@@ -43,7 +43,45 @@ expect(run(60, { spider({ distance = 20, x = 20 }) }, { melee = true }) == true 
 expect(run(60, { spider({ distance = 3, x = 3 }) }, { melee = true }) == true and shot > 0, "and struck", shot)
 expect(run(60, { spider({ unit_flags = 0 }) }) == false and walked == 0, "one at peace: left alone", walked)
 expect(run(60, { spider(), fish({ guid = "f2", unit_flags = 0, distance = 60, x = 60, z = 0, level = 65 }) }) == false and walked == 0, "where another would notice us: not", walked)
-expect(run(60, { spider() }, { healer = true, melee = true }) == false and walked == 0, "the healer: not at once", walked)
+expect(run(30, { spider() }, { healer = true, melee = true }) == false and walked == 0, "the healer: not at once", walked)
+expect(run(3, { spider() }) == true and walked > 0 and #said == 0, "the others at once: it never lets go", walked)
+expect(run(30, { spider(), fish() }) == false and walked == 0 and shot == 0, "not while an enemy fights beside it", walked .. " " .. shot)
+expect(run(60, { spider(), fish({ guid = "f2", unit_flags = 0, distance = 24, x = 24, z = 0, level = 1 }) }) == false and walked == 0, "nor past one on the way who would notice us", walked)
+-- Seen in the fight, and not among the units shown after it (Scholomance, 28 December 2026, 09:46:19).
+do
+  local function rats(o)
+    o = o or {}
+    local went, holding = nil, false
+    said, shot, walked, memory = {}, 0, 0, { critters_hold = o.shape and 7 or nil }
+    wb = setmetatable({ log = function() end, sight = function() return true end, creature = function(e) return { type = e == 14881 and 8 or 7 } end,
+      move_to = function(x, y) went = x .. " " .. y return not o.no_way end }, { __index = function() return function() end end })
+    local M, x = include("held_by"), 0
+    for t = 1, o.ticks or 40 do
+      local fight = t <= 10
+      local units = fight and { spider({ unit_flags = 0x80000, distance = 26, x = 26 }), fish({ distance = 5, x = 5, z = 0 }) } or o.after or {}
+      if fight and o.dies and t > 5 then units[1].dead, units[1].health = true, 0 end
+      x = fight and 0 or o.far or -20
+      local ob = { tick = t, time = t / 4, guid = "me", in_combat = not (o.free and t > 10), dead = false, ghost = false, party = {}, units = units, x = x, y = 0, z = 0, moving = false, level = 55 }
+      M.step(ob, fight and { units[2] } or {}, true, function() shot = shot + 1 end, function(_, s) said[#said + 1] = s end, false)
+      holding = M.going(ob)
+    end
+    return went, holding
+  end
+  local went, holding = rats()
+  expect(went == "26 0" and holding, "a critter of the fight, not shown any more: back to it, and the party waits", tostring(went) .. " " .. tostring(holding))
+  expect(#said >= 1 and said[1]:find("Spider, 46 yards off, was in the fight and holds us in combat: back to it", 1, true), "said once", table.concat(said, "|"))
+  expect(rats({ dies = true }) == nil, "it died in the fight: no")
+  expect(rats({ free = true }) == nil, "we are out of combat: no")
+  expect(rats({ far = -60 }) == nil, "farther than we are shown anything: no")
+  expect(rats({ after = { fish({ guid = "f2", unit_flags = 0, distance = 20, x = 0, z = 0, level = 55 }) } }) == nil, "past an enemy: no")
+  went, holding = rats({ no_way = true })
+  expect(went and not holding, "no way there: asked once, nobody waits", tostring(went) .. " " .. tostring(holding))
+  went, holding = rats({ ticks = 100 })
+  expect(holding, "on the way for twenty seconds: still waited for", tostring(holding))
+  went, holding = rats({ ticks = 200 })
+  expect(went and not holding, "thirty seconds and no nearer: given up, nobody waits for ever", tostring(holding))
+  expect(pcall(rats, { shape = true }), "memory of another shape: no error")
+end
 expect(run(90, { spider() }, { healer = true, melee = true }) == true and walked > 0, "nobody else has done it: the healer too", walked)
 -- One that mended itself whole for want of a way to us is let be: it goes home once
 -- nobody touches it (Degdan's five, Shadowfang Keep, 2026-12-27 15:48:26 to 16:09:16).
