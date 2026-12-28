@@ -26,6 +26,7 @@ function M.title(line) return M.CRAFTS[line] or M.FIELD[line] end
 -- The tool each wants in the bags from the first piece on. (Which recipe wants which the client does not say yet.)
 M.TOOLS = { [164] = 5956, [202] = 5956, [755] = 20815, [773] = 39505 }
 -- Tools a craftsman makes for itself, an enchanter's rods and an engineer's spanner: one is enough.
+local SPANNER = 6219
 M.ONCE = { [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207] = true, [6219] = true }
 local FITS = { [393] = { [165] = true }, [186] = { [164] = true, [202] = true, [755] = true }, [182] = { [171] = true, [773] = true } }     -- what one gathers, and who works it
 local CREATE, ENCHANT, DISENCHANT, PROSPECT, MILL, FOCUS = 24, 53, 99, 127, 158, 8
@@ -211,6 +212,12 @@ local function place_for(obs, w, id)
 end
 -- Its tools are in the bags, as far as the client says which.
 local function tooled(obs, r)
+  -- An older client does not say what a recipe needs; every enchantment needs a rod (24 of 24 tries refused in an hour, 27 Dec).
+  if not r.told and not r.makes then
+    local rod = false
+    for _, i in ipairs(all(obs)) do rod = rod or i.entry ~= SPANNER and M.ONCE[i.entry] or false end
+    if not rod then return false end
+  end
   for _, t in ipairs(r.tools) do
     local has = false
     for _, i in ipairs(all(obs)) do
@@ -232,13 +239,20 @@ function M.mills(entry)
   return false
 end
 
+-- And the skill to disenchant a piece, by its item level: the same for all 2,900 green ones of the published item table.
+local PARTS = { { 130, 325 }, { 102, 275 }, { 61, 225 }, { 56, 200 }, { 51, 175 }, { 46, 150 }, { 41, 125 }, { 36, 100 }, { 31, 75 }, { 26, 50 }, { 21, 25 }, { 0, 1 } }
+local function parts(f)
+  local s = skills()[333]
+  for _, x in ipairs(PARTS) do if (f.item_level or 0) >= x[1] then return s ~= nil and s.value >= x[2] end end
+end
+
 -- Something to break up for what is in it: gear nobody of us wears, five of a plant or an ore.
 local function rubble(obs, w, b)
   local errands, need = include("errands"), asked_for(obs)
   for _, i in ipairs(all(obs)) do
     local f = not i.worn and not need[i.entry] and not protect.keep(obs, i) and not blocked(obs, w.refused, i.entry) and wb.item(i.entry)
     if f then
-      if b.breaks[DISENCHANT] and i.quality == 2 and (f.class == 2 or f.class == 4) and errands.junk(obs, i) then return b.breaks[DISENCHANT], i, 1 end
+      if b.breaks[DISENCHANT] and i.quality == 2 and (f.class == 2 or f.class == 4) and parts(f) and errands.junk(obs, i) then return b.breaks[DISENCHANT], i, 1 end
       if b.breaks[MILL] and f.class == 7 and f.subclass == 9 and (i.count or 1) >= 5 and M.mills(i.entry) then return b.breaks[MILL], i, 5 end
       if b.breaks[PROSPECT] and f.class == 7 and f.subclass == 7 and (i.count or 1) >= 5 and string.find(f.name or "", " Ore$") then return b.breaks[PROSPECT], i, 5 end
     end
