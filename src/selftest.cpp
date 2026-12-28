@@ -3576,6 +3576,31 @@ void test_relay() {
   });
   CHECK(bus_ctl(a + "/bob.sock", "status", 3000, &got, &error) && got == std::string(50000, 'x'));
   answer.join();
+  // A camera here has a character there send its pictures; the socket it names is one of this side.
+  const int camera = bound(a + "/camera.view");
+  std::thread pictures([&] {
+    uint8_t in[512];
+    sockaddr_un at{};
+    socklen_t len = sizeof at;
+    const ssize_t n = recvfrom(bob, in, sizeof in, 0, reinterpret_cast<sockaddr*>(&at), &len);
+    const std::string text(reinterpret_cast<char*>(in) + 20, n > 20 ? static_cast<size_t>(n) - 20 : 0);
+    CHECK(text.rfind("spectate on " + b + "/view-", 0) == 0 && text.ends_with(" packets"));
+    if (text.size() < 21) return;
+    const std::string to = text.substr(12, text.size() - 20);
+    for (int i = 0; i < 200; ++i)
+      while (!say(bob, to, strf("picture %d", i)) && errno == EAGAIN) usleep(200);
+    for (int i = 0; i < 100 && say(bob, to, "more"); ++i) usleep(30000);   // Until the camera is gone and we are told.
+    CHECK(!say(bob, to, "more"));
+  });
+  got.clear();
+  std::vector<uint8_t> ask(20);
+  std::memcpy(ask.data(), &bus::kMagic, 4), ask[4] = bus::kCtlRequest;
+  CHECK(say(anna, a + "/bob.sock", std::string(ask.begin(), ask.end()) + "spectate on " + a + "/camera.view packets"));
+  bool all = true;
+  for (int i = 0; i < 200; ++i) all = all && hear(camera, &from) == strf("picture %d", i) && from == a + "/bob.sock";
+  CHECK(all);
+  close(camera), unlink((a + "/camera.view").c_str());
+  pictures.join();
   // Who ends there is gone here; and nobody's own name is taken.
   close(bob), unlink((b + "/bob.sock").c_str());
   CHECK(there(a + "/bob.sock", false) && access((a + "/anna.sock").c_str(), F_OK) == 0);

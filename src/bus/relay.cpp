@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "base/log.h"
 #include "bus/bus.h"
 
 namespace wb {
@@ -27,7 +28,7 @@ namespace {
 // Frames on the pipe: u32 length of the rest, a letter, then its fields, each string with a u8 length before it.
 //   L  names, one a line            everyone who runs on my side; sent when it changes
 //   D  to, from, datagram           for a character on your side. from: a name, or \0 and the raw address of a program
-//   R  address, from, datagram      a character's answer to such a program on your side
+//   R  address, from, datagram      a character's answer to such a program on your side, or its pictures for a camera
 //   G  address                      that program is gone
 constexpr size_t kMaxFrame = bus::kMaxDatagram + 1024, kMaxQueued = 16 << 20, kMaxNames = 4 << 20;
 constexpr int kClientIdleS = 120;
@@ -76,9 +77,11 @@ class Relay {
         else if (fd == 1) flush();
         else if (auto p = proxy_at_.find(fd); p != proxy_at_.end()) from_here(fd, p->second);
         else if (auto c = client_at_.find(fd); c != client_at_.end()) answered(fd, c->second);
+        else if (auto v = view_at_.find(fd); v != view_at_.end()) answered(fd, v->second);
       }
     }
     for (const auto& p : proxies_) unlink(path(p.first).c_str());
+    for (const auto& v : views_) unlink(view_path(v.second).c_str());
     return 0;
   }
 
@@ -150,6 +153,37 @@ class Relay {
     return fd;
   }
 
+  // A camera names the socket its pictures go to (`spectate on <socket> [packets]`), which is on its own machine. Here a
+  // socket of ours stands for it, and what arrives there goes on to the camera's.
+  std::string view_path(int fd) const { return dir_ + strf("/view-%d-%d", static_cast<int>(getpid()), fd); }
+  bool stand_in(const uint8_t* data, size_t n, std::string* out) {
+    uint16_t kind;
+    if (n < bus::kHeaderSize) return false;
+    memcpy(&kind, data + 4, 2);
+    const std::string text(reinterpret_cast<const char*>(data) + bus::kHeaderSize, n - bus::kHeaderSize);
+    const bool on = text.rfind("spectate on ", 0) == 0;
+    if (kind != bus::kCtlRequest || (!on && text.rfind("spectate off ", 0) != 0)) return false;
+    const size_t a = on ? 12 : 13, b = std::min(text.find_first_of(" \n", a), text.size());
+    const std::string camera = text.substr(a, b - a);
+    if (camera.empty() || camera[0] != '/' || camera.size() > 200) return false;
+    auto v = views_.find(camera);
+    if (v == views_.end()) {
+      if (!on) return false;
+      const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+      sockaddr_un at;
+      socklen_t len;
+      if (fd < 0) return false;
+      unlink(view_path(fd).c_str());
+      if (!address_of(view_path(fd), &at, &len) || bind(fd, reinterpret_cast<sockaddr*>(&at), len) != 0) return close(fd), false;
+      chmod(view_path(fd).c_str(), 0600);
+      v = views_.emplace(camera, fd).first, view_at_[fd] = camera;
+      watch(fd, EPOLLIN);
+    }
+    out->assign(reinterpret_cast<const char*>(data), bus::kHeaderSize);
+    *out += text.substr(0, a) + view_path(v->second) + text.substr(b);
+    return true;
+  }
+
   // Something for `to`, who runs on the other side.
   void from_here(int fd, const std::string& to) {
     for (int i = 0; i < 32; ++i) {
@@ -187,6 +221,8 @@ class Relay {
     if (kind == 'L') return theirs({reinterpret_cast<const char*>(data), n});
     if (kind == 'G') {
       if (auto c = clients_.find(a); c != clients_.end()) client_at_.erase(c->second.fd), close(c->second.fd), clients_.erase(c);
+      if (auto v = views_.find(a); v != views_.end())   // The next picture for it is refused, and its character stops sending.
+        unlink(view_path(v->second).c_str()), view_at_.erase(v->second), close(v->second), views_.erase(v);
       return;
     }
     if (kind == 'D') {
@@ -210,12 +246,18 @@ class Relay {
         }
         fd = c->second.fd, c->second.used = now_s();
       }
+      std::string changed;
+      if (stand_in(data, n, &changed)) data = reinterpret_cast<const uint8_t*>(changed.data()), n = changed.size();
       if (fd >= 0) sendto(fd, data, n, MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&to), len);
     } else if (kind == 'R') {
       auto p = proxies_.find(b);
       if (p == proxies_.end() || !address_of(a, &to, &len)) return;
-      if (sendto(p->second, data, n, MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&to), len) < 0 && (errno == ECONNREFUSED || errno == ENOENT))
-        send('G', {a}, {}, false);
+      // A burst that lay on the line together fills a camera's queue faster than it reads: a little patience, then it is lost.
+      for (int i = 0; sendto(p->second, data, n, MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&to), len) < 0; ++i) {
+        if (errno == ECONNREFUSED || errno == ENOENT) send('G', {a}, {}, false);
+        if (errno != EAGAIN || i == 20) break;
+        usleep(1000);
+      }
     }
   }
 
@@ -287,6 +329,8 @@ class Relay {
   std::map<int, std::string> proxy_at_;
   std::map<std::string, Client> clients_;        // A program on their side -> the socket that asks for it here.
   std::map<int, std::string> client_at_;
+  std::map<std::string, int> views_;             // A camera's socket on their side -> ours in its stead.
+  std::map<int, std::string> view_at_;
   std::deque<std::string> out_;
   size_t queued_ = 0, sent_ = 0;
   uint8_t buf_[bus::kMaxDatagram];
