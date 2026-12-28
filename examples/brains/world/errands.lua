@@ -227,11 +227,16 @@ end
 -- The backpack reports bag 255 too: below slot 23 it is on the character.
 local function carried(item) return not item.worn and not (item.bag == 255 and item.slot < 23) end
 
+-- Both are asked for each stack and each thing for sale, and what we hold does not change within one look at the
+-- world: counted once for each list of items. (28 Dec: a seventh of all our residents' thinking went into these two.)
+local room_of, room_n, least_of, least_n
 local function bag_room(obs)
+  if room_of == obs.items then return room_n end
   local n = 4
   for _, item in ipairs(obs.items) do
     if item.bag == 255 and item.slot >= 19 and item.slot <= 22 then n = n - 1 end
   end
+  room_of, room_n = obs.items, n
   return n
 end
 
@@ -243,11 +248,13 @@ end
 -- set out to sell 58 times in an hour (hw, 26 Dec).
 local function least_bag(obs)              -- the size of the smallest worn, with four on; nil otherwise
   if bag_room(obs) > 0 then return nil end
+  if least_of == obs.items then return least_n end
   local least
   for _, item in ipairs(obs.items) do
     local n = item.bag == 255 and item.slot >= 19 and item.slot <= 22 and bags.size(item.entry)
     if n and (not least or n < least) then least = n end
   end
+  least_of, least_n = obs.items, least
   return least
 end
 local function bigger(obs, entry)

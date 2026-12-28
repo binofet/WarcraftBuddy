@@ -254,9 +254,15 @@ local function town_by_quests(obs)
 end
 -- One who became a resident later in life (k.resident.converted): its town is a matter of its level. The first
 -- residents' is Southshore or Tarren Mill, whatever their level: their guard, their fights and their calls are there.
+-- Asked for each tick, and wb.kept() builds the whole of what we keep: remembered, and looked up again only when
+-- converted() below, the one place that writes it, has done so.
 local function came_later()
-  local k = wb.kept and wb.kept() or {}
-  return type(k.resident) == "table" and k.resident.converted ~= nil
+  local s = store()
+  if s.later == nil then
+    local k = wb.kept and wb.kept() or {}
+    s.later = type(k.resident) == "table" and k.resident.converted ~= nil
+  end
+  return s.later
 end
 
 -- The most quests for our level at one town of a land, by the same table: here and over the sea counted alike.
@@ -1233,6 +1239,7 @@ local function converted(obs, now, party)
   s.converted_done = c.kills ~= nil or not rawget(wb, "honor")
   if had and not h then return end
   r.converted, k.resident = c, r
+  s.later = nil
   wb.keep(k)
   wb.log(string.format("resident: converted at level %d with %d copper, %s kills and %s honor before", c.level or 0, c.money or 0, tostring(c.kills or "unknown"), tostring(c.honor or "unknown")))
 end

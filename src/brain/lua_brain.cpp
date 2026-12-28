@@ -26,6 +26,7 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
+#include "brain/lua_pool.h"
 #include "brain/emotes.h"
 #include "base/disk.h"
 #include "brain/policy_files.h"
@@ -636,12 +637,11 @@ class LuaBrain final : public Brain {
     auto* self = static_cast<LuaBrain*>(ud);
     if (new_size == 0) {
       self->used_ -= ptr ? old_size : 0;
-      free(ptr);
-      return nullptr;
+      return self->pool_.resize(ptr, old_size, 0);
     }
     size_t before = ptr ? old_size : 0;
     if (new_size > before && self->used_ + (new_size - before) > kMemoryLimit) return nullptr;
-    void* out = realloc(ptr, new_size);
+    void* out = self->pool_.resize(ptr, before, new_size);
     if (out) self->used_ = self->used_ - before + new_size;
     return out;
   }
@@ -657,7 +657,13 @@ class LuaBrain final : public Brain {
     lua_pop(L, 1);
     if (lua_getinfo(L, "S", ar)) {
       char key[LUA_IDSIZE + 16];
-      snprintf(key, sizeof key, "%s:%d", ar->short_src, ar->linedefined);
+      // Reading the kept table runs a chunk of its own; what matters is who asked for it.
+      lua_Debug by;
+      if (!strcmp(ar->short_src, "kept") && lua_getstack(L, 2, &by) && lua_getinfo(L, "Sl", &by)) {
+        snprintf(key, sizeof key, "kept<%s:%d", by.short_src, by.currentline);
+      } else {
+        snprintf(key, sizeof key, "%s:%d", ar->short_src, ar->linedefined);
+      }
       ++brain->prof_fn_[key];
       ++brain->prof_samples_;
     }
@@ -3660,6 +3666,7 @@ class LuaBrain final : public Brain {
   std::vector<const char*> fn_names_;
   std::vector<uint64_t> fn_calls_, fn_us_;
   size_t used_ = 0;
+  LuaPool pool_;
   uint32_t revision_ = 0, tell_seq_ = 0;
   static constexpr int kKeptBytes = 256 * 1024;
   std::string kept_compiled_, shared_compiled_;   // The texts the compiled copies in the registry stand for.

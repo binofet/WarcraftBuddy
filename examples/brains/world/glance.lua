@@ -13,9 +13,14 @@ local ASKED = 20          -- seconds the talk waits for the turn (tools/wb_camta
 local NOTICED = 45        -- yards: the farthest a creature notices anyone from (GetAttackDistance, as in raid/stone.lua)
 local OPEN_WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
 
-local function turned()
-  local k = wb.kept and wb.kept() or {}
-  return type(k.glance) == "table" and k.glance or {}
+-- Read once and remembered: M.input below is the only one who changes it, and wb.kept() builds the whole of what we
+-- keep, up to 256 KB. (28 Dec: asked for each tick, here and in resident.lua, it was nearly half of all thinking.)
+local function turned(s)
+  if type(s.set) ~= "table" then
+    local k = wb.kept and wb.kept() or {}
+    s.set = type(k.glance) == "table" and k.glance or {}
+  end
+  return s.set
 end
 -- How long until the next one: by chance, so that nobody can set a watch by it.
 local function draw(every) return -math.log(1 - math.random()) * every * 60 end
@@ -48,7 +53,7 @@ function M.step(obs)
     end
     return true
   end
-  local set = turned()
+  local set = turned(s)
   if s.now then
     s.asked = s.asked or obs.time
     if set.off or obs.time - s.asked > ASKED or obs.time < s.asked then s.now, s.asked = nil, nil end
@@ -85,6 +90,7 @@ function M.input(text)
   else error("glance: minutes, hold and seconds, on, off or now") end
   k.glance = next(g) and g or nil
   wb.keep(k)
+  if type(memory.glance) == "table" then memory.glance.set = nil end
   wb.log("glance: " .. what)
   return true
 end

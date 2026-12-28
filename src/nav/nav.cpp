@@ -288,6 +288,9 @@ class AvoidFilter : public dtQueryFilter {
                                         next_ref, next_tile, next_poly);
     // Detour's x is the game's y, its z the game's x. Either end or the middle inside a circle counts.
     for (const NavMap::Avoid& a : avoid_) {
+      // Most circles are nowhere near this step: told by the box round both, without the division.
+      if (std::min(pa[2], pb[2]) > a.x + a.radius || std::max(pa[2], pb[2]) < a.x - a.radius ||
+          std::min(pa[0], pb[0]) > a.y + a.radius || std::max(pa[0], pb[0]) < a.y - a.radius) continue;
       float r2 = a.radius * a.radius;
       float sx = pb[2] - pa[2], sy = pb[0] - pa[0], len2 = sx * sx + sy * sy;
       float t = len2 > 0 ? std::clamp(((a.x - pa[2]) * sx + (a.y - pa[0]) * sy) / len2, 0.0f, 1.0f) : 0;
