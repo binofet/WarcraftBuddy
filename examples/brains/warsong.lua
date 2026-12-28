@@ -29,14 +29,24 @@ local warsong = include("warsong_play")
 local combat = include("combat")
 local hangout = include("world/hangout")
 
+-- A match calls or begins: the hangout is left at once, and nothing more is asked
+-- of it while the match runs.
+local function leave_hangout()
+  local s = memory.hangout
+  if s and (s.job or s.walk) then hangout.leave() end
+end
+
 function decide(obs)
   include("emotes").tick(obs)   -- a salute now and then; never takes the tick, never presses a spell
+  local called, playing = false, false
+  for _, field in ipairs(obs.battlefields) do
+    if field.status == "invited" or field.status == "in_progress" then called = true end
+    if field.status == "in_progress" then playing = true end
+  end
   if memory.benched then
-    local playing = false
-    for _, field in ipairs(obs.battlefields) do playing = playing or field.status == "in_progress" end
     if memory.benched == "now" or not playing then
       warsong.leave(obs)
-      if not playing then hangout.step(obs) end
+      if called then leave_hangout() elseif not playing then hangout.step(obs) end
       return
     end
   end
@@ -44,7 +54,8 @@ function decide(obs)
   -- A hunter with no pet tames one before the next match.
   local hold = obs.map ~= 489 and combat.pet_errand(obs)
   warsong.queue(obs, hold)
-  if not warsong.play(obs) and not hold then hangout.step(obs) end
+  warsong.play(obs)
+  if called then leave_hangout() elseif not hold then hangout.step(obs) end
 end
 
 function on_message(peer, text) warsong.heard(peer, text) end
