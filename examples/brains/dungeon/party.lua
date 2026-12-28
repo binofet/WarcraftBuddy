@@ -6591,6 +6591,7 @@ local function clear(obs, foes, goal)
         if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
     end
+    if (patrol or round) and include("one_wait").over(obs) then patrol, through, round, lurks = nil, nil, false, false end
     if patrol and bars("near") then patrol, through, lurks = nil, nil, false end
     if round and not patrol then
       memory.waited = obs.tick
@@ -6629,6 +6630,7 @@ local function clear(obs, foes, goal)
         return
       end
     end
+    if patrol and (memory.patrol_wait or 0) >= 160 then include("one_wait").spent(obs) end
     memory.patrol_wait = 0
     -- A pull that may bring four or more is the whole lot: rested to the
     -- full first, and fought well back on ground already cleared.

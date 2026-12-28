@@ -40,4 +40,20 @@ function M.bars(obs, first, kind, trial, say)
   return false
 end
 
+-- Waited to the end with the patrol still by the pack: where we stood. No wait again from there
+-- before the next fight, for any pack. (Sevdan's five, Scholomance, 28 Dec 2026, 02:35:07 to 02:41: two
+-- minutes for a Necrofiend among 39, the pull begun and broken off for one beside the way, and
+-- the two minutes anew, again and again. Uther's finding. For all, no trial.)
+local HERE = 15     -- yards: as SAME above
+function M.spent(obs)
+  local run = type(memory.run) == "table" and memory.run or {}
+  memory.waited_out = { x = obs.x, y = obs.y, map = obs.map, pulls = run.pulls }
+end
+
+function M.over(obs)
+  local run, w = type(memory.run) == "table" and memory.run or {}, memory.waited_out
+  return type(w) == "table" and type(w.x) == "number" and type(w.y) == "number" and w.map == obs.map and w.pulls == run.pulls and
+         (w.x - obs.x) ^ 2 + (w.y - obs.y) ^ 2 <= HERE * HERE
+end
+
 return M
