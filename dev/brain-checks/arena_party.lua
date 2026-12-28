@@ -113,13 +113,14 @@ tell(anna, "begin")
 run(10)
 expect(stage_seen.feast and stage_seen.feast - 1060 < 5, "all there: the feast begins without waiting out the clock", stage_seen.feast)
 expect(said("cries: Drinks", "Anna") and said("cries: Drinks", "Bert"), "both hosts call it out", "")
-run(8 * 60 - 20)
-expect(count(33079) == 10 and count(6657) == 20 and count(8529) == 20, "everybody has dressed once and drunk all of theirs", count(33079) .. " " .. count(6657) .. " " .. count(8529))
+run(2 * 60 - 12)
+expect(stage_seen.steel == nil and count(33079) == 10 and count(6657) == 10 and count(8529) == 10, "within two minutes everybody has dressed once and drunk one of each kind", count(33079) .. " " .. count(6657) .. " " .. count(8529))
 local at, most = {}, 0
 for _, u in ipairs(used) do at[u.at] = (at[u.at] or 0) + 1 most = math.max(most, at[u.at]) end
 expect(most <= 2, "not all at once", most)
 run(6 * 60)
 local steel, fire = said("party: steel"), said("party: fire")
+expect(steel and steel.at - stage_seen.feast <= 121, "the feast is over after two minutes", steel and steel.at - stage_seen.feast)
 expect(steel and string.find(steel.text, "4 to fight", 1, true) and fire and string.find(fire.text, "4 to fight", 1, true), "two short rounds, by class", steel and steel.text)
 expect(all[4].undressed and not all[4].dressed, "out of the costume before the fight", all[4].dressed)
 run(8 * 60)
@@ -131,6 +132,20 @@ expect(count(21570, nil, "Anna") == 1 and count(21570, nil, "Bert") == 1, "each 
 local early = count(21718, "all") + count(21576, "all")
 expect(early > 0 and count(21744, "all") == 0, "rockets for the fallen, the lucky ones kept", early .. " " .. count(21744, "all"))
 expect(said("cries: G"), "the winner's name is cried", "")
+local function cried(who, from, to) local l = {} for _, x in ipairs(lines) do local c = string.match(x.text, "^party: cries: (.+)$") if c and x.who == who and x.at >= from and x.at < to then l[#l + 1] = { at = x.at, text = c } end end return l end
+for _, host in ipairs({ "Anna", "Bert" }) do
+  local l = cried(host, steel.at, fire.at)
+  local text = {}
+  for i, c in ipairs(l) do text[i] = c.text end
+  text = table.concat(text, " | ")
+  expect(string.find(text, "^Steel!.- | Into the pit: Ga, Gb, Gc, Gd! | Ten seconds! | Three! | Two! | One! | Fight! | "), host .. " calls the round, names the fighters and counts to the bell", text)
+  expect(string.find(text, "is down! 3 left!", 1, true) and string.find(text, "down! G%a against G%a!"), host .. " tells who falls and who is left", text)
+  local first = cried(host, fire.at, final.at)[1]
+  expect(first and string.find(first.text, "^G%a wins! Fire!"), host .. " names the winner with the next call", first and first.text)
+end
+local bell, ten = nil, nil
+for _, c in ipairs(cried("Anna", steel.at, fire.at)) do if c.text == "Ten seconds!" then ten = c.at elseif c.text == "Fight!" then bell = c.at end end
+expect(ten and bell and math.abs(bell - ten - 10) <= 1, "ten seconds are ten seconds", ten and bell and bell - ten)
 run(5 * 60)
 expect(count(21744) == 20 and count(21718) - count(21718, nil, "Bert") == 30 and count(21576) == 30, "at the crowning every rocket goes up", count(21744) .. " " .. count(21718) .. " " .. count(21576))
 local close, last = false, {}
@@ -183,7 +198,9 @@ run(15)
 expect(dist(cora, owner) <= 5.1 and cora.helped, "goes where they go, and looks after them", dist(cora, owner))
 
 tell(anna, "begin all")
-run(40)
+run(1)
+expect(not string.find(cried("Anna", now - 1.5, now + 1)[1].text, "wins!", 1, true), "a winner of before is not cried again when the evening is begun anew", cried("Anna", now - 1.5, now + 1)[1].text)
+run(39)
 local fighting = 0
 for _, c in ipairs(all) do if c.memory.pit then fighting = fighting + 1 end end
 tell(anna, "stop")
