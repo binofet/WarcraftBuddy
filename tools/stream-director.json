@@ -16,11 +16,11 @@
  "weights": {
   "sides": 34, "team": 30, "around": 26, "aside": 30,
   "into": 26, "closer": 22, "breath": 60,
-  "same_layout": 30, "same_scene": 55, "share": 110, "tired": 1.5, "boss": 15, "keep": 25
+  "same_layout": 30, "same_scene": 55, "same_face": 60, "share": 110, "tired": 1.5, "boss": 15, "keep": 25
  },
  "_weights": {
   "sides": "two who fight each other, one from each side: split",
-  "team": "one fight, several of its people: four, or split",
+  "team": "one boss, several of those who fight it: four, or split",
   "around": "good things in several places at once: four or five",
   "aside": "something begins elsewhere while a main thing runs: the small picture",
   "into": "after several at once, the best of them alone",
@@ -28,6 +28,7 @@
   "breath": "after a big moment, one quiet picture",
   "same_layout": "against the layout just used, fading over fade seconds",
   "same_scene": "against a place just seen, fading over fade seconds",
+  "same_face": "against somebody who was on not long ago, fading over the ranking's own rest for that share",
   "share": "for a share of the ranking (Raids, Dungeons, ...) that has had less air than its weight there",
   "tired": "a second, for what is on once its least time is over",
   "keep": "so much better must another be before it takes the place of those already loaded",
@@ -41,6 +42,10 @@
  "running": 14,
  "_running": "Seconds a main thing has been on before anything comes in beside it.",
 
+ "reach": 41,
+ "_reach": "Yards within which two who go for each other are in one fight to look at: the game's own longest attack, a hunter's 35 and 6 by talent.",
+ "by_cast": ["mining", "herbs", "skinning", "crafting", "fishing"],
+ "_by_cast": "Work that is seen by its casts: who stands without one is not at it.",
  "standing": 1100,
  "_standing": "Milliseconds without a step from which somebody stands: one who walks shows up to 1,000 too, as the server hears of each step late (nine people, 80 s, 27 December).",
 

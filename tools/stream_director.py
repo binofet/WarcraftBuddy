@@ -75,12 +75,17 @@ class Deeds:
     KEYS = ("damage_done", "healing_done", "damage_taken")
 
     def __init__(self):
-        self.last, self.rate, self.speed = {}, {}, {}
+        self.last, self.rate, self.speed, self.casts = {}, {}, {}, {}    # casts: how many, and when the last one began
 
     def learn(self, rows, now):
         for r in rows:
             n, new = r["character"], [cr.number(r, k) for k in self.KEYS]
             old = self.last.get(n)
+            many = cr.number(r, "casts_started")
+            if many != self.casts.get(n, (many, 0))[0]:
+                self.casts[n] = many, now
+            else:
+                self.casts.setdefault(n, (many, 0))
             self.last[n] = (now, r["session"], new, r["map"], r["position"])
             if not old or old[1] != r["session"]:
                 self.rate[n] = [0, 0, 0]
@@ -124,7 +129,7 @@ class Fight:
         out = []
         for r in self.rows.values():
             o = by.get(cr.number(r, "target"))
-            if o and side(o) != side(r):
+            if o and side(o) != side(r) and math.dist(o["position"], r["position"]) <= SETTINGS["reach"]:
                 out.append((cr.number(o, "target") == r["guid"], r["character"], o["character"]))
         return sorted(out, reverse=True)
 
@@ -293,6 +298,10 @@ class Director:
     def fade(self, at):
         return max(0.0, 1 - (self.now - at) / SETTINGS["fade"]) if at is not None else 0.0
 
+    def tired(self, n):
+        """1: just been on; 0: rested, by the ranking's own rest for its share."""
+        return max(0.0, 1 - (self.now - self.rank.shown.get(n, -1e9)) / (cr.REST[self.by[n][2]] or 1))
+
     def view(self, layout, names, kind, why, roles=None, bonus=0.0):
         """A picture and what it is worth: the ranking's own worth of its people, and what this program adds."""
         w = SETTINGS["weights"]
@@ -308,6 +317,8 @@ class Director:
         value += w["share"] * owed
         value -= w["same_layout"] * self.fade(self.layouts.get(layout))
         value -= w["same_scene"] * sum(self.fade(self.scenes.get(s)) for s in fresh) / len(scenes)
+        for n in set(names) - set(self.on.names if self.on else ()):    # who was on not long ago rests, as in the ranking
+            value -= w["same_face"] * self.tired(n) / len(names)
         if any(on_boss(self.rows[n]) for n in names):
             value += w["boss"]
         return View(layout, tuple(names), round(value, 1), why, roles or {}, tuple(scenes), share, kind, bonus)
@@ -319,14 +330,14 @@ class Director:
         offered = [n for names in self.lists.values() for n in names if self.alive(n)]
         special = [n for n in self.first if self.alive(n)]
         for n in special:
-            out.append(self.view("one", [n], "rare", "rare, and not yet shown", bonus=w["breath"]))
+            out.append(self.view("one", [n], "rare", "rare, and not yet shown", bonus=w["breath"] * (1 - self.tired(n))))
         ranked = sorted(filter(self.busy, offered), key=lambda n: -self.worth(n))
         several = self.on and self.on.layout in ("four", "five", "split") and len(self.on.names) > 1
         for n in ranked:                                   # one
             if self.on and self.on.names == (n,):
                 continue
             r, bonus, why = self.rows[n], 0.0, "the best of " + self.by[n][2]
-            if several and n in now:
+            if several and n in now and (n in self.fights or self.at(r)):    # not into one who is only walking by now
                 bonus, why = w["into"], "into the best of what was just seen together"
             quiet = not self.fights.get(n)
             if self.breath and quiet and not r.get("show") == "event":
@@ -352,15 +363,15 @@ class Director:
                     roles.update(how)
                 if len(names) == room["four"]:
                     out.append(self.view("four", names, "sides", "two from each side of one fight", roles, w["sides"] + closer))
-            elif len(f.sides) == 1:
+            elif len(f.sides) == 1 and f.boss:             # companions side by side give the same picture twice: only at a boss does each show another part
                 for layout in ("four", "split"):
                     names, roles = self.cast(f, room[layout])
                     if len(names) == room[layout] and (layout == "four" or len(f.rows) < room["four"]):
                         out.append(self.view(layout, names, "team", "one fight, several of its people", roles, w["team"] + closer))
         apart, seen, shares = [], set(), collections.Counter()
-        for n in sorted(ranked, key=lambda n: -self.worth(n)):    # good things in several places at once
+        for n in sorted(ranked, key=lambda n: w["same_face"] * self.tired(n) - self.worth(n)):    # good things in several places at once
             s = scene_of(self.rows[n])
-            if s in seen or shares[self.by[n][2]] >= 2 or self.fade(self.rank.shown.get(n)) > 0:
+            if n not in self.fights and not self.at(self.rows[n]) or s in seen or shares[self.by[n][2]] >= 2 or self.fade(self.rank.shown.get(n)) > 0:
                 continue
             seen.add(s)
             shares[self.by[n][2]] += 1
@@ -397,6 +408,10 @@ class Director:
         """Seconds until it is where it walks to; 0: it stands there. Nothing: unknown."""
         yards, pace = cr.number(self.rows[n], "yards_left"), self.deeds.speed.get(n, (0, 0))[0]
         return 0.0 if self.stands(n) else yards / pace if yards > 0 and pace > 0 else None
+
+    def at_it(self, n):
+        """Stands at its work: its last cast is not long ago, or its policy says it sits there (no cast at a tavern's table)."""
+        return self.stands(n) and (self.now - self.deeds.casts.get(n, (0, 0))[1] <= cr.HALF or self.at(self.rows[n]) not in SETTINGS["by_cast"])
 
     def stands(self, n):
         r = self.rows.get(n, {})
@@ -488,13 +503,13 @@ class Director:
                 return None
         elif ran < g["together"][0] and here:
             return None
-        idle = alone and ran >= g["alone"][1] and not coming and len(here) < len(s["view"].names) and not any(soon[n] == 0 and n not in s["done"] for n in soon)
+        idle = alone and ran >= g["alone"][1] and not coming and len(here) < len(s["view"].names) and not any(self.at_it(n) and n not in s["done"] for n in soon)
         if over or not here or idle:
             self.segment, self.segment_at, self.subject = None, self.now, s["index"]
             return None
         fresh = [x for x in coming if x[1] not in s["done"]] or coming
         if not fresh and (alone or ran >= g["together"][1]):       # nobody about to begin: one who is at it
-            fresh = [(0, n) for n in soon if soon[n] == 0 and n not in s["done"]]
+            fresh = [(0, n) for n in soon if self.at_it(n) and n not in s["done"]]
         if fresh:
             t, n = fresh[0]
             s["done"].add(n)

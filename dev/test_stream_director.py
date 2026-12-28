@@ -57,12 +57,17 @@ def run(rows, looks=8, d=None, at=1000.0):
 d, cuts = run([one("Ann", 1, target=2, race="Orc"), one("Bob", 2, target=1, race="Human")])
 assert cuts[0].layout == "split" and set(cuts[0].names) == {"Ann", "Bob"} and cuts[0].kind == "sides", cuts
 
-# A dungeon group at one foe: four, who holds first, then who mends, then the worst hurt.
-g = [one(n, i, map=36, target=MOB(7, 1), group="g", scene="group-g", scene_kind="group", **k) for i, (n, k) in enumerate(
+# A shot from far off is no duel to look at.
+d, cuts = run([one("Ann", 1, target=2, race="Orc"), one("Bob", 2, x=60, target=1, race="Human")])
+assert cuts[0].layout == "one", cuts
+
+# A dungeon group at a boss: four, who holds first, then who mends, then the worst hurt. At anything less, one picture.
+g = [one(n, i, map=36, target=MOB(7, 1), boss=7, group="g", scene="group-g", scene_kind="group", **k) for i, (n, k) in enumerate(
     dict(Tom=dict(takes=900), Ida=dict(mends=800, hits=0), Low=dict(health=200), Max=dict(hits=700), Kit={}).items(), 1)]
 d, cuts = run(g)
 assert cuts[0].layout == "four" and cuts[0].names[:3] == ("Tom", "Ida", "Low") and "Max" in cuts[0].names, cuts
 assert cuts[0].roles["Ida"].startswith("mends")
+assert run([dict(r, boss=0) for r in g])[1][0].layout == "one"
 
 # Somebody on air falls: seen for a moment, then the picture changes, though its least time is not over.
 rows = g + [one("Zoe", 9, x=9000, target=MOB(3, 3))]
@@ -97,13 +102,13 @@ sd.SETTINGS["segments"].update(every=100, first=20, together=[8, 16], alone=[4, 
     dict(title="Nobody does this", show=["dancing"]), dict(title="At work", show=["mining", "herbs", "skinning", "fishing"], layouts=["four", "split"])])
 sd.SETTINGS["segments"]["for"] = 40
 work = [one(n, 20 + i, x=5000 * i, fight=False, show=k) for i, (n, k) in enumerate(dict(Mia="mining", Moe="mining", Hal="herbs", Sky="skinning", Fin="fishing").items())]
-work[-1].update(still_ms=90000)
+work[-1].update(still_ms=90000, casts_started=0)
 d, cuts = sd.Director(sd.Places("/nowhere")), []
 for i in range(60):
     for r in work[:-1]:
         r["position"] = [r["position"][0] + 28, 0, 0]
         r["yards_left"] = 5000
-        r["still_ms"] = 900                                         # what walking looks like from outside
+        r["still_ms"], r["casts_started"] = 900, i                                         # what walking looks like from outside
     work[2]["yards_left"] = 14 if i % 3 == 2 else 5000              # Hal is two seconds from a flower now and then
     d.learn(work, 5000 + 4 * i)
     does = d.step() if i >= 4 else None
