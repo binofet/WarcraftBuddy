@@ -17,7 +17,7 @@ return {
     [1] = { CHEST[1], { 41257, skill = 160 } }, [4] = { CHEST[4] },
   },
   fire = {
-    who = "mages and warlocks", said = "They fight for Merlin's Robe, sewn by a master tailor!",
+    who = "mages and warlocks", said = "They fight for Merlin's Robe, the best a tailor can make!",
     [8] = { CHEST[8] }, [9] = { CHEST[9] },
   },
   all = {
