@@ -629,6 +629,18 @@ local function stays_worn(obs)
   end
 end
 
+-- Too few places to begin a run with, and a smith who can mend that. M.places (party.lua,
+-- outside the door): as many as the dungeon has bosses; else four. Only where what he buys
+-- brings us to it, or to the four (dga 2026-12-25 02:21:53: Degzan at three free four
+-- minutes after a full round, the rest water, food and gems we keep; a town was asked for
+-- again). A raid's five sells nothing: no round for it.
+local function room_short(obs)
+  local free = obs.free_slots
+  if M.keep_all or type(free) ~= "number" or free >= (M.places or 4) then return false end
+  local sell = #for_sale(obs)
+  return sell > 0 and (free + sell >= (M.places or 4) or free < 4 and free + sell >= 4)
+end
+
 local function wear(obs)
   local have, full = 0, 0
   local ours = stays_worn(obs)
@@ -657,6 +669,7 @@ function M.needs(obs)
   -- of water we keep is no errand (dgh 2026-12-25 03:16:00: the mage at
   -- three free with 96 conjured waters, mended forty minutes before, and a
   -- town was asked for at the dungeon's door).
+  if M.places and room_short(obs) then return true end   -- before a run: a place for each boss
   if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
   if M.keep_all then return false end   -- nothing to sell: no errand for room
   local sell = #for_sale(obs)
@@ -843,7 +856,7 @@ end
 -- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
 -- went in unshopped behind a restart and one came out again for arrows):
 -- "a" a ranged weapon worn and too little ammunition for it (`too_few`); "b" a
--- worn piece under a fifth of its durability; "r" fewer than four free slots;
+-- worn piece under a fifth of its durability; "r" fewer free slots than bosses (`room_short`);
 -- "t" a level past our last training; "v" no spell to raise the dead, of a class that has one; "h" a hunter with no pet (not shopped
 -- for, see below). "-" with none. Said in "hi"; the
 -- leader makes a shop round of it before going in, once a run.
@@ -855,20 +868,7 @@ function M.start_lacks(obs)
   for _, item in ipairs(holdings(obs)) do
     if (item.max_durability or 0) > 0 and ours(item) and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
-  -- Bag room only where a smith can make it: enough stacks he buys to
-  -- bring us to four (dga 2026-12-25 02:21:53: Degzan at three free four
-  -- minutes after a full round, the rest water, food and gems we keep; a
-  -- town was asked for again).
-  if type(obs.free_slots) == "number" and obs.free_slots < 4 then
-    local sell = 0
-    for _, item in ipairs(holdings(obs)) do
-      if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
-        local info = wb.item(item.entry)
-        if info and SELLS[info.class] then sell = sell + 1 end
-      end
-    end
-    if obs.free_slots + sell >= 4 then s = s .. "r" end
-  end
+  if room_short(obs) then s = s .. "r" end
   if M.untrained and M.untrained(obs) then s = s .. "t" end
   if M.no_raise and M.no_raise(obs) then s = s .. "v" end   -- a round for this alone, and that stop first
   -- "h": a hunter with no pet out. Not shopped for: the leader gives it a

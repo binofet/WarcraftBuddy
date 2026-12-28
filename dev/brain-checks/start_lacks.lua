@@ -87,4 +87,39 @@ do
   camp.tank = false
   expect(lack(gear(0)) == "-" and not camp.needs(gear(0)), "one who is no tank: only what is worn counts", lack(gear(0)))
 end
+-- As many places as bosses (places.lua; Thrall, 2026-12-28).
+do
+  camp.tank = false
+  local function bag(n) ITEMS = {} for i = 1, n do ITEMS[i] = { guid = "j" .. i, entry = 200, count = 5, sell_price = 38 } end memory.traded = nil end
+  local function lack(free, n) bag(n) local o = obs(free) o.class = 1 return camp.start_lacks(o), camp.needs(o) end
+  camp.places = 7
+  local s, trip = lack(5, 2)
+  expect(s == "r" and trip, "five places for seven bosses, two stacks to sell: r, and the smith buys", s .. " " .. tostring(trip))
+  s, trip = lack(5, 1)
+  expect(s == "-" and not trip, "one stack: seven not reached, no round for it", s .. " " .. tostring(trip))
+  expect(lack(2, 2) == "r", "two places, two stacks: four reached, as before", (lack(2, 2)))
+  s, trip = lack(7, 3)
+  expect(s == "-", "seven for seven: nothing", s)
+  camp.keep_all = true
+  s, trip = lack(1, 9)
+  expect(s == "-" and not trip, "a raid's five sells nothing: no round for room", s .. " " .. tostring(trip))
+  camp.keep_all, camp.places = false, nil
+  expect(lack(5, 2) == "-", "inside, or no dungeon named: four, as before", (lack(5, 2)))
+  local places = include("places")
+  local here = { map = 229, stops = { { boss = 1 }, { x = 1 }, { boss = 2 }, { boss = 2 }, { boss = 3 } } }
+  local said = {}
+  rawset(wb, "log", function(t) said[#said + 1] = t end)
+  local function at(map, free, ghost) return places.step({ map = map, free_slots = free, ghost = ghost }, here) end
+  memory.places_map = nil
+  expect(at(0, 1) == 3 and #said == 0, "outside: three bosses, one with two stops; no line yet", #said)
+  expect(at(229, 1) == nil and #said == 1 and said[1]:find("1 free places for 3 bosses", 1, true), "in with one place: a line, and in", said[1])
+  at(229, 1) at(229, 0)
+  expect(#said == 1, "once", #said)
+  at(0, 1) at(229, 1, true)
+  expect(#said == 1, "a ghost on the way back: no line", #said)
+  at(0, 3) at(229, 3)
+  expect(#said == 1, "three for three: no line", #said)
+  memory.places_map = "x"
+  expect(at(229, 3) == nil, "memory of another shape: no error")
+end
 if bad > 0 then error("failed: " .. bad) end
