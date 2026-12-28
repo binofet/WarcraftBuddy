@@ -2334,6 +2334,44 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, left);
     return 2;
   }
+  static int l_aura_state(lua_State* L) {   // wb.aura_state([guid]) -> the aura states the
+    // server reports for a unit: a mask where state n is bit n-1 (1 the defense state a
+    // parry or block lights for Riposte and Revenge, 7 the hunter's parry state); 0 when
+    // it reports none, nil when the unit is not known.
+    const BookView* book = self(L)->context_.book;
+    if (!book || !book->aura_state) {
+      lua_pushnil(L);
+      return 1;
+    }
+    uint64_t guid = lua_isnoneornil(L, 1) ? 0 : check_guid(L, 1);
+    uint32_t states = 0;
+    if (!book->aura_state(guid, &states)) {
+      lua_pushnil(L);
+      return 1;
+    }
+    lua_pushnumber(L, states);
+    return 1;
+  }
+  static int l_lit_up(lua_State* L) {   // wb.lit_up(spell) -> is the state this spell asks
+    // for lit now? true when that state is among the ones the server reports for us and no
+    // state it forbids is; false when the spell names no state, or the state is not there;
+    // nil when the spell is unknown or the states cannot be read.
+    LuaBrain* brain = self(L);
+    SpellInfo info;
+    auto id = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    if (!brain->context_.spells || !brain->context_.spells->find(id, &info)) {
+      lua_pushnil(L);
+      return 1;
+    }
+    uint32_t states = 0;
+    const BookView* book = brain->context_.book;
+    if (!book || !book->aura_state || !book->aura_state(0, &states)) {
+      lua_pushnil(L);
+      return 1;
+    }
+    lua_pushboolean(L, aura_state_lit(states, info.caster_aura_state, info.caster_aura_state_not));
+    return 1;
+  }
   static int l_group(lua_State* L) {   // wb.group() -> { {guid=, name=}, ... } every other member.
     const BookView* book = self(L)->context_.book;
     lua_newtable(L);
@@ -3589,6 +3627,10 @@ class LuaBrain final : public Brain {
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
     set(L, "dispel", static_cast<double>(info.dispel));
     set(L, "mechanic", static_cast<double>(info.mechanic));
+    set(L, "caster_aura_state", static_cast<double>(info.caster_aura_state));   // States the spell asks of caster and target; the *Not columns are states it forbids. 0: none.
+    set(L, "target_aura_state", static_cast<double>(info.target_aura_state));
+    set(L, "caster_aura_state_not", static_cast<double>(info.caster_aura_state_not));
+    set(L, "target_aura_state_not", static_cast<double>(info.target_aura_state_not));
     set(L, "gcd", static_cast<double>(info.gcd_ms) / 1000.0);   // The global cooldown its press starts, seconds; 0: none.
     set(L, "prevention", static_cast<double>(info.prevention));   // 1: a silence or an interrupt stops the cast; 2: a pacify; 0: nothing.
     set(L, "school", static_cast<double>(info.school));   // Mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
@@ -3700,7 +3742,7 @@ class LuaBrain final : public Brain {
         {"roster", l_roster}, {"foes", l_foes}, {"objects", l_objects}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
-        {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
+        {"spell", l_spell}, {"aura_state", l_aura_state}, {"lit_up", l_lit_up}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
         {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"bank", l_bank}, {"bank_items", l_bank_items}, {"deposit", l_deposit}, {"withdraw", l_withdraw}, {"buy_bank_slot", l_buy_bank_slot}, {"bank_bag", l_bank_bag}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},

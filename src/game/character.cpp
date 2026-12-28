@@ -2455,6 +2455,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     world_.channeling(guid ? guid : self_.guid, Loop::clock_ms(), &spell, left);
     return spell;
   };
+  book_view_.aura_state = [this](uint64_t guid, uint32_t* out) {
+    const Entity* e = world_.find(guid ? guid : self_.guid);
+    if (!e) return false;
+    *out = e->u32(field::UNIT_AURA_STATE);
+    return true;
+  };
   book_view_.threat = [this](uint64_t guid, BookView::Threat* out) {
     const World::Threat* t = world_.threat(guid);
     if (!t) return false;
