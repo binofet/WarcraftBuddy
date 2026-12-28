@@ -5528,12 +5528,13 @@ local function talk(obs, stop)
   end
   if t.chosen then
     if obs.tick - t.chosen < 360 then
-      if obs.tick - t.chosen == 120 then
+      if obs.tick - t.chosen >= 120 and not t.told then   -- (that very tick may go to a pull: 2026-12-27 16:36:43)
+        t.told = true
         say(obs, "waiting on " .. stop.name .. ": the door is still shut")
         -- They sit where they sat: the word never reached them. Once more. (Degdan's
         -- five, 2026-12-27 12:55:00: Ashcrombe was asked and stayed in his cell.)
         if npc and not npc.moving and not t.again and type(npc.x) == "number" and field.gap(npc, stop) < 2 then
-          t.again, t.chosen, t.at = true, nil, nil
+          t.again, t.chosen, t.at, t.hello, t.told = true, nil, nil, nil, nil
           t.tries, t.walk = 0, 0
           say(obs, (npc.name or tostring(stop.talk)) .. " has not stirred: asked once more")
         end
@@ -5560,7 +5561,13 @@ local function talk(obs, stop)
     return true
   end
   if obs.moving then wb.stop() return true end
-  local d = wb.dialog and wb.dialog()
+  -- What they showed us at our own hello, not what the client still holds: in every
+  -- fresh copy they bear the same guid, and a choice from a menu never opened there is
+  -- nothing to the server. (Degdan's five, Shadowfang Keep, 2026-12-27, from the
+  -- recordings: asked at 12:55:00 and 16:36:13 from the menu of 10:16, no menu came,
+  -- and Ashcrombe never stirred.)
+  local d = t.at and wb.dialog and wb.dialog()
+  for _, e in ipairs(d and type(t.hello) == "number" and obs.errands or {}) do if e.id == t.hello and e.stage ~= "done" then d = nil end end
   if d and d.npc == npc.guid and not d.closed and d.options and #d.options > 0 then
     local pick
     for _, o in ipairs(d.options) do
@@ -5575,7 +5582,8 @@ local function talk(obs, stop)
   end
   if t.at and obs.tick - t.at < 12 then return true end
   t.tries, t.at = t.tries + 1, obs.tick
-  wb.quest_hello(npc.guid)
+  local _, id = wb.quest_hello(npc.guid)
+  t.hello = id
   return true
 end
 
@@ -6511,7 +6519,7 @@ local function clear(obs, foes, goal)
         end
       end
       if first and #standers > 0 then
-        local group, rest, apart = {}, {}, first.distance <= 38
+        local group, rest, apart = {}, {}, first.distance <= 38 and not skipped(obs)(first)   -- (one left alone is not taken up again by this)
         for _, list in ipairs({ pack, others }) do
           for _, u in ipairs(list) do
             if field.patrols(u) and field.gap(u, first) <= 12 then
