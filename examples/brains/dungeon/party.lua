@@ -6957,6 +6957,13 @@ local function clear(obs, foes, goal)
   if not goal and near(obs, stop, 9) then
     -- Its boss walks about: twenty seconds for it to come to us, rested and
     -- on ground we know; then it is sought along its way.
+    -- One who comes to us after his waves (`comes`): held here for him instead.
+    if stop.comes and include("comes").hold(obs, stop, memory.run, say) then
+      memory.waited = obs.tick
+      if obs.moving then wb.stop() end
+      set_phase(obs, "ready")
+      return combat.upkeep(obs)
+    end
     if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) and (memory.await or 0) < 80 then
       memory.await = (memory.await or 0) + 1
       memory.waited = obs.tick 

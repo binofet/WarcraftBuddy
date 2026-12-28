@@ -613,8 +613,7 @@ M.instances.lbrs = {
 }
 
 -- Blackrock Spire, upper part: the same door and map. The way up is shut
--- without the Seal of Ascension; Rend comes down after the gauntlet, so he may be
--- given up. Left out:
+-- without the Seal of Ascension. Left out:
 -- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
 M.instances.ubrs = {
   -- No `levels`: the Spires are the owner's; no party of ours falls back into them.
@@ -628,7 +627,10 @@ M.instances.ubrs = {
     -- the leader waited beside him for "his round" and went on.)
     { name = "Emberseer's altar", click = 175706, wakes = 9816, x = 144.4, y = -278.0, z = 91.6 },
     { boss = 9816, name = "Pyroguard Emberseer", x = 144.4, y = -258.0, z = 96.4 },
-    { boss = 10429, name = "Warchief Rend Blackhand", x = 159.3, y = -443.6, z = 122.1 },
+    -- He looks on from above until five waves are dead, then sends Gyth and comes
+    -- after him: held for on the arena's floor, where Vendan's five fought it
+    -- (2026-12-27 23:18:34 to 23:24:37, nobody dead). comes.lua
+    { boss = 10429, name = "Warchief Rend Blackhand", comes = true, x = 157.0, y = -436.0, z = 110.9 },
     { boss = 10430, name = "The Beast", x = 124.2, y = -563.8, z = 107.4 },
     { boss = 10363, name = "General Drakkisath", x = 36.5, y = -286.0, z = 111.0 },
   },
