@@ -5985,19 +5985,19 @@ local function settle(obs)
     combat.upkeep(obs)
     return true
   end
-  -- The twenty seconds were never measured. In fifty runs of 2026-12-27 a party
-  -- stood in them rested and ready for 373 s a run (9 %); one that came into sight
-  -- then began a fight 20 times of 538. But the pulls after them brought more than
-  -- we counted less often than others (184 of 656 against 759 of 2,159). So, to
-  -- know: with the parties whose row has `rest_trial` every other rest of a run
-  -- goes without them, and the line says which.
-  local run = memory.run
-  if st.at_once == nil and party.rest_trial then
-    run.rests = (type(run.rests) == "number" and run.rests or 0) + 1
-    st.at_once = run.rests % 2 == 0
+  -- The twenty seconds were never measured, so five parties went without them at
+  -- every other rest (2026-12-27, 21 whole runs, 400 rests): from the rest's
+  -- beginning to the next fight 59 s with them, 44 without; the fights as long,
+  -- the tank and the healer as well off, nobody dead on either side. But two or more
+  -- beyond our count came 6 times without them and never with them. So the parties
+  -- whose row has `rest_at_once` go without, and the line names what walks in sight.
+  if not party.rest_at_once and obs.tick - st.quiet < 80 then return true end
+  local walks
+  for _, u in ipairs(party.rest_at_once and obs.units or {}) do
+    if field.real(u) and (u.moving or field.patrols(u)) and (not walks or u.distance < walks.distance) then walks = u end
   end
-  if not st.at_once and obs.tick - st.quiet < 80 then return true end
-  say(obs, string.format("settled after %.0f s: rested, %s", (obs.tick - st.since) / 4, st.at_once and "at once" or "nothing new in sight"))
+  say(obs, string.format("settled after %.0f s: rested, %s%s", (obs.tick - st.since) / 4, party.rest_at_once and "at once" or "nothing new in sight",
+                         walks and string.format("; walking in sight: %s, %.0f yards off", walks.name or tostring(walks.entry), walks.distance) or ""))
   memory.settle = nil
   return false
 end
@@ -6520,7 +6520,9 @@ local function clear(obs, foes, goal)
     local lurks = false
     -- One whose round brings it back here, out of sight of the rule above:
     -- waited for, and by the rule below taken by itself when it comes near.
-    local round = not patrol and include("rounds").wait(obs, pack, say)
+    local asked = pack[1]
+    local function bars(kind) return include("one_wait").bars(obs, asked, kind, party.one_wait_trial, say) end
+    local round = not patrol and include("rounds").wait(obs, pack, say, function() return bars("round") end)
     if patrol or round or (memory.patrol_wait or 0) > 0 then
       local first, standers = nil, {}
       for _, list in ipairs({ pack, others }) do
@@ -6563,6 +6565,7 @@ local function clear(obs, foes, goal)
         if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
     end
+    if patrol and bars("near") then patrol, through, lurks = nil, nil, false end
     if round and not patrol then
       memory.waited = obs.tick
       set_phase(obs, "ready")

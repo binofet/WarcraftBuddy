@@ -64,6 +64,7 @@ end
 local function scene(ticks, opt)
   base("Degdan")
   include("field").patrols = function(u) return u.entry == GUARD end
+  for _, p in ipairs(include("instances").parties) do p.one_wait_trial = opt.trial end
   memory.phase, memory.stop, memory.since = "ready", 2, -10000
   memory.on_map, memory.arrived = 34, 0
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
@@ -108,6 +109,11 @@ at = scene(420, { still = 132 })
 expect(at and at < 200, "a patrol never seen near the pack: pulled at once", at)
 at = scene(420, { dead = true })
 expect(at and at < 200, "the patrol killed: pulled at once", at)
+-- One wait for a pull, not two (one_wait.lua): the same guards, waited for by the
+-- round, then again as they stand by the pack. The trial leaves the second out.
+local before = scene(420, {})
+at = scene(420, { trial = true })
+expect(has("near after round, left out") and at and before and at < before, "a second wait for one pull left out: pulled sooner", tostring(at) .. " " .. tostring(before) .. " " .. table.concat(said, " | "))
 at = scene(420, { shape = true })
 expect(at and at > 244, "memory of another shape: no error", at)
 
