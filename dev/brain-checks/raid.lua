@@ -1325,6 +1325,37 @@ do
   expect(hello == 1 and chose == 3 and memory.call and memory.call.chosen and memory.stop == 10, "Majordomo is spoken to once and Ragnaros waited for", hello .. " " .. chose .. " " .. tostring(memory.stop))
 end
 
+-- The client still holds his menu of last week, under the same guid: nothing is chosen
+-- before our own hello has been answered, nor from a menu already answered.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 10, { n = 1, at = 0, down = { [12018] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  local g, hello, vain, picks, sent, due = h.instances.mc.stops[10], 0, 0, {}, nil, nil
+  local menu = { npc = "major", options = { { index = 9, text = "last week" } } }
+  local now, id, nth = 0, 100, 0
+  local function ask(kind) id = id + 1 sent, due = { id = id, kind = kind, stage = "sent", guid = "major", age = 0 }, now + 20 return true, id end
+  wb.quest_hello = function() hello = hello + 1 return ask("quest_hello") end
+  wb.dialog = function() return menu end
+  wb.gossip_select = function(_, i) if sent and sent.stage ~= "done" then vain = vain + 1 end picks[#picks + 1] = i return ask("gossip_select") end
+  for tick = 1, 200 do
+    now, memory.now = tick, tick / 4
+    if sent and sent.stage == "sent" and tick >= due then
+      sent.stage, nth = "done", nth + 1
+      menu = nth <= 2 and { npc = "major", options = { { index = nth, text = "Yes" } } } or { npc = "major", closed = true, options = {} }
+    end
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", g.x, g.y, g.z, i)) end
+    local major = foe(9, nil, 300000, 12018)
+    major.guid, major.hostile, major.distance = "major", false, 3
+    decide(look(tick, 1, { x = g.x, y = g.y, z = g.z, units = { major }, errands = { sent } }))
+  end
+  expect(vain == 0 and table.concat(picks, " ") == "1 2" and memory.call and memory.call.chosen, "an old menu is no answer: only what he says to our own hello is chosen from",
+         vain .. " in vain, picked " .. table.concat(picks, " ") .. ", hellos " .. hello)
+end
+
 -- Ragnaros: his tank goes to the ground nearest him and strikes from there; a mage stays out.
 do
   local g = include("data").instances.mc.stops[10]

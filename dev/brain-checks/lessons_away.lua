@@ -187,4 +187,67 @@ sent("a druid there: Thunder Bluff is up a lift", "trainer 3064 by the Undercity
 sent("an Alliance priest in Darkshore: Stormwind, not Darnassus", "trainer 11397 by the Auberdine-Stormwind boat", 1, 5, 42, 1, 6400, 500, "alliance")
 sent("an Alliance shaman of 42 in Darkshore: by boat to the Exodar, the nearest", "trainer 17520 by the Azuremyst-Auberdine boat", 11, 7, 42, 1, 6400, 500, "alliance")
 sent("a hunter in Tanaris, 6,100 yd from Bloodhoof: that is no further than a ride", "a trainer on this map is no further than one over the sea", 2, 3, 42, 1, -7200, -3800)
-if bad > 0 then error(bad .. " wrong") end
+-- A craft's first lesson (trades.lua, "trade jewelcrafting"): the Alliance's only teacher this side of Outland is in the Exodar.
+local FARII, APPRENTICE = 19778, 25245
+local function jeweller(over, skills)
+  world({ real = true, side = "alliance", map = 1, x = 6400, y = 500, money = 149400, bound = 1, skills = skills or { { id = 393, value = 90, max = 150 } } })
+  for k, v in pairs(over or {}) do W[k] = v end
+  HOME = { map = 1, x = 6400, y = 500, z = 8 }
+  wb.services, wb.sellers, wb.transports, wb.board, wb.alight = function() return {} end, function() return {} end, function() return {} end, function() end, function() end
+  wb.skills = function() return W.skills end
+  wb.recipes = function() return {} end
+  wb.spellbook = function() return {} end
+  wb.creature_name = function(e) return e == FARII and "Farii" or "creature " .. e end
+  wb.trainer = function() W.shown = true end
+  wb.trainer_spells = function() return W.shown and { npc = "F", spells = { { spell = APPRENTICE, name = "Apprentice Jewelcrafter", cost = 10, level = 5, state = #W.skills > 1 and "known" or "available" } } } or nil end
+  wb.learn = function(id) if id == APPRENTICE then W.skills[#W.skills + 1] = { id = 755, value = 1, max = 75 } W.money = W.money - 10 end return true end
+  W.trades = include("trades")
+  W.trades.picks = not W.closed
+  errands.far_gate = nil                                  -- class lessons over the sea are another matter
+end
+-- One tick; the ride sets down where the real route says.
+local function step(n, stop)
+  for _ = 1, n do
+    W.t = W.t + 1
+    local there = W.map == 530 and math.abs(W.x + 3781.6) < 1 and not W.nobody
+    local now = obs({ race = 3, class = 1, level = 39, units = there and { { guid = "F", entry = FARII, name = "Farii", distance = 2, x = W.x, y = W.y, z = -134, npc_flags = 0x51, level = 50 } } or {} })
+    errands.see(now)
+    local life = memory.life
+    if not now.dead then
+      if life.ride and not W.dock then
+        W.rides, W.back_home = W.rides + 1, life.ride.hand_in
+        W.map, W.x, W.y, W.by = life.ride.to.map, life.ride.to.x, life.ride.to.y, life.ride.name life.ride = nil
+      else errands.step(now, {}, 100) end
+    end
+    if stop and stop() then return true end
+  end
+  return stop == nil
+end
+local function learnt() for _, s in ipairs(W.skills) do if s.id == 755 then return true end end end
+jeweller() step(200)
+expect(not far() and W.rides == 0, "no order: nobody sails for a craft", all())
+expect(W.trades.input("trade jewelcrafting") and W.kept.trades.craft == 755, "by order: the craft is ours to learn, and kept", all())
+expect(step(60, far) and far().craft == 755 and memory.life.ride.name == "Azuremyst-Auberdine boat" and has("for a craft to Farii"), "from Darkshore: the boat", all())
+expect(W.kept.errands.training.far.craft == 755, "kept", "")
+expect(step(900, function() return not far() end) and learnt() and W.stoned and W.map == 1, "to Farii, the first lesson, and home by the stone", all())
+expect(has("the craft is learnt: home") and W.back_home == true and memory.trades.abroad == nil, "said; no new home over there", all())
+W.x, W.y = 6400, 500 step(400)
+expect(not far() and W.rides == 1, "once", all())
+jeweller({ stone = false }) W.trades.input("trade jewelcrafting")
+expect(step(1500, function() return W.rides == 2 and not far() end) and learnt() and W.map == 1, "the stone not ready: home by the boat", all())
+jeweller({ nobody = true }) W.trades.input("trade jewelcrafting")
+expect(step(9000, function() return W.rides > 0 and not far() end) and not learnt() and has("was not to be had: home"), "nobody there: three tries, and home", all())
+jeweller() W.trades.input("trade jewelcrafting") step(60, far) step(3)
+start_up() W.trades = include("trades") W.trades.picks = true
+expect(step(900, function() return not far() end) and learnt() and W.map == 1, "a restart over there: the lesson, and home", all())
+jeweller({ map = 0, x = -900, y = -3500 }) W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and has("the craft waits: no ride to a teacher from here"), "from the Eastern Kingdoms: no one ride, said", all())
+jeweller({ money = 100 }) W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and has("the craft waits: too little money"), "no money: said", all())
+jeweller(nil, { { id = 393, value = 1, max = 75 }, { id = 186, value = 1, max = 75 } }) W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and not (W.kept.trades or {}).craft and has("no, no free profession slot"), "two professions: refused", all())
+jeweller({ closed = true }) W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and has("no craft is taken up here"), "where the policy opens no crafts: refused", all())
+jeweller({ map = 530, x = -1516, y = -10993 }) W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and W.rides == 0 and not has("the craft waits"), "on the Exodar's islands already: no ride, and none missed", all())
+if bad > 0 then error("failed: " .. bad) end

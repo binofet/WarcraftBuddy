@@ -142,7 +142,8 @@ end
 local function goals(b, have)
   local list = {}
   for _, r in ipairs(b.list) do
-    local rank = M.ONCE[r.makes or 0] and 1 or RANK[r.colour or ""] or sells(r, have) and 4
+    local rank = M.ONCE[r.makes or 0] and 0 or      -- a tool before all that waits for it
+                  RANK[r.colour or ""] or sells(r, have) and 4
     if rank and not (M.ONCE[r.makes or 0] and (have[r.makes] or 0) > 0) then list[#list + 1] = { r = r, rank = rank, loss = loss(r) } end
   end
   table.sort(list, function(x, y)
@@ -244,7 +245,8 @@ local function next_piece(obs, w, b, have)
 end
 
 -- What a vendor sells and the next piece wants, all else being in the bags or his too: { item, count }.
-function M.lacks(obs)
+-- For no more than `money` in all: whole pieces, so that the first of its parts does not take what the others cost.
+function M.lacks(obs, money)
   local w, b = store(), known(obs)
   if #b.list == 0 or not wb.sellers then return nil end
   local have = counts(obs)
@@ -256,15 +258,50 @@ function M.lacks(obs)
       for _, x in ipairs(r.reagents) do
         if (have[x.item] or 0) >= x.count then pieces = math.min(pieces, math.floor(have[x.item] / x.count)) end
       end
+      local cost = 0
       for _, x in ipairs(r.reagents) do
+        if (have[x.item] or 0) < x.count then cost = cost + (wb.item(x.item) and wb.item(x.item).buy_price or 0) * x.count end
+      end
+      if cost > 0 then pieces = math.min(pieces, math.floor(money / cost)) end
+      if pieces > 0 then for _, x in ipairs(r.reagents) do
         if (have[x.item] or 0) < x.count then
           if #(wb.sellers(x.item, 1) or {}) == 0 then item = nil break end
           item, count = item or x.item, count or x.count * pieces - (have[x.item] or 0)
         end
-      end
+      end end
       if item and count > 0 then return { item = item, count = count } end
     end
   end
+end
+
+function M.barred(obs, entry) return blocked(obs, store().refused, entry) end
+-- What the pieces that teach us still want and no vendor sells: { { item =, each = for one piece, count = to the next rank } },
+-- the best piece first; { herb = true, count = } for a scribe that lacks pigment.
+function M.missing(obs)
+  local b, out, seen = known(obs), {}, {}
+  local have = counts(obs)
+  for _, g in ipairs(goals(b, have)) do
+    local r = g.r
+    if g.rank <= 2 and (r.makes or piece(obs, store(), r)) and tooled(obs, r) then
+      local pieces = M.ONCE[r.makes or 0] and 1 or math.max(M.room(r.skill), 1)
+      local function add(x, times, depth)
+        for _, q in ipairs(x.reagents) do
+          local n = q.count * times
+          local part = b.by[q.item]
+          if (have[q.item] or 0) < n and not seen[q.item] and #(wb.sellers and wb.sellers(q.item, 1) or {}) == 0 then
+            if part and part ~= r and depth > 0 then add(part, n, depth - 1)
+            else
+              seen[q.item] = true
+              out[#out + 1] = { item = q.item, each = n, count = n * pieces - (have[q.item] or 0) }
+            end
+          end
+        end
+      end
+      add(r, 1, 2)
+    end
+  end
+  if b.breaks[MILL] and #out > 0 then out[#out + 1] = { herb = true, count = 20 } end
+  return out
 end
 
 -- What our recipes go through, their parts too: kept from the vendor and the auction house while it teaches us.

@@ -22,6 +22,8 @@
 -- both profession slots stay free for it:
 --   trades.input("trade alchemist")   -- Herbalism and Alchemy, first rank each
 --   trades.input("trade none")        -- back to skinning
+-- A craft by its name is taken up by order, and its first lesson fetched over the sea if need be (lessons_away.lua):
+--   trades.input("trade jewelcrafting")
 -- The setting is kept in wb.kept().trades.path, over a restart. Only the
 -- first rank: artisan.lua (Malfurion) trains the rest, brews and sells.
 
@@ -80,11 +82,14 @@ function M.path()
 end
 
 local SHARE = 0.2             -- of what may be spent, for goods at a time
-local unarmoured, keep_materials, take_craft, buy_goods      -- below
+local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order      -- below
 
--- "trade alchemist" or "trade none": true when the text was ours.
+-- "trade alchemist", "trade none" or "trade <a craft>": true when the text was ours.
 function M.input(text)
   local p = type(text) == "string" and text:match("^trade (%a+)$")
+  for line, name in pairs(p and not PATHS[p] and workshop.CRAFTS or {}) do
+    if string.lower(name) == p then return by_order(line, name) end
+  end
   if not p or not (PATHS[p] or p == "none") then return false end
   if not (wb.keep and wb.kept) then return false end
   local k = wb.kept() or {}
@@ -189,6 +194,41 @@ local function take_up(line)
   wb.keep(k)
 end
 
+-- One craft beside what we have, by order. `abroad`: its teacher may be over the sea.
+function by_order(line, name)
+  local mine = my_craft()
+  local why = not M.picks and "no craft is taken up here" or M.path() and "set to another path" or has_line(line) and "known already" or
+              mine and mine ~= line and has_line(mine) and "a craft already: " .. workshop.CRAFTS[mine] or no_room({ craft_of(line) }) and "no free profession slot"
+  wb.log("trade: " .. name .. " by order" .. (why and ": no, " .. why or ""))
+  if why then return true end
+  if not (wb.keep and wb.kept) then return false end
+  take_up(line)
+  state().abroad = line
+  return true
+end
+
+-- The craft to be learnt over the sea (lessons_away.lua), or nil and why not now.
+function M.abroad(obs)
+  local line = type(memory.trades) == "table" and memory.trades.abroad
+  if type(line) ~= "number" or has_line(line) then return nil end
+  if not M.picks or my_craft() ~= line or no_room({ craft_of(line) }) then return nil, "no place for the craft" end
+  if budget(obs) < CHEAP then return nil, "too little money for the first lesson" end
+  return line
+end
+
+-- Over there: to the teacher p, by trades.step. "learnt", "busy" while a way of ours is on, or "going" as it sets out (again: may it).
+function M.visit(obs, line, p, again)
+  local t = state()
+  if t.job then return "busy" end
+  if has_line(line) then t.abroad = nil return "learnt" end
+  if not again then return nil end
+  local c = craft_of(line)
+  t.job = { craft = c.spell, lesson = c.lesson, need = "learn", line = line, entry = p.entry, at = { entry = p.entry, map = p.map, x = p.x, y = p.y, z = p.z },
+            since = obs.tick, far = true }
+  wb.log(string.format("trade: learn for %s at %s, %.0f yd", c.spell, wb.creature_name(p.entry) or p.entry, travel.distance(obs, p)))
+  return "going"
+end
+
 -- The crafts to see to this tick. An artisan's Mining is artisan.lua's.
 local function own_crafts(obs, t)
   local on = type(memory.artisan) == "table" and memory.artisan.on
@@ -282,7 +322,7 @@ end
 
 -- What may be spent on lessons and goods of a craft: errands.lua's purse, less the repair.
 M.spare = nil                 -- function(obs) -> copper
-local function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
+function budget(obs) return (M.spare and M.spare(obs) or obs.money) - SPARE end
 
 -- All that a craft's teacher has for us now: the rank first, then the cheapest.
 local function lessons(obs, t, job, unit)
@@ -359,10 +399,27 @@ function unarmoured(obs)
   return name and (wb.spell_count and wb.spell_count() or 0) > 0 and not known(name) or false
 end
 
--- What our recipes go through is not sold on the way, while there is room.
+-- What our recipes go through is not sold on the way, while there is room; what we paid a vendor for, not at all while it
+-- is of use (27 Dec: enchanters sold him the rod and the wood they had bought, and bought them again). And who goes to
+-- the auction house takes other materials there, not to a vendor: of 25 lots in the first half hour none was a material.
 function keep_materials(obs, t)
-  local now = (obs.free_slots or 0) > 4 and workshop.materials(obs) or {}
-  for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] then t.keep[item] = nil end end
+  local all, roomy, now = workshop.materials(obs), (obs.free_slots or 0) > 4, {}
+  t.paid = type(t.paid) == "table" and t.paid or {}
+  for item in pairs(t.paid) do if not all[item] then t.paid[item] = nil end end
+  for item in pairs(roomy and all or t.paid) do now[item] = true end
+  local stock = {}
+  if roomy and M.markets then
+    for _, i in ipairs(obs.held or wb.items and wb.items() or obs.items or {}) do
+      local f = not i.worn and not now[i.entry] and wb.item(i.entry)
+      if f and f.class == 7 and (f.buy_price or 0) > (f.sell_price or 0) then stock[i.entry] = true end
+    end
+  end
+  for item in pairs(type(t.stock) == "table" and t.stock or {}) do if not stock[item] and not now[item] then t.keep[item] = nil end end
+  for item in pairs(stock) do t.keep[item] = true end
+  t.stock = stock
+  -- What is promised to a customer stays till it is posted (stuff.lua).
+  for _, j in ipairs(type(memory.supply) == "table" and type(memory.supply.jobs) == "table" and memory.supply.jobs or {}) do now[j.entry] = true end
+  for item in pairs(type(t.mats) == "table" and t.mats or {}) do if not now[item] and not stock[item] then t.keep[item] = nil end end
   for item in pairs(now) do t.keep[item] = true end
   t.mats = now
   for _, i in ipairs(obs.held or {}) do if M.tool(i.entry) and next(workshop.skills()) then t.keep[i.entry] = true end end
@@ -391,11 +448,29 @@ function take_craft(obs, t, reach)
   if craft then take_up(craft.line) workshop.signed(obs, craft.line) end
 end
 
+-- What goods may still cost: a fifth of what may be spent, once an hour. (27 Dec: with the fifth at every purchase, two
+-- minutes apart, one bought 74 pieces of wood for 26 silver and another four of dust for 30.)
+local function allowance(obs, t)
+  local s = type(t.spent) == "table" and t.spent or nil
+  if not s or not s.at or obs.tick < s.at or obs.tick - s.at >= 14400 then
+    return math.floor(math.max(budget(obs), 0) * SHARE)
+  end
+  return math.min(s.left or 0, budget(obs))
+end
+local function spend(obs, t, copper)
+  local left = allowance(obs, t)
+  local s = type(t.spent) == "table" and t.spent.at and obs.tick >= t.spent.at and obs.tick - t.spent.at < 14400 and t.spent or { at = obs.tick }
+  s.left, t.spent = left - copper, s
+end
+
+function M.allowance(obs) return allowance(obs, state()) end
+function M.spend(obs, copper) return spend(obs, state(), copper) end
+
 -- What a vendor near by has and the next piece wants.
 function buy_goods(obs, t, reach)
   if t.goods and obs.tick >= t.goods and obs.tick - t.goods < 240 or (obs.free_slots or 0) < 2 then return end
   t.goods = obs.tick
-  local g = workshop.lacks(obs)
+  local g = workshop.lacks(obs, allowance(obs, t))
   if not g or t.later["goods " .. g.item] and obs.tick < t.later["goods " .. g.item] then return end
   local npc = find(obs, { spell = "goods" }, "tool", math.max(reach or 0, NEAR), nil, g.item)
   if not npc then t.later["goods " .. g.item] = obs.tick + 2400 return end
@@ -502,9 +577,12 @@ function M.step(obs, reach)
             local stack = math.max(item.stack or 1, 1)
             local lots = math.ceil(job.count / stack)
             if (item.available or 0) > 0 and item.available < 1000 then lots = math.min(lots, item.available) end
-            if (item.price or 0) > 0 then lots = math.min(lots, math.floor(budget(obs) * SHARE / item.price)) end
+            if (item.price or 0) > 0 then lots = math.min(lots, math.floor(allowance(obs, t) / item.price)) end
             if lots < 1 then return put_off(obs, t, "goods " .. job.item, 4800, "more than the purse bears") end
             wb.log(string.format("trade: buying %d %s for %d", lots * stack, item.name or item.entry, lots * (item.price or 0)))
+            spend(obs, t, lots * (item.price or 0))
+            t.paid = type(t.paid) == "table" and t.paid or {}
+            t.paid[item.entry], t.keep[item.entry] = true, true
             job.bought, t.later["goods " .. job.item] = obs.tick, obs.tick + 480
             wb.buy(item.entry, lots)
             return true

@@ -214,6 +214,23 @@ do
   up = false
   for n = 10, 200 do errands.step(obs(n, calmir), {}, 900) if not m.job then break end end
   expect(not m.job and told("on foot"), "no flight from here: judged by the ground", table.concat(said, " | "))
+  -- Set down on the way (Wyndan, 27 Dec: Menethil to Ironforge, 7,408 yd left, dropped as it landed): what can be walked in
+  -- what is left of the forty minutes is walked, more is not.
+  local function lands(len, late)
+    up = true
+    m = plate()
+    errands.step(obs(9, calmir), {}, 900)
+    wb.path = function() return { length = len, points = { { 2250, 270, 40 } } } end
+    wb.flying = function() return true end
+    errands.see(obs(9, calmir))
+    up, wb.flying = false, nil
+    m.job.since = m.job.since - (late or 0)
+    for n = 10, 200 do errands.step(obs(n, calmir), {}, 900) if not m.job then break end end
+    return m.job and m.job.trip and not told("on foot")
+  end
+  expect(lands(7408), "set down with 7,408 yd to go: walked", table.concat(said, " | "))
+  expect(not lands(12495), "12,495 yd to go: more than the time allows", table.concat(said, " | "))
+  expect(not lands(7408, 6000), "7,408 yd, and twenty-five of the forty minutes gone: not walked", table.concat(said, " | "))
   travel.flies, travel.to, wb.path = flies, to, nil
 end
 

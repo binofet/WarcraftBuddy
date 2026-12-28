@@ -835,6 +835,7 @@ function M.see(obs)
     keep_training(obs, m)
   end
   m.tick = obs.tick
+  if m.job and type(m.job.trip) == "table" and wb.flying and wb.flying() == true then m.job.trip.flew = true end      -- (judged where it lands: M.step)
   -- When an enemy player was last about: one in sight, or a rally run call
   -- going on near us. errands.rest walks to the inn only then.
   for _, u in ipairs(obs.units or {}) do
@@ -1382,6 +1383,8 @@ end
 -- nearest; Brill has trainers). One trip per two levels; a failed one not
 -- again for an hour; forty minutes at most. Back by the usual rules after.
 local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
+-- Yards a tick on a long way, stops and fights and all: 4.78 a second, the newcomers' walks to the piers (27 Dec).
+local TRIP_PACE = 4.78 / 4
 -- Buttons that make the class what it is in a fight, bought before anything
 -- else and from the same floor as a heal (Thrall, 24 Dec: resident warriors
 -- 0 of 18 with a stance or Taunt). Escapes and heals already lead the lists.
@@ -1545,6 +1548,9 @@ away_with = { long = TRIP_LONG, far = TRIP_FAR, due = function(obs, m) return tr
   side = function(obs) return travel.side and travel.side(obs) or "horde" end,
   open = function(obs, place) return trades.open(obs, place) end,
   teacher = function(obs, m) return (trip_trainer(obs, m, true)) end,
+  -- A craft's first lesson over the sea (trades.lua).
+  craft = function(obs) return trades.abroad(obs) end, visit = function(...) return trades.visit(...) end, free = function(obs) return trades.free(obs) end,
+  again = TRIP_AGAIN,
   -- One of ours on this map that a trip may reach, now or later: then nobody sails.
   near = function(obs, m)
     for entry, npc in pairs(m.npcs) do
@@ -2240,13 +2246,16 @@ function house(obs, m, keep)
   local kept = obs.money - trades.spare(obs)
   local mats = type(memory.trades) == "table" and type(memory.trades.mats) == "table" and memory.trades.mats or {}
   market.news(obs)
-  m.housing = supply.collect(obs, nil, go) or
+  supply.want(obs, {})                                     -- orders that came to nothing are given up
+  local stock = type(memory.trades) == "table" and type(memory.trades.stock) == "table" and memory.trades.stock or nil
+  m.housing = include("stuff").step(obs, go, { stock = stock, money = trades.allowance(obs), spent = function(c) trades.spend(obs, c) end }) or
+    supply.collect(obs, nil, go) or
     market.buy(obs, { mana = 0, heal = 0, keep = kept, share = 0.2, uses = function() return include("uses").list(obs, M.uses(obs)) end }, go) or
     market.stand(obs, { keep = kept, food = provision, better = function(entry) return M.betters(obs, entry, true) ~= nil end,
       junk = function(item)
         local f = item_facts(item.entry)
         -- Materials: ours only while a recipe of ours goes through them; ore is kept from vendors, not from here (mine.lua).
-        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and not (keep and keep[item.entry]) then return true end
+        if f and f.class == 7 and not trades.tool(item.entry) and not mats[item.entry] and supply.promised(item.entry) == 0 and not (keep and keep[item.entry]) then return true end
         return junk(obs, item, keep)
       end }, go) or nil
   return m.housing == true
@@ -2384,6 +2393,9 @@ function M.step(obs, keep, reach)
         finish(obs, job, 2400)
         return homeward(obs, job)
       end
+      -- Set down on the way, a trip is worth what can still be walked in its time: Menethil to Ironforge is 7,410 yd,
+      -- and five of the residents' trips by there ended as they landed (Tirion, 27 Dec: Wyndan, for Plate Mail).
+      if job.trip and job.trip.flew then worth = math.max(worth, (TRIP_LONG - (obs.tick - job.since)) * TRIP_PACE) end
       if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
         finish(obs, job, 2400)

@@ -725,11 +725,34 @@ function M.shop(obs, a)
       end
     end
   end
+  -- What it picked and no recipe asks for, for the scribes (stuff.lua): 13 of them held 3,158 herbs (26 Dec).
+  local needs, spare = M.needs(), {}
+  for _, i in ipairs(next(needs) and wb.split and holdings(obs) or {}) do
+    local f = not i.worn and not needs[i.entry] and not (a.made[i.entry] and a.made[i.entry] > 0) and not protect.keep(obs, i) and wb.item(i.entry)
+    if f and f.class == 7 then spare[i.entry] = (spare[i.entry] or 0) + (i.count or 1) end
+  end
+  for entry, n in pairs(spare) do
+    local price, lot = include("world/stuff").price(entry)
+    local free = n - promised(s, entry)
+    if price and free >= lot then goods[#goods + 1] = { entry = entry, name = name_of(entry), price = price, stock = free, lot = lot } end
+  end
   s.goods = goods
   -- The time in steps, so an unchanged list is written once in five minutes.
   s.side, s.hung = side(obs), math.floor(obs.time / 300) * 300
   hang(s)
 end
+
+-- What the recipes we have or are to learn go through.
+function M.needs()
+  local uses = {}
+  for _, w in ipairs(include("artisan_work").WANTED or {}) do
+    local r = wb.recipe and wb.recipe(w.spell)
+    for _, g in ipairs(type(r) == "table" and r.reagents or {}) do uses[g.item] = true end
+  end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end
+  return uses
+end
+function M.sellers(obs) return look_round(obs, store()) end
 
 -- No longer selling: the list is taken down and orders are refused.
 function M.close()
@@ -778,7 +801,7 @@ function M.heard(peer, text)
   local entry, count, price = tonumber(a), tonumber(b), tonumber(c)
   if not entry then return true end
   if word == "order" then
-    if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price, who_where(rest)) else wb.tell(peer, "supply:no " .. entry) end
+    if (s.selling or s.stuff) and count and price and count > 0 then take_order(s, peer, entry, count, price, who_where(rest)) else wb.tell(peer, "supply:no " .. entry) end
     return true
   end
   if word == "place" then                            -- where one whose order we took waits for it
@@ -1066,7 +1089,7 @@ function M.deliver(obs, a, go)
   local function over(rest) s.round, s.rest = nil, rest and obs.time + rest or nil return false end
   a.doing = "the post"
   if obs.time - round.at > 1200 or obs.time < round.at then return over(600) end
-  local box = to_box(obs, s, 5000, go)
+  local box = to_box(obs, s, a.within or 5000, go)
   if box == true then return true end
   if not box then round.none = (round.none or 0) + 1 if round.none > 5 then return over(600) end return true end
   if wb.mounted and wb.mounted() then wb.dismount() return true end

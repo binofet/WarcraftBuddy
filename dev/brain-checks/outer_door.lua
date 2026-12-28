@@ -34,6 +34,7 @@ local function way(from, to)
   return { { to.x, to.y, to.z } }
 end
 local through_shut = 0
+local lag   -- ticks between two words of one of us; nil: a word every look
 local function turn(goal, inside, act, away)
   tick = tick + 1
   if opened and tick - opened >= 12 then door.ready, opened = true, nil end
@@ -43,13 +44,18 @@ local function turn(goal, inside, act, away)
       local units, party = {}, {}
       for j, m in ipairs(five) do
         if j ~= i then
-          units[#units + 1] = { name = m.name, x = m.x, y = m.y, z = m.z, guid = "p" .. j }
-          party[#party + 1] = { name = m.name, unit = not m.gone and not m.away and #units or nil, online = not m.off, dead = m.dead }
+          if not m.gone and not m.away then units[#units + 1] = { name = m.name, x = m.x, y = m.y, z = m.z, guid = "p" .. j } end
+          party[#party + 1] = { name = m.name, x = m.gone and 190 or m.x, y = m.gone and 126 or m.y,   -- the frame: never a height or a map
+                                 unit = not m.gone and not m.away and #units or nil, online = not m.off, dead = m.dead }
         end
       end
       memory = me.memory
       memory.now, memory.heard = tick / 4, {}
-      for j, m in ipairs(five) do if j ~= i then memory.heard[string.lower(m.name)] = { x = m.x, y = m.y, z = m.z, map = m.gone and 289 or 0, time = tick / 4 } end end
+      for j, m in ipairs(five) do if j ~= i then 
+        -- What "hi" gives: the map and the height, no place.
+        if not lag or not m.word or (tick + j) % lag == 0 then m.word = { z = m.z, map = m.gone and 289 or 0, time = tick / 4 } end
+        memory.heard[string.lower(m.name)] = m.word
+      end end
       wb.stop = function() me.path = {} return true end
       wb.use_object = function() clicks = clicks + 1 if door.ready then door.ready, opened = false, tick end end
       wb.raw_approach = function() local k = before(me) and 2.8 or -2.8 me.path = { { door.x + 0.456 * k, door.y - 0.89 * k, 94 } } return true end   -- three yards from the door's own place
@@ -99,6 +105,7 @@ expect(run(200, PORTAL, 289, enter, function() return count(function(m) return m
 
 -- 2. One was left before it: nobody goes in, the key opens again from behind.
 start({ { 1272, -2559 }, { 1273, -2558 }, { 1272, -2557 }, { 1274, -2558 }, { 1255, -2595 } }, { Hoxdan = true })
+for _, m in ipairs(five) do m.memory.outer_door = { guid = door.guid, there = not before({ x = 1272, y = -2559 }) and true or false, since = tick, last = tick, n = 1, met = true } end
 run(4, PORTAL, 289, enter)
 expect(count(function(m) return m.gone end) == 0, "one left before it: the four behind it wait")
 n = run(200, PORTAL, 289, enter, function() return behind() == 5 end)
@@ -141,6 +148,10 @@ expect(turn(PORTAL, 289).Hoxdan == "on", "all behind it: on to the portal")
 start({ FRONT }, { Hoxdan = true })
 expect(turn({ x = 1250, y = -2600, z = 91 }, nil).Hoxdan == "on" and clicks == 0, "going elsewhere: the door is nothing to us")
 
+-- A door in view that our way never led through: nobody waits for one who is on its other side.
+start({ { 1275, -2552 }, { 1276, -2553 }, { 1274, -2551 }, { 1275, -2551 }, { 1255, -2595 } }, { Hoxdan = true })
+expect(turn(PORTAL, 289).Hoxdan == "on" and clicks == 0, "a door beside our way: on, whoever stands beyond it")
+
 -- 9. Memory of another shape.
 for _, shape in ipairs({ 3, "x", { guid = 1 }, { guid = "F11002AA22000001", there = true } }) do
   start({ FRONT }, { Hoxdan = true })
@@ -148,6 +159,24 @@ for _, shape in ipairs({ 3, "x", { guid = 1 }, { guid = "F11002AA22000001", ther
   local ok, e = pcall(turn, PORTAL, 289)
   expect(ok, "memory of another shape: no error", e)
 end
+-- 9b. A word is some seconds old, and whoever is inside comes out again when the leader
+-- stays outside. (Guxdan's five, 2026-12-27 17:04:02 on: in and out, every ten seconds.)
+for _, every in ipairs({ 1, 12 }) do
+  start({ FRONT, { 1262, -2580 }, { 1264, -2582 }, { 1261, -2579 }, { 1262, -2582 } }, { Hoxdan = true })
+  lag, five[1].x, five[1].y = every, 1261, -2585
+  local back = 0
+  n = run(200, PORTAL, 289, enter, function()
+    for _, m in ipairs(five) do
+      if m.gone then
+        m.inside = (m.inside or 0) + 1
+        if m.inside > 12 and not five[1].gone then back = back + 1 m.gone, m.inside, m.x, m.y, m.path = nil, nil, FRONT[1], FRONT[2], {} end
+      end
+    end
+    return count(function(m) return m.gone end) == 5
+  end)
+  expect(n and clicks == 1 and back == 0, "a word every " .. every .. " ticks: in they all go, and nobody comes back out", tostring(n) .. " ticks, clicks " .. clicks .. ", back " .. back)
+end
+lag = nil
 -- 10. The whole policy at the Scarlet Armory's outer door: the leader sent in, and
 -- a member told so.
 local DOOR = { guid = "F110018DDB000001", entry = 101851, name = "Armory Door", type = 0, ready = true, x = 2886.3, y = -827.3, z = 160.3 }

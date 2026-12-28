@@ -10,6 +10,8 @@
 -- m is memory.errands, d what errands.lua lends. While it lasts m.far is a table (resident.lua keeps out of the way for
 -- it, company.lua calls nobody who has it), kept over a restart: from, x, y, z (where it set out), to, since (obs.time),
 -- there (has landed), home (on the way back), rides, back, deaths, tries. Off unless errands.far_gate says yes.
+-- A craft whose teacher is only over there goes the same way (trades.lua: "trade jewelcrafting"): m.far.craft is its skill line.
+-- By name and by order only; the first lesson, all else he has that the purse bears, and home.
 -- The ride itself is life.lua's (memory.life.ride), as for a mount (mount.lua); so are the two rides and two deaths.
 local M = {}
 local ride = include("ride")
@@ -28,6 +30,9 @@ function M.trainers(side, class)
   end
   return lists[key]
 end
+-- Teachers of a craft none of ours on Kalimdor or in the Eastern Kingdoms teaches, by skill line and side; the spot from our
+-- own index (tools/services.py), who teaches what from the published creature table.
+M.CRAFT_TEACHERS = { [755] = { alliance = { entry = 19778, map = 530, x = -3781.6, y = -11541.8, z = -134.7 } } }     -- Farii, the Exodar
 local RIDES, DEATHS, TRIES = 2, 2, 3        -- as mount.lua's trip; three trainers, as errands.lua's quick trips
 
 local function aboard() return wb.riding and wb.riding() end
@@ -51,7 +56,15 @@ local function choose(obs, d, only)
   end
   return best, by, least ~= nil and own ~= nil and own <= least
 end
-local function board(obs, way)
+-- The ride to a craft's teacher. No new home over there (hand_in: life.lua), or the stone would not bring us back.
+local function craft_way(obs, d, line)
+  local p = (M.CRAFT_TEACHERS[line] or {})[d.side(obs)]
+  if not p or p.map == obs.map then return nil end         -- nobody to sail for, or here already: trades.lua walks
+  if ride.side == nil then ride.side = d.side(obs) end
+  return not ride.resting(obs) and ride.route(obs, p) or nil, p
+end
+local function board(obs, way, craft)
+  if craft then way.hand_in = true end
   memory.life = memory.life or {}
   memory.life.ride = way
   return true
@@ -81,18 +94,51 @@ end
 -- An errand is on: Zulgor was free at 23:41:44, and on a walk of 2,800 yd for food and drink till it was killed there.
 function M.waits(m, d) if type(m.far) ~= "table" and d.gated() then held("an errand first") end end
 
+-- What else is on, or nil.
+local function taken(obs)
+  local life, quest, mount = memory.life or {}, memory.quest or {}, memory.mount or {}
+  for _, k in ipairs({ "ride", "landed", "leave", "leaving", "retreat" }) do if life[k] then return "life." .. k end end      -- as mount.lua sets out
+  if quest.trip or mount.trip then return quest.trip and "quest.trip" or "mount.trip" end
+  if aboard() then return "aboard" end
+  if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return "health under four fifths" end
+end
+
+-- A craft's first lesson: ordered by name, so every reason is said, once.
+local said = {}
+local function for_craft(obs, m, d)
+  if not d.craft then return false end
+  local line, why = d.craft(obs)
+  local teacher = line and (M.CRAFT_TEACHERS[line] or {})[d.side(obs)]
+  if line and not (teacher and teacher.map ~= obs.map) or not line and not why then return false end
+  local failed = m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < d.again
+  local free, busy = d.free(obs)
+  why = why or failed and "a trip failed within the hour" or not free and (busy or "not free for a long way") or taken(obs)
+  local way, p
+  if not why then
+    way, p = craft_way(obs, d, line)
+    why = not way and "no ride to a teacher from here"
+  end
+  if why then
+    if not said[why] then said[why] = true wb.log("lessons away: the craft waits: " .. why) end
+    return false
+  end
+  m.far = { from = obs.map, x = obs.x, y = obs.y, z = obs.z, to = p.map, since = obs.time, rides = 1, back = 0, deaths = 0, tries = 0, craft = line }
+  wb.log(string.format("lessons away: for a craft to %s by the %s, level %d, money %d", wb.creature_name(p.entry) or p.entry, way.name, obs.level, obs.money))
+  d.keep(obs, m)
+  return board(obs, way, true)
+end
+
 local function begin(obs, m, d)
-  if not d.gated() or obs.tick % 20 ~= 0 then return false end
+  if obs.tick % 20 ~= 0 then return false end
+  if for_craft(obs, m, d) then return true end
+  if not d.gated() then return false end
   if not m.looked then return held("the trainers of this map not looked up yet") end
   local due, why = d.due(obs, m)
   if not due then return held(why or "not due") end
   local by = d.near(obs, m)
   if by then return held(string.format("a trainer on this map, %s", wb.creature_name(by.entry) or by.entry or "?")) end
-  local life, quest, mount = memory.life or {}, memory.quest or {}, memory.mount or {}
-  for _, k in ipairs({ "ride", "landed", "leave", "leaving", "retreat" }) do if life[k] then return held("life." .. k) end end      -- as mount.lua sets out
-  if quest.trip or mount.trip then return held(quest.trip and "quest.trip" or "mount.trip") end
-  if aboard() then return held("aboard") end
-  if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return held("health under four fifths") end
+  local on = taken(obs)
+  if on then return held(on) end
   if not d.gate(obs) then return false end                 -- last of all: its yes opens the rides (far_lessons.lua)
   local place, way, nearer = choose(obs, d)
   if nearer then return held("a trainer on this map is no further than one over the sea") end
@@ -121,7 +167,7 @@ local function go_home(obs, m, d)
   f.back = f.back + 1
   wb.log("lessons away: home by the " .. way.name)
   d.keep(obs, m)
-  return board(obs, way)
+  return board(obs, way, f.craft)
 end
 
 function M.step(obs, m, d, start)
@@ -130,14 +176,24 @@ function M.step(obs, m, d, start)
   if (memory.life or {}).ride or aboard() then return false end               -- under way: life.lua
   if not f.there then
     if obs.map ~= f.from then return false end
-    local _, way = choose(obs, d, f.to)
+    local _, way
+    if f.craft then way = craft_way(obs, d, f.craft) else _, way = choose(obs, d, f.to) end
     if f.rides >= RIDES then way = nil end
     if not way then over(obs, m, d, "no ride", true) return false end
     f.rides = f.rides + 1
     d.keep(obs, m)
-    return board(obs, way)
+    return board(obs, way, f.craft)
   end
   if obs.map ~= f.to then return false end
+  if not f.home and f.craft then
+    local p = (M.CRAFT_TEACHERS[f.craft] or {})[d.side(obs)]
+    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES)
+    if how == "busy" then return false end                -- trades.lua's way: errands.lua goes on with it
+    if how == "going" then f.tries = f.tries + 1 d.keep(obs, m) return true end
+    f.home, f.learned = true, how == "learnt" and 1 or 0
+    wb.log("lessons away: " .. (how == "learnt" and "the craft is learnt: home" or "the craft was not to be had: home"))
+    d.keep(obs, m)
+  end
   if not f.home then
     local npc = f.tries < TRIES and d.teacher(obs, m)
     if npc then
@@ -198,6 +254,7 @@ function M.kept(t)
   for _, k in ipairs({ "from", "x", "y", "z", "to", "since", "rides", "back", "deaths", "tries" }) do
     if type(t[k]) ~= "number" then return nil end
   end
+  if t.craft ~= nil and not M.CRAFT_TEACHERS[t.craft] then return nil end
   t.stone, t.dead = nil, nil
   return t
 end

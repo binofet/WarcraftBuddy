@@ -27,6 +27,11 @@ assert "Rare moments" not in names(plain)
 assert names(first)["Rare moments"] == ["Ann"] and names(first)["Dungeons"] == ["Dan"] and names(first)["Out in the world"] == []
 ready = c.show(lists, [], ["Ann", "Dan"], by)                       # it has a camera, not yet the air: the others are offered again
 assert names(ready)["Rare moments"] == ["Ann"] and names(ready)["Dungeons"] == ["Dan", "Dot"] and names(ready)["Out in the world"] == ["Cid"]
+crew = {"Dungeons": ["Dan", "Dot"], "At work": ["Mae", "Moe", "Max"]}                  # a segment: nobody new but its people
+assert c.segment(crew, 1200 * 5 + 10) == "At work" and c.segment(crew, 1200 * 5 + 300) is None
+assert c.segment({"At work": ["Mae"]}, 1200 * 5 + 10) is None                          # too few to make one of
+assert names(c.show(crew, held=["Dan"], only="At work"))["Dungeons"] == ["Dan"] and names(c.show(crew, held=["Dan"], only="At work"))["At work"] == ["Mae", "Moe", "Max"]
+assert names(c.show(crew, ["Ann"], by=by, only="At work"))["Rare moments"] == ["Ann"]   # what is rare comes first
 assert plain["soon"] == [] and c.show(lists, soon=["Eve"])["soon"] == ["Eve"]
 assert all(0 < r["weight"] <= 100 for r in first["shares"])         # the stream refuses the whole list otherwise
 print("all checks pass")

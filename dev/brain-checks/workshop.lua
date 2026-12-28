@@ -121,9 +121,9 @@ expect(workshop.step(look(1010)) and casts[2][1] == 3915, "then the shirt", cast
 held = { item(LINEN, 2), item(SHIRT, 1) }
 expect(not workshop.step(look(1020)) and #casts == 2, "no thread: nothing more, and no bolts for their own sake", #casts)
 expect(said("the first piece in Tailoring: Bolt") == 1 and said("craft: made 1 Shirt, Tailoring 1 of 75") == 1, "said", table.concat(logs, "; "))
-expect(not workshop.lacks(look(1021)), "thread nobody sells is not looked for", "")
+expect(not workshop.lacks(look(1021), 5000), "thread nobody sells is not looked for", "")
 sellers[THREAD] = { {} } held = { item(BOLT, 5) }
-local l = workshop.lacks(look(1022))
+local l = workshop.lacks(look(1022), 5000)
 expect(l and l.item == THREAD and l.count == 5, "thread a vendor has: for the five bolts we hold", l and l.count)
 held = { item(THREAD, 1) } sellers[BOLT] = {}
 local ROD = 6218
@@ -131,12 +131,36 @@ recipes[#recipes + 1] = { spell = 3915, name = "Runed Rod", skill = 197, colour 
 held = { item(COPPER, 3), item(ROD, 1) } memory = {}
 expect(not workshop.step(look(1050)), "a rod in the bags: no second one", casts[#casts][1])
 recipes[#recipes] = nil held = {}
-local m = workshop.materials(look(1023))
+-- All of it from vendors: whole pieces for the money there is, and a tool before what waits for it.
+sellers[LINEN], sellers[THREAD] = { {} }, { {} }
+recipes = { { spell = 3915, name = "Wand", skill = 197, colour = "orange", makes = SHIRT, reagents = { { item = THREAD, count = 1 }, { item = LINEN, count = 1 } } } }
+held, memory = {}, {}
+l = workshop.lacks(look(1200), 200)
+expect(l and l.item == THREAD and l.count == 3, "200 copper, 65 a piece: for three, not 74 of the first part", l and l.count)
+expect(not workshop.lacks(look(1200), 60), "not enough for one: nothing", "")
+sellers[COPPER] = { {} }
+recipes[2] = { spell = 3916, name = "Runed Rod", skill = 197, colour = "yellow", makes = ROD, reagents = { { item = COPPER, count = 1 } } } EFFECTS[3916] = { 24 }
+l = workshop.lacks(look(1400), 200)
+expect(l and l.item == COPPER and l.count == 1, "the rod first, one", l and l.item)
+-- At the vendor: a fifth of the purse, once an hour.
+local paid, vendor = 0, { npc = "T", items = { { entry = COPPER, price = 40, stack = 1, name = "copper" }, { entry = THREAD, price = 10, stack = 1, name = "thread" }, { entry = LINEN, price = 55, stack = 1, name = "linen" } } }
+wb.vendor_items = function() return vendor end
+wb.buy = function(e, n) for _, i in ipairs(vendor.items) do if i.entry == e then paid = paid + i.price * n held[#held + 1] = item(e, n) end end end
+by[3].x = 0 sellers[COPPER], sellers[THREAD], sellers[LINEN] = { by[3] }, { by[3] }, { by[3] }
+wb.cast = function(s, g) held = {} end how = "there"
+for t = 100000, 114300 do trades.step(look(t, { money = 2000, units = { me } }), 900) end
+expect(paid > 200 and paid <= 388, "in an hour no more than a fifth of 1,940", paid)
+wb.cast = function(s, g) casts[#casts + 1] = { s, g } end wb.vendor_items, wb.buy, how = nil, nil, "going"
+sellers[COPPER], sellers[LINEN], by[3].x = nil, nil, -3003
+memory, recipes = {}, { { spell = 2963, name = "Bolt", skill = 197, colour = "grey", makes = BOLT, reagents = { { item = LINEN, count = 2 } } },
+            { spell = 3915, name = "Shirt", skill = 197, colour = "orange", makes = SHIRT, reagents = { { item = BOLT, count = 1 }, { item = THREAD, count = 1 } } } }
+held = {}
+local m = workshop.materials(look(1523))
 expect(m[LINEN] and m[BOLT] and m[THREAD] and not m[COPPER], "the linen for the bolts is a material too", "")
 held = { item(BOLT, 1), item(THREAD, 1) } memory = {}
-expect(not workshop.step(look(1100, { in_combat = true })) and not workshop.step(look(1300, { units = { { hostile = true, distance = 9 } } })), "not in a fight, nor beside an enemy", "")
+expect(not workshop.step(look(1600, { in_combat = true })) and not workshop.step(look(1750, { units = { { hostile = true, distance = 9 } } })), "not in a fight, nor beside an enemy", "")
 held = { item(BOLT, 1), item(THREAD, 1) }
-expect(not workshop.step(look(1500, { quests = { { objectives = { { kind = "item", id = BOLT } } } } })), "a quest wants it: left", "")
+expect(not workshop.step(look(1900, { quests = { { objectives = { { kind = "item", id = BOLT } } } } })), "a quest wants it: left", "")
 
 -- An anvil: a smith's piece waits for one, and goes there.
 memory, casts = {}, {}
@@ -184,8 +208,24 @@ memory.trades.job = { craft = "Skinning", entry = 1, at = { x = 0, y = 0, map = 
 trades.step(look(8040), 900)
 expect(type(memory.workshop.no) == "table" and type(memory.workshop.places) == "table", "old shapes filled in", "")
 
+-- Kept from the vendor: with room all our recipes go through, without it only what we paid for; and for who goes to the
+-- auction house any other material too.
+memory = { trades = { want = {}, keep = {}, later = {}, mats = { [LINEN] = true } } }
+recipes = { { spell = 3915, name = "Shirt", skill = 197, colour = "orange", makes = SHIRT, reagents = { { item = LINEN, count = 9 }, { item = THREAD, count = 1 } } } }
+ITEMS[HERB].buy_price = 40 held = { item(HERB, 3) }
+trades.markets = true
+trades.step(look(12000), 900)
+local k = memory.trades.keep
+expect(k[LINEN] and k[THREAD] and k[HERB], "room: all of it kept, the herb for the auction house", "")
+memory.trades.paid = { [THREAD] = true }
+trades.step(look(12200, { free_slots = 3 }), 900)
+expect(not k[LINEN] and k[THREAD] and not k[HERB], "little room: only the thread we paid for", "")
+trades.markets = false
+trades.step(look(12400), 900)
+expect(k[LINEN] and not k[HERB], "who does not go there sells the herb as before", "")
+
 -- Not for whom the policy has not opened it.
 trades.picks = false memory, skills, kept = {}, {}, {}
-trades.step(look(9000), 900)
+trades.step(look(13000), 900)
 expect(not memory.workshop and not (memory.trades.job and memory.trades.job.lesson == "*"), "M.picks off: skinning alone, as before", "")
 if bad > 0 then error("failed: " .. bad) end

@@ -180,6 +180,7 @@ function on_input(text)
     memory.quest, memory.life = nil, nil
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
   elseif life.input(text) then                     -- "seen towns last on", "seen towns last off": likewise
+  elseif include("trades").input(text) then        -- "trade jewelcrafting": as residents have it
   elseif text == "why" then               -- What it makes of each creature in view.
     local kinds = quest.prey(memory.shown)
     for _, u in ipairs(memory.shown.units) do
@@ -233,4 +234,4 @@ end
 -- Who groups with whom is band.lua's.
 function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A mage's "water yes" first: unheard, each asker waited twenty seconds and went to a vendor (25 Dec, 45 of 45).
-function on_message(peer, text) if chance.message(peer, text) then return end if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end
+function on_message(peer, text) if chance.message(peer, text) or include("supply").heard(peer, text) then return end if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end

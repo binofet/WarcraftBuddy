@@ -143,4 +143,23 @@ do
 end
 memory.struck_far, memory.sought = "x", "x"
 expect(include("seek").heard("ourmir", "struck 530") and not include("seek").heard("ourmir", "struck by"), "memory of another shape: no error; other words are not taken", "")
+-- Gone in by the door a moment ago and struck in there, its last word from outside: not
+-- sought on the land. (Guxdan's five at the Armory, 2026-12-27 17:04:05: 1,375 yards off.)
+do
+  local seek = include("seek")
+  local function look(time, x, y, word)
+    memory.now = time
+    memory.struck_far, memory.heard = { bexhil = { map = 0, time = time - 1 } }, { bexhil = { time = word, map = 0, role = "damage" } }
+    return seek.who({ time = time, map = 0, x = 2883.2, y = -837.3, party = { { name = "Bexhil", online = true, x = x, y = y, distance = math.sqrt((x - 2883.2) ^ 2 + (y + 837.3) ^ 2) } } },
+                    function(_, t) said[#said + 1] = t end, { map = 0, x = 2885, y = -822 })
+  end
+  said, memory = {}, {}
+  look(1000, 2882, -836, 999)
+  expect(look(1000.25, 1610.8, -323.4, 999) == nil and look(1002, 1611, -323, 999) == nil and #said == 0, "two steps inside, its word from before the door: not sought", said[1])
+  expect(look(1003, 1611, -323, 1002.5) == "bexhil", "a word from after the leap says it is on our land: gone to", tostring(said[1]))
+  said, memory = {}, {}
+  expect(look(1000, 2300, -837, 999) == "bexhil", "nobody leapt, 580 yards off: gone to", tostring(said[1]))
+  said, memory = {}, { seek_at = { bexhil = 3 } }
+  expect(pcall(look, 1000, 2300, -837, 999), "memory of another shape: no error")
+end
 if bad > 0 then error("failed: " .. bad) end
