@@ -96,13 +96,13 @@ M.OPEN = {
   -- traders and a smith within 50 yd, and walks the 4,650 yd our own five walks to that door, west about
   -- the Undercity. Not 1053: its four bosses stand in three wings, two of them behind the Scarlet Key.
   [1050] = { dungeon = "smlib", name = "the Scarlet Library", side = "alliance", low = 29, high = 39, players = 5,
-             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             mends = true, reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
              at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 0, x = -857.1, y = -570.8, z = 11.2 } },
   -- And for the Horde: 1049 asks for the book in the next gallery (object 19283), each takes its own.
   -- Of its newcomers of 29 to 39, 191 held it on 28 Dec, 05:40, 183 of them in Kalimdor: so they meet at the
   -- inn in Orgrimmar, a trader 11 yd off, and go over by the zeppelin (dungeon/crossing.lua).
   [1049] = { dungeon = "smlib", name = "the Scarlet Library", side = "horde", low = 29, high = 39, players = 5,
-             reach = math.huge, gather = GATHER, silent = 3600,
+             mends = true, reach = math.huge, gather = GATHER, silent = 3600,
              at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 1, x = 1633.9, y = -4439.4, z = 15.8 } },
   -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
@@ -134,7 +134,7 @@ M.OPEN = {
   -- way from the door; the Alliance at Ratchet's, the way our own five walks to it.
   [1102] = { dungeon = "rfk", name = "Razorfen Kraul", side = "both", low = 28, high = 38, players = 5,
              also = { [1101] = true, [1109] = true, [1142] = true },
-             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             mends = true, reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
              at = { map = 1, x = -4456.7, y = -1656, z = 86.1 },
              meet = { horde = { map = 1, x = -2376.9, y = -1985.1, z = 97.7 }, alliance = { map = 1, x = -1050, y = -3664.8, z = 24 } } },
   -- And how the Alliance's five get there: `journey` (abroad.lua) is no run but the way to
@@ -209,6 +209,36 @@ local function role(class) return class == 5 and "healer" or (class == 1 or clas
 M.role = role
 -- In a dungeon only a warrior is the tank.
 local function part(w, class) return w.dungeon and class == 2 and "other" or role(class) end
+-- `mends` in a row: with no priest a druid, shaman or paladin heals that five. (28 Dec, 11:47: of 295 who waited for
+-- the Kraul 2 were priests, 27 druids, 40 shamans and 39 paladins; of the 203 of the Horde for the Library none was
+-- a priest.) Who has learned these: the long heal, the quick one, and the raise. All are taught by level 20
+-- (trainer_spell). Of thirty looked at that day, of 27 to 35, all had the heals, most at the rank of their level or
+-- one below; every shaman and druid had the raise, of the ten paladins two.
+local MENDERS = { [2] = { "Holy Light", "Flash of Light", "Redemption" }, [7] = { "Healing Wave", "Lesser Healing Wave", "Ancestral Spirit" },
+                  [11] = { "Healing Touch", "Regrowth", "Revive" } }
+local function mends(obs, w)
+  local needs = w.mends and MENDERS[obs.class]
+  if not needs or include("water").stock(obs) < 5 then return nil end       -- (unfit's own measure for who drinks; a paladin is not asked there)
+  local has = {}
+  for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do has[s.name or ""] = true end
+  for _, name in ipairs(needs) do if not has[name] then return nil end end
+  return true
+end
+-- The caller's: who heals the five. A priest, if one is among them; else the one named already; else one who can.
+local function appoint(co, w)
+  if not w.mends then return end
+  local priest, now, first = false, nil, nil
+  for name, m in pairs(co.members) do
+    if not m.out then
+      if m.class == 5 then priest = true
+      elseif m.mends and m.role == "healer" then now = name
+      elseif m.mends and (not first or name < first) then first = name end
+    end
+  end
+  local who = not priest and (now or first) or nil
+  for name, m in pairs(co.members) do if m.mends and m.class ~= 5 then m.role = name == who and "healer" or "other" end end
+  if who and who ~= now then wb.log("company: no priest, " .. who .. " heals") end
+end
 
 -- A company with its shape whole; one from an older policy is let go.
 local function mine()
@@ -546,12 +576,15 @@ local function call(obs, c, id, list)
   take_down(c)
   if #(obs.party or {}) > 0 then wb.leave_party() end          -- a chance group: the company is its own
   local co = { id = me() .. obs.tick, quest = id, caller = me(), phase = "call", at = obs.tick, members = {}, deaths = 0, heard = obs.tick }
-  co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true }
+  co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true, mends = mends(obs, w) }
   in_order(list)
+  local healer = obs.class == 5
+  for _, e in ipairs(list) do healer = healer or part(w, e.class) == "healer" end
+  healer = healer or co.members[me()].mends
   local picked, far = {}, flat(obs, meet(w, obs))
-  for _, want in ipairs({ "healer", "tank", "any" }) do
+  for _, want in ipairs({ "healer", healer and "tank" or "mender", healer and "any" or "tank", "any" }) do
     for _, e in ipairs(list) do
-      if #picked < MOST - 1 and not e.taken and (want == "any" or part(w, e.class) == want) and
+      if #picked < MOST - 1 and not e.taken and (want == "any" or want == "mender" and e.mends or part(w, e.class) == want) and
          not (w.dungeon and want == part(w, obs.class)) then                  -- (one of each will do there)
         e.taken = true
         picked[#picked + 1] = e
@@ -564,13 +597,14 @@ local function call(obs, c, id, list)
   c.co = co
   local names = {}
   for _, e in ipairs(picked) do
-    co.members[e.name] = { class = e.class, level = e.level, role = part(w, e.class) }
+    co.members[e.name] = { class = e.class, level = e.level, role = part(w, e.class), mends = e.mends }
     names[#names + 1] = e.name
     tell(co, e.name, "call", string.format("%d %d", id, (co.till - obs.tick) / 4))
   end
+  appoint(co, w)
   if w.dungeon then                                  -- all five or none: who else could be asked
     co.spare = {}
-    for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level, d = e.d } end end
+    for _, e in ipairs(list) do if not e.taken then co.spare[#co.spare + 1] = { name = e.name, class = e.class, level = e.level, d = e.d, mends = e.mends } end end
   end
   local with = 0
   for _, e in ipairs(picked) do if e.old then with = with + 1 end end
@@ -588,7 +622,7 @@ local function others(obs, id)
        type(e.level) == "number" and type(e.class) == "number" and e.side == side and e.map == at.map and
        obs.time - e.time < FRESH and obs.time - e.time > -5 and e.level >= w.low and (e.level <= w.high or e.holds == false and helps(w, e.class, e.level)) then
       local d = flat(e, at)
-      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, level = e.level, guest = e.holds == false, elder = e.level > w.high and e.level or 0, times = e.holds == false and tonumber(e.times) or 0, since = e.since } end
+      if d <= (w.reach or REACH) then all[#all + 1] = { name = name, d = d, class = e.class, mends = w.mends and MENDERS[e.class] and e.mends == true or nil, level = e.level, guest = e.holds == false, elder = e.level > w.high and e.level or 0, times = e.holds == false and tonumber(e.times) or 0, since = e.since } end
     end
   end
   return all
@@ -598,16 +632,18 @@ local function read(obs, c, id)
   c.since[id] = c.since[id] or obs.time
   local ours = held(obs, id) ~= nil and not elder(obs, w)
   wb.post(board(id), { map = obs.map, x = obs.x, y = obs.y, level = obs.level, class = obs.class, time = obs.time, since = c.since[id], side = side,
-                       holds = ours, times = tonumber(c.guested) or 0 })
+                       holds = ours, times = tonumber(c.guested) or 0, mends = mends(obs, w) })
   c.posted = type(c.posted) == "table" and c.posted or {}
   c.posted[id] = true
   -- A guest never calls, and nobody waits for it to: it would take the place of one who holds the quest.
   -- (Nor does it read the board: hundreds may stand there.)
   if not ours then return false end
   local first, sound, has = true, role(obs.class) ~= "other", { [part(w, obs.class)] = true }
+  if mends(obs, w) then has.healer = true end
   local all = others(obs, id)
   for _, e in ipairs(all) do
     has[part(w, e.class)] = true
+    if e.mends then has.healer = true end
     if role(e.class) ~= "other" then sound = true end
     if not e.guest and (e.since < c.since[id] or (e.since == c.since[id] and e.name < me())) then first = false end
   end
@@ -632,7 +668,7 @@ local function hand_on(obs, co, why)
   local list = {}
   for name, m in pairs(co.members) do
     if name ~= me() then
-      if m.yes and not m.out then list[#list + 1] = string.format("%s:%d:%d:%d", name, m.class, m.level, m.here and 1 or 0)
+      if m.yes and not m.out then list[#list + 1] = string.format("%s:%d:%d:%d", name, m.class, m.level, (m.here and 1 or 0) + (m.mends and 2 or 0))
       else tell(co, name, "off", "lost no answer") end
     end
   end
@@ -681,7 +717,7 @@ function WORDS.yes(obs, c, peer, id, class, level)
   local m = co and co.id == id and co.caller == me() and co.members[peer]
   if not m or m.out then wb.tell(peer, "company off " .. id .. " lost it is over") return end
   m.yes, m.class, m.level = true, tonumber(class) or m.class, tonumber(level) or m.level
-  m.role = part(M.OPEN[co.quest], m.class)
+  if not m.mends then m.role = part(M.OPEN[co.quest], m.class) end       -- (else by appoint)
 end
 function WORDS.no(obs, c, peer, id) local co = mine() if co and co.id == id and co.caller == me() then co.members[peer] = nil end end
 function WORDS.here(obs, c, peer, id) local co = mine() local m = co and co.id == id and co.members[peer] if m then m.here = true end end
@@ -727,10 +763,11 @@ function WORDS.take(obs, c, peer, id, seconds, ...)
     local name, class, level, here = string.match(one, "^(%w+):(%d+):(%d+):(%d)$")
     if name then
       class, level = tonumber(class), tonumber(level)
-      co.members[name] = { class = class, level = level, role = part(w, class), yes = true, here = here == "1" or nil }
+      here = tonumber(here)                          -- 1: there already; 2 more: can heal (M.OPEN, mends)
+      co.members[name] = { class = class, level = level, role = part(w, class), yes = true, here = here % 2 == 1 or nil, mends = here >= 2 or nil }
     end
   end
-  co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true, here = co.here and true or nil }
+  co.members[me()] = { class = obs.class, level = obs.level, role = part(w, obs.class), yes = true, here = co.here and true or nil, mends = mends(obs, w) }
   co.spare = others(obs, co.quest)
   in_order(co.spare)
   wb.log(string.format("company: the call for %s is ours, from %s, %d others on the board", w.name, peer, #co.spare))
@@ -843,18 +880,24 @@ local function refill(obs, co, w)
     else
       if not m.yes then return true end
       n = n + 1
-      has[m.role] = true
+      if m.class == 5 then has.priest = true end
     end
   end
+  appoint(co, w)
+  for _, m in pairs(co.members) do has[m.role] = true end
   if type(co.spare) ~= "table" or n >= MOST then return false end
-  local want = not has.tank and "tank" or not has.healer and "healer" or "any"
-  for i, e in ipairs(co.spare) do
-    if (want == "any" or part(w, e.class) == want) and (e.d or 0) * PACE + SPARE_TIME <= co.till - obs.tick then
-      table.remove(co.spare, i)
-      co.members[e.name], co.asked_at = { class = e.class, level = e.level, role = part(w, e.class) }, obs.tick
-      tell(co, e.name, "call", string.format("%d %d", co.quest, (co.till - obs.tick) / 4))
-      wb.log("company: calling " .. e.name .. " in place of one who did not come")
-      return true
+  -- A priest before one who heals for want of one, though such a one is among us.
+  local wants = not has.tank and { "tank" } or not has.healer and { "healer", w.mends and "mender" } or w.mends and not has.priest and { "healer", "any" } or { "any" }
+  for _, want in ipairs(wants) do
+    for i, e in ipairs(co.spare) do
+      if (want == "any" or want == "mender" and e.mends or part(w, e.class) == want) and (e.d or 0) * PACE + SPARE_TIME <= co.till - obs.tick then
+        table.remove(co.spare, i)
+        co.members[e.name], co.asked_at = { class = e.class, level = e.level, role = part(w, e.class), mends = e.mends }, obs.tick
+        appoint(co, w)
+        tell(co, e.name, "call", string.format("%d %d", co.quest, (co.till - obs.tick) / 4))
+        wb.log("company: calling " .. e.name .. " in place of one who did not come")
+        return true
+      end
     end
   end
   return false
@@ -997,7 +1040,7 @@ local function keep(obs, c)
     if type(co) == "table" then
       local all = {}
       for name, m in pairs(co.members) do
-        all[name] = { class = m.class, level = m.level, role = m.role }
+        all[name] = { class = m.class, level = m.level, role = m.role, mends = m.mends }
         for _, f in ipairs(FLAGS) do all[name][f] = m[f] and true or nil end
       end
       k.company.co = { id = co.id, quest = co.quest, caller = co.caller, phase = co.phase, lead = co.lead, by = co.by, have = co.have, deaths = co.deaths,

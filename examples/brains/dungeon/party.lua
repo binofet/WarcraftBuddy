@@ -3393,7 +3393,7 @@ function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if lead and (aloof or hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
+    if lead and (aloof or hid or on_me or obs.class == 11 or memory.healing or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them, and who heals for want of a priest (chance.lua)
   end
   local target = find(foes, orders.target)
   if not target and orders.target then   -- asleep it has no target of its own, and is in no list of foes
@@ -3980,7 +3980,7 @@ local function hear_frames(obs)
       local short = (m.max_power or 0) > 0 and m.power_type == 0 and m.power < m.max_power * 0.9
       local thirst = (not drinking and short) and (h.thirst or 0) + 1 or 0
       memory.heard[name] = { time = obs.time, map = (m.in_view or not h.map) and obs.map or h.map,
-                             role = unit and unit.class and (data.roles[unit.class] == "tank" and "damage" or data.roles[unit.class]) or h.role or "damage",
+                             role = party and party.single and (name == party.healer and "healer" or h.role ~= "healer" and h.role or "damage") or unit and unit.class and (data.roles[unit.class] == "tank" and "damage" or data.roles[unit.class]) or h.role or "damage",
                              dead = m.dead, busy = drinking, close = true, frames = true, thirst = thirst,
                              dry = thirst > 240 or (h.dry and short and not drinking) or false }
     end

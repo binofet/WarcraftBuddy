@@ -208,9 +208,11 @@ local function downs()
   return n
 end
 
+local healed_line   -- below
 local function over(obs, c, why, done)
   if c.over then return end
   c.over, c.done = why, done or false
+  memory.healing = nil
   -- The list of the fallen is the leader's alone; the others have its number
   -- by its word. (Peshil's five, the Deadmines, 2026-12-26 18:09:06: "7 bosses
   -- down" in the leader's log and record, "0" in the four others'.)
@@ -222,6 +224,46 @@ local function over(obs, c, why, done)
   if wb.keep then wb.keep(k) end
   include("crossing").drop()
   wb.log(string.format("DG %.1f chance five: over (%s), %s, %d bosses down", obs.time or 0, c.key, why, n))
+  healed_line(obs, c, n)
+end
+
+-- Who heals this run, and what became of us under that one: the healer says it once, and the leader counts for
+-- its last line, the priests' runs like the others', so that they can be set side by side. `memory.healing`: one who is
+-- no priest is the healer; its class file then heals and does not strike (classes/shaman.lua, party.lua).
+local CLASS = { [2] = "paladin", [5] = "priest", [7] = "shaman", [11] = "druid" }
+local function healed(obs, c, party, leading)
+  local ours = party.healer == string.lower(wb.name or "")
+  memory.healing = ours and obs.class ~= 5 or nil
+  if ours and not c.heals then
+    c.heals = true
+    wb.log(string.format("DG %.1f heals this run, as a %s, level %d", obs.time, CLASS[obs.class] or "class " .. tostring(obs.class), obs.level or 0))
+  end
+  if not leading then return end
+  local n = c.count
+  if type(n) ~= "table" or type(n.time) ~= "number" or obs.time < n.time then n = { time = obs.time, from = obs.time, deaths = 0, down = 0, lie = {} } c.count = n end
+  local dt = obs.time - n.time
+  n.time = obs.time
+  local function look(name, dead)
+    if dead and not n.lie[name] then n.deaths = n.deaths + 1 end
+    n.lie[name] = dead or nil
+    if dead then n.down = n.down + dt end
+  end
+  look(party[1], obs.dead or obs.ghost or false)
+  for _, m in ipairs(obs.party or {}) do
+    local name = string.lower(m.name or "")
+    local h = type(memory.heard) == "table" and memory.heard[name]
+    look(name, m.dead or type(h) == "table" and h.dead or false)
+    if name == party.healer then
+      n.level = m.level or n.level
+      if not n.class then for _, u in ipairs(obs.units or {}) do if u.guid == m.guid then n.class = u.class end end end
+    end
+  end
+end
+function healed_line(obs, c, bosses)
+  local n = c.count
+  if type(n) ~= "table" then return end
+  wb.log(string.format("DG %.1f chance five: healed by %s, %s of %s: %s, %d bosses, %d deaths, %.0f s dead or a ghost, all five together, in %.0f s", obs.time or 0, tostring(c.names[2]),
+                       CLASS[n.class] or "class unseen", tostring(n.level or "?"), c.key, bosses, n.deaths, n.down, n.time - n.from))
 end
 
 -- Before the party's own step. True when it takes the tick.
@@ -250,6 +292,7 @@ function M.step(obs, party, p)
     if stranger or c.new == true and not mate then wb.leave_party() end
     c.new = nil
   end
+  healed(obs, c, party, p.leading)
   local run = type(memory.run) == "table" and memory.run or {}
   local inside = obs.map == p.here.map
   at_sea(obs, c, p.here)
