@@ -757,7 +757,11 @@ local function engage(obs, unit)
   if obs.casting_spell or unit.distance > 36 or class.helpless and class.helpless(obs) then s.quiet = obs.tick end
   -- With a broken weapon the server refuses every strike but still lets us swing.
   local bare = memory.errands and memory.errands.broken and (obs.class == 1 or obs.class == 2 or obs.class == 3 or obs.class == 4)
-  if bare or obs.tick - s.quiet > 12 then
+  -- Nor one that fights in arm's reach: it swings all the while, and without a press it waits for its energy or rage.
+  -- Sinister Strike asks 45 energy and 10 come back a second, so a rogue was set aside for twelve seconds in the middle
+  -- of its fights, without a strike or Evasion, at up to 100 energy (Kissyn, rogue 23, recording of 28 Dec 2026: 17 of
+  -- 63 seconds in melee; Korvash, 16, killed after ten such seconds).
+  if bare or obs.tick - s.quiet > 12 and not (class.at_hand and class.at_hand()) then
     if obs.tick - s.quiet > 60 then s.quiet = obs.tick end        -- Give the class another go now and then.
     if obs.attack_target ~= unit.guid then wb.attack(unit.guid) end
     if unit.distance > 4 then

@@ -951,6 +951,10 @@ function M.helpless(o)
   return false
 end
 
+-- Whether our class, as it last fought, does so in arm's reach: M.fight then keeps the weapon swinging and closes in
+-- by itself. False as well before the first fight, when it is not known yet.
+function M.at_hand() return c.ranged == false end
+
 -- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
 -- (12), root (26) or snare (33).
 local STOPS = { [5] = true, [7] = true, [12] = true, [26] = true, [33] = true }
