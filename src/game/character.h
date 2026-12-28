@@ -122,8 +122,13 @@ class Character : public ActionSink {
   std::string go_to(const Vec3& goal, bool dry_run);
   // Scheduled transports: where one is by its timetable, stepping aboard, stepping off.
   bool transport_now(uint64_t guid, TransportView* out);
-  std::string board(uint64_t guid, const Vec3* offset);
-  std::string alight(const Vec3* at);
+  // Where a transport is this moment and which way it faces, by its timetable.
+  bool transport_place(uint64_t guid, Vec3* at, float* facing);
+  // `spots`, in the transport's frame: where to stand, and further ones to walk to from there.
+  std::string board(uint64_t guid, const std::vector<Vec3>& spots);
+  std::string deck_walk(const std::vector<Vec3>& spots);
+  // `by`: points on deck to walk along first, the last being where one steps off.
+  std::string alight(const Vec3* at, const std::vector<Vec3>& by);
   void place_self_from_world();
   std::string approach(uint64_t guid, float stop_yards);
   std::string presses_text(size_t count);

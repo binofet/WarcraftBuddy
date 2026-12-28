@@ -1508,30 +1508,63 @@ class LuaBrain final : public Brain {
     v->z = static_cast<float>(luaL_checknumber(L, at + 2));
     return true;
   }
-  // wb.board(guid[, x, y, z]): step aboard a transport within 80 yd, to stand at that offset on it
-  // (default: beside its crew). True, or false and why. The server then carries us. A lift (`lift` in
-  // wb.transports()) is boarded only while it waits level with us and within 20 yd.
-  static int l_board(lua_State* L) {
-    const BookView* book = self(L)->context_.book;
-    Vec3 v;
-    bool has = opt_vec(L, 2, &v);
-    std::string why = book && book->board ? book->board(check_guid(L, 1), has ? &v : nullptr) : "not available";
+  // Places as x, y, z, x, y, z, ... from argument `at` to the last.
+  static std::vector<Vec3> rest_vecs(lua_State* L, int at) {
+    // Whatever is no number is refused first: an error out of Lua would skip the vector's end.
+    for (int i = at; !lua_isnoneornil(L, i); i += 3) luaL_checknumber(L, i), luaL_checknumber(L, i + 1), luaL_checknumber(L, i + 2);
+    std::vector<Vec3> out;
+    for (Vec3 v; opt_vec(L, at, &v); at += 3) out.push_back(v);
+    return out;
+  }
+  static int say_why(lua_State* L, const std::string& why) {
     lua_pushboolean(L, why.empty());
     if (why.empty()) return 1;
     lua_pushstring(L, why.c_str());
     return 2;
   }
-  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground;
+  // wb.board(guid[, x, y, z[, x, y, z, ...]]): step aboard a transport within 80 yd, to stand at that offset on it
+  // (default: beside its crew). True, or false and why. The server then carries us. A lift (`lift` in
+  // wb.transports()) is boarded only while it waits level with us and within 20 yd.
+  // Further places are walked to from the first, at walking pace, and wb.deck() tells when we are there. To come aboard
+  // as a player does, begin where we stand: wb.board(guid, x0, y0, z0, x, y, z) with x0, y0, z0 = wb.deck_offset(guid, obs.x, obs.y, obs.z).
+  static int l_board(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    return say_why(L, book && book->board ? book->board(check_guid(L, 1), rest_vecs(L, 2)) : "not available");
+  }
+  // wb.deck_walk(x, y, z[, x, y, z, ...]): aboard, walk to these places on deck, one after the other, in a straight line
+  // each: what stands in the way is for the policy to know. The places are in the transport's own frame. A new order takes
+  // the place of the last, wb.stop() ends it, a change of map ends it too. True, or false and why.
+  static int l_deck_walk(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    return say_why(L, book && book->deck_walk ? book->deck_walk(rest_vecs(L, 1)) : "not available");
+  }
+  // wb.deck() -> x, y, z, walking: where we stand on the transport in its own frame, and whether we are on the way; nil ashore.
+  static int l_deck(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 at;
+    bool walking = false;
+    if (!book || !book->deck || !book->deck(&at, &walking)) return 0;
+    lua_pushnumber(L, at.x), lua_pushnumber(L, at.y), lua_pushnumber(L, at.z), lua_pushboolean(L, walking);
+    return 4;
+  }
+  // wb.deck_offset(guid, x, y, z) -> x, y, z: a place in the world as that transport's frame has it at this moment.
+  static int l_deck_offset(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    const uint64_t guid = check_guid(L, 1);
+    Vec3 v, out;
+    if (!opt_vec(L, 2, &v) || !book || !book->deck_offset || !book->deck_offset(guid, v, &out)) return 0;
+    lua_pushnumber(L, out.x), lua_pushnumber(L, out.y), lua_pushnumber(L, out.z);
+    return 3;
+  }
+  // wb.alight([x, y, z[, x, y, z, ...]]): step off, to that place within 80 yd or the nearest ground;
   // off a lift, the nearest landing level with it, none while it is between them. True, or false and why.
+  // With places on deck after the first (the transport's own frame) we walk by them, and step off from the last: true then
+  // means the walk has begun, and wb.riding() is nil once we are off. If the transport sails meanwhile we stay aboard.
   static int l_alight(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     Vec3 v;
     bool has = opt_vec(L, 1, &v);
-    std::string why = book && book->alight ? book->alight(has ? &v : nullptr) : "not available";
-    lua_pushboolean(L, why.empty());
-    if (why.empty()) return 1;
-    lua_pushstring(L, why.c_str());
-    return 2;
+    return say_why(L, book && book->alight ? book->alight(has ? &v : nullptr, has ? rest_vecs(L, 4) : std::vector<Vec3>{}) : "not available");
   }
   // wb.riding(): the transport we are aboard, or nil.
   // wb.bobber() -> { guid =, x =, y =, z =, bite = true | false, bite_ago = seconds | nil }; nil when no line of
@@ -3570,7 +3603,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points}, {"talent_wipe_cost", l_talent_wipe_cost}, {"talent_wipe", l_talent_wipe}, {"unlearn", l_unlearn},
+        {"alight", l_alight}, {"deck_walk", l_deck_walk}, {"deck", l_deck}, {"deck_offset", l_deck_offset}, {"riding", l_riding}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points}, {"talent_wipe_cost", l_talent_wipe_cost}, {"talent_wipe", l_talent_wipe}, {"unlearn", l_unlearn},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"walk", l_walk}, {"walking", l_walking}, {"online", l_online}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"reaction", l_reaction}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

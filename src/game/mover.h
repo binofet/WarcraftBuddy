@@ -97,9 +97,15 @@ class Mover {
   // Steps off to `at`, a place on the ground beside the transport.
   void alight(const Vec3& at);
   uint64_t riding() const { return ride_guid_; }
+  // Walks about on the transport we ride: `path` in its own frame, from where we stand on it, at walking pace, with
+  // the messages a player's client sends there. Ends like any move: arrived, stopped, held, or carried to another map.
+  // `ashore`, when given, is the place on the ground to step off to from the last point, provided the transport still
+  // lies where it lay when the walk began; if it has moved we stay aboard. False: not aboard, held, or no usable path.
+  bool deck_walk(std::vector<Vec3> path, const Vec3* ashore = nullptr);
+  Vec3 ride_offset() const { return ride_offset_; }   // Where we stood on the transport at our last word.
 
   bool placed() const { return guid_ != 0; }
-  bool moving() const { return !path_.empty(); }
+  bool moving() const { return !path_.empty() || !deck_.empty(); }
   bool rooted() const { return flags_ & moveflag::kRoot; }
   // The last orders the server gave our body (root, unroot, control, carry, knock back),
   // oldest first, each with how long ago: for a root that never ends.
@@ -123,12 +129,21 @@ class Mover {
   void on_knockback(Reader& r, uint32_t counter);
 
   void ride_tick();
+  uint64_t report_every() const;   // Milliseconds between two position reports on the way.
+  bool deck_advance(float seconds);   // Along deck_; true when a point of it was passed.
+  void leave_transport();
   void order(const char* what);
 
   Loop& loop_;
   Hooks hooks_;
   uint64_t ride_guid_ = 0, ride_timer_ = 0;
   Vec3 ride_offset_;
+  float ride_facing_ = 0;          // Which way we face on the transport, in its own frame.
+  std::vector<Vec3> deck_;         // A walk on deck, in the transport's frame; empty when standing.
+  size_t deck_next_ = 0;
+  bool deck_paced_ = false;        // The walk set walking pace itself, and its end sets running again.
+  bool ashore_wanted_ = false;
+  Vec3 ashore_, ashore_from_;      // Where to step off to, and where the transport lay when that was asked.
   std::function<bool(Vec3*, float*)> ride_where_;
   struct Order { const char* what; uint64_t ms; uint32_t flags; };
   std::vector<Order> orders_;  // At most ten.
