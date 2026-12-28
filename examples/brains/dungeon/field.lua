@@ -110,7 +110,12 @@ local SPIN = {}   -- by aura spell: false, or { reach, name, takes }
 -- the game's own data for those our logs have met (Fire Shields, Radiation,
 -- Disease Cloud). Any other is taken to strike each second, as most do.
 -- A stopgap: the next client build gives `periods`, and this list goes then.
-local EVERY = { [134] = 3, [184] = 3, [2601] = 3, [2602] = 3, [11350] = 3, [18968] = 3, [32749] = 3, [32751] = 3, [9769] = 3, [9798] = 3, [12627] = 3 }
+local EVERY = { [134] = 3, [184] = 3, [2601] = 3, [2602] = 3, [11350] = 3, [18968] = 3, [32749] = 3, [32751] = 3, [9769] = 3, [9798] = 3, [12627] = 3,
+                [16071] = 60 }   -- Curse of the Firebrand
+-- The same for effect `i` of any spell; nil where neither tells it.
+function M.every(spell, f, i)
+  return type(f) == "table" and type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or EVERY[spell]
+end
 -- One without an end lasts as long as the fight: 95 of 100 of our 18,744
 -- fights to 2026-12-26 were over in this many seconds.
 local FIGHT = 60
