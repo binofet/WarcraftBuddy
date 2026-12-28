@@ -3500,6 +3500,9 @@ class LuaBrain final : public Brain {
       for (int i = 0; i < 3; ++i) lua_pushnumber(L, values[i]), lua_rawseti(L, -2, i + 1);
       lua_setfield(L, -2, key);
     }
+    lua_createtable(L, 3, 0);   // Seconds between two beats of a periodic aura, 0: none. Curse of the Firebrand strikes once a minute.
+    for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.period_ms[i] / 1000.0), lua_rawseti(L, -2, i + 1);
+    lua_setfield(L, -2, "periods");
     return 1;
   }
   static int l_creature_name(lua_State* L) {  // nil until the server has answered.

@@ -2913,6 +2913,8 @@ static void test_spell_data() {
     SpellInfo veins; CHECK(bolt.gcd_ms == 1500 && spells->find(12472, &veins) && veins.gcd_ms == 0); }
     CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
     CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
+    SpellInfo brand;
+    CHECK(spells->find(16071, &brand) && brand.name == "Curse of the Firebrand" && brand.period_ms[0] == 60000);
   }
   {  // What a recipe needs beside its reagents: a copper bar the forge, a copper rod's enchantment that rod or a better.
     SpellData::Recipe smelt, health, shirt;
