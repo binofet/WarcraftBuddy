@@ -3,7 +3,8 @@
 -- nobody can use ore but a miner, and put up at an auction house we come by.
 --
 -- Herbs for whoever took up Herbalism, by the same code: those in sight only, for where plants grow the next is always
--- near, and a round would never end. Nobody makes anything of them here: they go to alchemists and scribes (stuff.lua).
+-- near, and a round would never end. But a beginner goes from one to the next until its first rank is full: the first
+-- seven were of level 24 to 33 with a skill of 1 to 6, where every plant asks 70 and more (28 Dec: 7 plants in an hour). Nobody makes anything of them here: they go to alchemists and scribes (stuff.lua).
 --
 --   mine.step(obs)   -- true when it used the tick (gather.lua, out of a fight)
 --
@@ -58,6 +59,10 @@ local function vein(entry)
   return asks[entry]
 end
 
+-- What a beginner can pick, both kinds of each; what each asks its lock says, as of any other. trades.lua goes where they grow.
+M.FIRST = { [1617] = "Silverleaf", [3725] = "Silverleaf", [1618] = "Peacebloom", [3724] = "Peacebloom", [1619] = "Earthroot", [3726] = "Earthroot" }
+local function novice(value) return value[HERBS] ~= nil and include("workshop").novice(HERBS) end
+
 local function waits(s, obs, key)
   local at = s.tried[key]
   if at and (obs.tick >= at or at - obs.tick > AGAIN) then s.tried[key] = nil return false end
@@ -90,14 +95,20 @@ end
 -- Where a kind we have seen grows next, near enough to the last vein that a camera sees the way and the work.
 local function grows(obs, s, value)
   local best, least = nil, NEXT
-  for entry, name in pairs(s.kinds) do
+  local kinds = s.kinds
+  if novice(value) then
+    kinds = {}
+    for entry, name in pairs(value[MINING] and s.kinds or {}) do kinds[entry] = name end
+    for entry, name in pairs(M.FIRST) do kinds[entry] = name end
+  end
+  for entry, name in pairs(kinds) do
     local need = vein(entry)
     for _, p in ipairs(need and (value[line_of[entry]] or -1) >= need and wb.object_spawns and wb.object_spawns(entry, 16) or {}) do
       local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
       local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
       local bare = s.bare and obs.tick - s.bare.at < AGAIN and obs.tick >= s.bare.at and (s.bare.x - p.x) ^ 2 + (s.bare.y - p.y) ^ 2 < REACH ^ 2
       if d < least and not bare and not waits(s, obs, key) and safe(obs, p) then
-        best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true, line = MINING }, d
+        best, least = { name = name, map = obs.map, x = p.x, y = p.y, z = p.z, key = key, place = true, line = line_of[entry] }, d
       end
     end
   end
@@ -242,7 +253,7 @@ local function work(obs, s)
     if herb then s.picked = (s.picked or 0) + n else s.mined = s.mined + n end
     over(obs, s, took and string.format("%s, %d so far, skill %d, %.0f min at it in all", herb and "picked" or "mined", herb and s.picked or s.mined,
                                         skill()[v.line or MINING] or 0, s.spent / 240) or "nothing came of it")
-    s.round = took and not herb and obs.tick or s.round
+    s.round = took and (not herb or novice(skill())) and obs.tick or s.round
     return true
   end
   if obs.tick % 4 == 0 and not safe(obs, v) then over(obs, s, "an enemy there") return false end
@@ -325,7 +336,12 @@ function step(obs)
   if (obs.free_slots or 0) < 1 or memory.bags_full then s.round = nil show(false) return false end
   local value = skill()
   local v = seen(obs, s, value)
-  if v and v.line ~= HERBS and not s.round then s.round = obs.tick end
+  local first = novice(value)
+  if v and (first or v.line ~= HERBS) and not s.round then s.round = obs.tick end
+  if not v and first and not s.round and obs.tick % 40 == 0 then     -- a beginner need not see one to begin
+    v = grows(obs, s, value)
+    if v then s.round = obs.tick end
+  end
   v = v or s.round and grows(obs, s, value)
   if not v then s.round = nil show(false) return false end
   set_out(obs, s, v)

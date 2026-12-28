@@ -308,6 +308,31 @@ do
   skills[3].value = 75
   go(340000, 341000)
   expect(learnt[2] == 2373 and #learnt == 2, "at the cap: the next rank, once", table.concat(learnt, " "))
+  -- The trip to where its first plants grow.
+  local how_was, spawns = how, { { x = 3000, y = 0, z = 0 } }
+  local far_trip = function() return memory.trades.job and memory.trades.job.need == "field" and memory.trades.job end
+  wb.object_spawns = function(e) return e == 1618 and spawns or {} end
+  skills[3], how = { id = 182, value = 4, max = 75 }, "going"
+  memory.trades.job, memory.trades.later, memory.trades.far_later = nil, {}, nil
+  go(350000, 350045)
+  expect(far_trip() and far_trip().at.x == 3000 and far_trip().far, "a beginner sets out for them, three thousand yards", logs[#logs])
+  memory.trades.job.at.x = 150
+  go(350046, 350050)
+  expect(not memory.trades.job and said("where the first plants grow, 0 min on the way") == 1, "and is there within sight of them", logs[#logs])
+  go(350051, 350400)
+  expect(not memory.trades.job, "not again within the hour", "")
+  memory.trades.later, spawns[1].x = {}, 90
+  go(350401, 350500)
+  expect(not memory.trades.job, "none where they grow around us", "")
+  spawns[1].x, skills[3].value = 3000, 75
+  trainer.spells[2].state, memory.trades.later = "known", {}
+  go(350501, 350600)
+  expect(not far_trip(), "none with the first rank full", "")
+  skills[3].value, memory.trades.job, memory.trades.later, one.free = 4, nil, {}, function() return false end
+  go(350601, 350700)
+  expect(not far_trip(), "nor while something else holds us", "")
+  how, wb.object_spawns = how_was, nil
+  skills[3] = { id = 182, value = 75, max = 150 } memory.trades.job = nil
   one = fresh()
   go(360000, 360100)
   expect(memory.trades.want[182] and #learnt == 2, "after a reload too", table.concat(learnt, " "))

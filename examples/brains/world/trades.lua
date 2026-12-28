@@ -67,6 +67,7 @@ local PROFESSION_TRAINER = 0x40
 -- again for an hour; one given up within two minutes passes that teacher only,
 -- up to three times. errands.lua sets the two questions; without them, no far way.
 local NEAR, FAR, FAR_LONG, FAR_AGAIN, QUICK, QUICKS = 700, 6000, 9600, 14400, 480, 3
+local AT_FIELD = 200           -- yards: mine.lua goes on by itself from here (its NEXT is 230)
 M.free = nil                  -- function(obs) -> may we leave on a long walk now
 M.open = nil                  -- function(obs, place) -> may we walk far to that place
 
@@ -86,7 +87,7 @@ function M.path()
 end
 
 local SHARE = 0.2             -- of what may be spent, for goods at a time
-local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket, find      -- below
+local unarmoured, keep_materials, take_craft, buy_goods, budget, by_order, pays, pocket, find, to_field      -- below
 
 -- The word given to this one by name, else what the policy says. Read once a process, as M.path.
 local ranks_read, ranks_now = false, nil
@@ -531,6 +532,27 @@ function M.spend(obs, copper, got)
   return spend(obs, t, copper)
 end
 
+-- A beginner in Herbalism to where its plants grow (mine.lua picks them from there on): by the time one learns it, the
+-- ground of its own level has none it could pick. Once an hour at most, and no farther than to a teacher.
+function to_field(obs, t)
+  if not t.want[HERBALISM.line] or not workshop.novice(HERBALISM.line) or not wb.object_spawns or not (M.free and M.open) then return end
+  if t.later.field and obs.tick < t.later.field and t.later.field - obs.tick <= FAR_AGAIN or t.far_later and obs.tick < t.far_later then return end
+  local e = memory.errands or {}
+  if e.broken or e.ragged or (obs.free_slots or 0) < 3 or unwell(obs) or not M.free(obs) then return end
+  local best, least = nil, FAR
+  for entry in pairs(include("mine").FIRST) do
+    for _, p in ipairs(wb.object_spawns(entry, 8) or {}) do
+      local d = travel.distance(obs, { map = obs.map, x = p.x, y = p.y })
+      if d < AT_FIELD then return end                        -- we are there
+      if d < least and M.open(obs, { map = obs.map, x = p.x, y = p.y, z = p.z }) then best, least = p, d end
+    end
+  end
+  t.later.field = obs.tick + FAR_AGAIN
+  if not best then return end
+  t.job = { craft = HERBALISM.title, lesson = "*", need = "field", line = HERBALISM.line, entry = 0, at = { map = obs.map, x = best.x, y = best.y, z = best.z }, since = obs.tick, far = true }
+  wb.log(string.format("trade: to where the first plants grow, %.0f yd", least))
+end
+
 -- What a vendor near by has and the next piece wants.
 function buy_goods(obs, t, reach)
   if t.goods and obs.tick >= t.goods and obs.tick - t.goods < 240 or (obs.free_slots or 0) < 2 then return end
@@ -568,6 +590,7 @@ function M.step(obs, reach)
       if t.making then return true end
       if obs.tick % 40 == 0 then keep_materials(obs, t) end
       if not t.job and obs.tick % 40 == 0 then take_craft(obs, t, reach) buy_goods(obs, t, reach) end
+      if not t.job and obs.tick % 40 == 0 then to_field(obs, t) end
     end
   end
   local list = crafts(obs, t)
@@ -627,6 +650,11 @@ function M.step(obs, reach)
     if job and job.craft == craft.spell then
       if job.at.map ~= obs.map then t.job = nil return false end
       if job.far and unwell(obs) then return false end
+      if job.need == "field" and travel.distance(obs, job.at) < AT_FIELD then
+        wb.log(string.format("trade: where the first plants grow, %.0f min on the way", (obs.tick - job.since) / 240))
+        t.job, t.quick = nil, nil
+        return false
+      end
       if obs.tick - job.since > (job.far and FAR_LONG or 2000) then return put_off(obs, t, job.entry, 4800, "took too long") end
       local unit
       for _, u in ipairs(obs.units) do
