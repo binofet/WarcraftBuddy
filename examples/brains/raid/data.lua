@@ -376,7 +376,19 @@ M.instances = {
       -- so that what stands beside it is fought from a known place. Who is there: the public spawn list.
       { boss = -3, name = "the laboratories", x = -7509.3, y = -1002.7, z = 449.1 },
       { boss = -4, name = "the stairs", x = -7481.6, y = -929.1, z = 458.7 },
-      { boss = -5, name = "the hall below the drakes", x = -7420.8, y = -955.7, z = 466.8 },
+      -- The middle of the hall, 60 yards from where Ebonroc turns.
+      { boss = -5, name = "the hall below the drakes", x = -7446.0, y = -912.0, z = 465.5 },
+      -- Ebonroc walks from -7358 -994 down into this hall and turns at -7414 -963 (public waypoints). His tank stands
+      -- in the hall's east corner, 30 yards from that turn: of a throw in any direction from 330 to 90 degrees nothing
+      -- is left within 2 to 4 yards (`wb sights`, 27 Dec), and he comes along 41 to 53. near_us 45: at -7418 -977, the
+      -- point before his turn, he is 43 from the tank. `wait` is 114 degrees off him once he stands, 34 yards from the
+      -- tank. `flank`: the other tanks in the same pocket. At Firemaw they stood behind him, on our side: one took him
+      -- over there, was thrown 36 yards into us, he turned after it, and twelve died of one breath (27 Dec 21:30:31).
+      { boss = 14601, name = "Ebonroc", breath = 22539, flame = 22682, careful = true, passer = 14601, near_us = 45, shot = true, x = -7436.0, y = -924.0, z = 465.5,
+        before = { x = -7391.0, y = -943.0, z = 465.5 }, stand = { x = -7391.0, y = -943.0, z = 465.5 },
+        flank = { x = -7390.0, y = -944.5, z = 465.5 }, wait = { x = -7424.0, y = -936.0, z = 465.5 },
+        -- Until he is fetched we wait 45 yards from his turn; three Wyrmguards live beside the corner and come first.
+        turn = { x = -7414.0, y = -963.0 }, aside = { x = -7436.0, y = -924.0, z = 465.5 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from
