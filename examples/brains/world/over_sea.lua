@@ -305,6 +305,7 @@ end
 -- Over there with something to hand in, or with the way home still open: no inn there becomes our home (life.lua).
 function M.away() return type(memory.over_sea) == "table" and (type(memory.over_sea.list) == "table" or memory.over_sea.back) and true or false end
 function M.input(text)
+  if include("journey").input(text) then return true end      -- "tell rides on", "tell rides all", "tell rides off"
   if text == "on deck" or text == "below deck" then      -- where we stand on a ship from now on (ride.lua, DECK)
     memory.on_deck = text == "on deck" or nil
     wb.log("aboard a ship: " .. text)
