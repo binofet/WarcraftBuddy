@@ -425,6 +425,42 @@ local function step(obs, route, walk)
   return "waiting"
 end
 
+local function calls_at(t, dock)
+  for _, stop in ipairs(t.stops or {}) do if stop.map == dock.map and apart(stop, dock) < 200 then return true end end
+  return false
+end
+-- Aboard one of our ships with no ride in hand (the memory was emptied on the way): off at the next stop, whichever it is, by
+-- the plain step. True while aboard. Naxfay was left so on 28 Dec, 04:51, and looked for quests from the deck.
+function M.stray(obs)
+  local guid = wb.riding and wb.riding()
+  if not guid or not (wb.transports and wb.alight) then return false end
+  for _, t in ipairs(wb.transports()) do
+    if t.guid == guid then
+      for _, route in ipairs(M.ROUTES) do
+        if calls_at(t, route.a) and calls_at(t, route.b) then
+          local s = store()
+          if s.stray ~= guid then s.stray = guid wb.log("aboard the " .. route.name .. " with no ride in hand: off at the next stop") end
+          if obs.moving and not (rawget(wb, "deck") and select(4, wb.deck())) then wb.stop() end
+          for _, dock in ipairs(t.waiting and { route.a, route.b } or {}) do
+            if dock.map == obs.map and (not t.map or t.map == obs.map) and apart(t, dock) < 80 then
+              local at = gate(dock) or dock
+              local ok, why = wb.alight(at.x, at.y, at.z)
+              if ok then s.stray = nil end
+              if ok or obs.tick - (s.alight_said or -999) > 20 then
+                s.alight_said = obs.tick
+                wb.log("stepping off at " .. dock.at .. (ok and "" or (": refused, " .. tostring(why))))
+              end
+              break
+            end
+          end
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- The stream is told of it (journey.lua). (Loaded from the dungeon folder too: crossing.lua.)
 local told
 function M.step(obs, route, walk)

@@ -2638,6 +2638,7 @@ local function live(obs, side)
   -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
   -- aboard, errands weighed the zeppelin's own vending machines).
+  if not memory.life.ride and include("ride").stray(obs) then return "travel" end
   if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
   -- Just off a ride: to the nearest town of our level before anything else
   -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars

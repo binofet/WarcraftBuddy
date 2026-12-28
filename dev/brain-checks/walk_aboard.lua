@@ -120,4 +120,15 @@ wb.alight = function() say("alight") return false, "not now" end
 step(round, 1316, -4653, 1) w.ship.waiting = false step(round, 1316, -4700, 1) w.ship.waiting = true
 step(round, 1316, -4653, 1) step(round, 1316, -4653, 1)
 expect(#calls == 2 and not memory.ride.around, "refused: asked again while it lies there", #calls)
+-- Aboard with an empty memory: off at the next stop on this map.
+begin(164871, 1, 1270, -4965, round)
+memory = {}
+expect(ride.stray({ tick = 1, map = 1, x = 1316, y = -4653, z = 54 }) == false, "not aboard: nothing to do")
+w.on, w.ship.waiting = "z", false
+wb.alight = function(...) say("alight", ...) w.on = nil return true end
+expect(ride.stray({ tick = 1, map = 1, x = 1270, y = -4965, z = 53, moving = true }) and #calls == 1 and calls[1] == "stop ", "under way: it stands", calls[1])
+w.ship.waiting, w.ship.x, w.ship.y, calls = true, 1318, -4650, {}
+expect(ride.stray({ tick = 9, map = 1, x = 1316, y = -4653, z = 54 }) and calls[1] and calls[1]:match("^alight 13%d%d%S* %-46%d%d%S* 53.9$"), "it lies at a dock: off", calls[1])
+w.on, w.ship.stops, calls = "z", { { map = 1, x = 6420, y = 820 }, { map = 1, x = 8550, y = 1020 } }, {}
+expect(ride.stray({ tick = 10, map = 1, x = 1316, y = -4653, z = 54 }) == false and #calls == 0, "a ship that is not ours to ride: left alone", calls[1])
 if bad > 0 then error(bad .. " wrong") end
