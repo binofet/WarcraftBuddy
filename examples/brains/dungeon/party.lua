@@ -9577,6 +9577,15 @@ function decide(obs)
     end
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
+  -- A pack on another floor awake, its way to us through all the rest: out before they come (outrun.lua).
+  if here and party and not party.escort and not party.once and
+     include("outrun").step(obs, here, foes, leading, say, function(text)
+       for i = 2, #party do wb.tell(party[i], text) end
+     end, function() through(obs, here.exit, here.stops[1], "out before they come") end) then
+    memory.waited = obs.tick
+    memory.branch = "out before they come"
+    return
+  end
   if party and not party.escort then
     class.spared = function(guid, f)
       return include("held_back").bars(guid, f) or type(f) == "table" and include("taunts").names[f.name] and include("taunts").vain(obs, guid) or false
@@ -9661,6 +9670,7 @@ function on_message(peer, text)
   if camp.heard(peer, text) then return end
   if party and party.single and include("chance").heard(peer, text, party, leading) then return end
   if include("summon").heard(peer, text, party) then return end   -- words about a summons
+  if text == "outrun" then if party and not leading then include("outrun").heard(peer, party[1]) end return end   -- out by the portal, all of us
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
     if l then l.reply = text end
