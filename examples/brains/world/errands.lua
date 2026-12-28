@@ -1591,10 +1591,13 @@ local LAST = 10000
 
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
+  -- An urgent repair is not shut out by closed ground we stand in ourselves: the danger is here already. Zagbel, in rags, taken by
+  -- the stone to Tarren Mill, closed to it since 12 minutes, passed the smith 170 yd off and died six times more (Tirion, 27 Dec).
+  local inside = wanted.repair == "urgent" and M.closed and M.closed(obs, obs)
   for entry, npc in pairs(m.npcs) do
     -- One that killed us on the way at this level is for when we are near (see M.step).
     local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and travel.distance(obs, npc) > 150
-    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and M.closed(obs, npc)
+    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and not (inside and npc.mends) and M.closed(obs, npc)
     if npc.map == obs.map and not shut and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
@@ -1668,7 +1671,20 @@ local function beside_too(obs, npc, way, worth)
 end
 local function homeward(obs, job)
   if job.wanted.repair ~= "urgent" then return false end
-  return travel.home(obs, "no way to a mender from " .. string.format("%.0f %.0f", obs.x, obs.y))
+  local gone = travel.home(obs, "no way to a mender from " .. string.format("%.0f %.0f", obs.x, obs.y))
+  if gone then state().stoned = { map = obs.map, x = obs.x, y = obs.y } end
+  return gone
+end
+-- Home by it (nearer home than where it was pressed): the need given up out there (give_up) is asked for at once. Of 49 who
+-- took the stone 14 stood by the smith and set out for him three minutes later, as long as that rests (Tirion, 27 Dec).
+local function landed(obs, m)
+  local from, map, x, y = m.stoned, nil, nil, nil
+  if type(from) ~= "table" or type(from.x) ~= "number" or not wb.home then m.stoned = nil return end
+  map, x, y = wb.home()
+  if map ~= obs.map or not x then return end
+  local function off(p) return (obs.x - p.x) ^ 2 + (obs.y - p.y) ^ 2 end
+  if from.map == map and off(from) <= off({ x = x, y = y }) then return end
+  m.stoned, m.cool.repair = nil, nil
 end
 
 local function give_up(obs, job, why)
@@ -2303,6 +2319,7 @@ end
 function M.step(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
+  if m.stoned then landed(obs, m) end
   if obs.in_combat or obs.dead or obs.ghost then return false end
   if travel.homing(obs) then return true end
   if waiting(obs) then return m.job ~= nil end
