@@ -106,6 +106,13 @@ function M.step(obs, goal, inside, o, away)
   local there = side(leaf, goal) ~= (away == true)
   local before = side(leaf, obs) ~= there
   if before then
+    -- On the way out no way is asked for, so the height is: from above the door's top
+    -- nobody walks through it. (Ouldan's five on their shop round, 2026-12-27 23:40: the
+    -- bridge of the Hellfire Citadel, nineteen yards over the top of the Shattered Halls'
+    -- locked door. Two of them crossed its line up there, were "through", and stood
+    -- five minutes waiting for the three on the other side.) Below it is another thing:
+    -- the Scholomance's portal lies nine yards under its door, down a stair.
+    if away and type(obs.z) == "number" and obs.z > leaf[9] then return nil end
     local on = away or crosses(obs, leaf, goal)
     if on == false then return nil end
     if on == nil then   -- the way not known yet: up to it no nearer

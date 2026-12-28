@@ -128,6 +128,18 @@ start({ { 1275, -2552 } }, { Hoxdan = true })
 n = run(200, PORTAL, nil, nil, function() return behind() == 0 end, true)
 expect(n and clicks == 1 and through_shut == 0, "out the same way: together, opened once", tostring(n) .. " " .. clicks .. " " .. through_shut)
 
+-- 5b. The same door far below us, on a bridge over it: nobody's way leads through it. Two are
+-- already across its line, three not yet, and nobody has its key.
+start({ { 1275, -2552 } }, {})
+for _, m2 in ipairs(five) do m2.z = 120 end
+local held = 0
+for t = 1, 40 do
+  local a = turn(PORTAL, nil, function(me) if t < 3 or me.name == "Hoxdan" or me.name == "Hoxmir" then me.path = { { 1263, -2581, 120 } } end end, true)
+  for _, v in pairs(a) do if v ~= "on" then held = held + 1 end end
+end
+expect(held == 0 and clicks == 0, "over the door on a bridge: not held, not waited for", held .. " " .. clicks)
+through_shut = 0   -- its line was crossed above it, not the door
+
 -- 6. The dead and those who are offline are not waited for here.
 start({ FRONT, FRONT, FRONT, { 1200, -2700 }, { 1200, -2700 } }, { Hoxdan = true })
 five[4].dead, five[5].off, five[5].dead = true, true, true
