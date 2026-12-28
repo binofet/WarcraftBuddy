@@ -369,17 +369,31 @@ function M.step(obs, go)
     end
     -- A taker under water: down to it once we are over it (sunken.lua). 9501's, Aqueous, stands 77 yd under the sea by the
     -- Draenei's isles: Galgor (31) swam to the spot over it, was "stuck" there and gave up, five times on 27 Dec.
+    -- obs.units ends at 60 yd (contract.h, kViewYards), so from the surface it is not seen: down by its place (t.under) till
+    -- it is. Puxgor, 28 Dec, 05:39: the client had it at 88 yd, marked, and we never went down.
+    local places, seen = {}, false
     for _, u in ipairs(t.handin and obs.units or {}) do
-      if u.entry == t.entry and not u.dead and not u.hostile and u.quest == "reward" and sunken().depth(u) then
-        local no = type(memory.quest) == "table" and type(memory.quest.no_take) == "table" and memory.quest.no_take[u.guid]
-        local how = type(no) == "number" and obs.tick < no and "no" or sunken().down(obs, u)      -- (up for want of breath: no)
-        if how == "going" then return true end
-        if how == "there" then return quest.talk_to(obs, u) and true or false end
-        if how == "no" then
-          s.noway[t.entry] = obs.tick + 14400
-          give_up(obs, s, "no way down to the ender")
-          return false
-        end
+      if u.entry == t.entry then
+        seen = true
+        if not u.dead and not u.hostile and u.quest == "reward" and sunken().depth(u) then places[#places + 1] = u end
+      end
+    end
+    if t.handin and not seen and t.x and t.z then
+      local place = { guid = "place:" .. t.entry, entry = t.entry, name = wb.creature_name and wb.creature_name(t.entry), x = t.x, y = t.y, z = t.z }
+      if sunken().depth(place) then places[1] = place end
+    end
+    for _, u in ipairs(places) do
+      local none = type(memory.quest) == "table" and type(memory.quest.no_take) == "table" and memory.quest.no_take or {}
+      local no = none[u.guid] or t.under and none[t.under]
+      local how = type(no) == "number" and obs.tick < no and "no" or sunken().down(obs, u)      -- (up for want of breath: no)
+      if how == "there" and not seen then how = "no" end                                        -- its place, and it is not there
+      if how == "going" and seen then t.under = u.guid end
+      if how == "going" then return true end
+      if how == "there" then return quest.talk_to(obs, u) and true or false end
+      if how == "no" then
+        s.noway[t.entry] = obs.tick + 14400
+        give_up(obs, s, "no way down to the ender")
+        return false
       end
     end
     if not t.there then t.walked = (t.walked or 0) + 1 end

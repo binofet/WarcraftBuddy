@@ -33,6 +33,29 @@ expect(trip.step(obs(10, -1), go) and swam[1] == -77 and not talked, "over it: d
 expect(not quest.surface(obs(20, -40)), "on the way down: not up")
 expect(trip.step(obs(30, -77), go) and talked == 17275, "beside it: spoken to", talked)
 expect(quest.surface(obs(40, -77, { quests = {}, units = {} })) and swam[#swam] > -3, "handed in: up", swam[#swam])
+-- From the surface it is out of sight, 77 yd down where obs.units ends at 60: by its place, then to itself.
+setup()
+local none = { units = {} }
+expect(trip.step(obs(10, -1, none), go) and swam[1] == -77, "not in sight from the surface: down by its place", swam[1])
+expect(not quest.surface(obs(20, -10, none)), "on the way there: not up")
+expect(not quest.surface(obs(30, -20)) and trip.step(obs(31, -20), go) and memory.quest.sunk.guid == "aqueous", "in sight: to itself", memory.quest.sunk and memory.quest.sunk.guid)
+expect(trip.step(obs(40, -77), go) and talked == 17275, "and spoken to", talked)
+setup()
+trip.step(obs(10, -1, none), go)
+trip.step(obs(20, -77, none), go)
+expect(memory.class_trip.trip == nil and memory.class_trip.noway[17275] and quest.surface(obs(21, -77, none)) and swam[#swam] > -3, "nobody at its place: given up, and up", swam[#swam])
+setup()
+trip.step(obs(10, -1, none), go)
+trip.step(obs(20, -20), go)
+breath = 29
+quest.surface(obs(30, -60))
+quest.surface(obs(40, -1, none))
+local dives = #swam
+trip.step(obs(50, -1, none), go)
+expect(#swam == dives and memory.class_trip.trip == nil, "up for breath from itself: not down again by its place", #swam - dives)
+setup()
+trip.step(obs(10, -1, none), go)
+expect(quest.surface(obs(20, -40, { units = {}, quests = {} })), "the quest gone on the way: up")
 setup()
 trip.step(obs(10, -1), go)
 breath = 29
