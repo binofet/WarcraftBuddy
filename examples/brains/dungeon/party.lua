@@ -213,6 +213,17 @@ wb.move_to = function(x, y, z)
   memory.approach_to = nil
   if include("mines").hold(x, y, wb.raw_move_to, leading and memory.fighting) then return true end
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
+  if here and not party.escort then   -- not out of the dungeon by the way (exit_reach.lua)
+    local reach = include("exit_reach")
+    local o, out = reach.obs, memory.out_at
+    if type(o) == "table" and o.map == here.map and not (type(out) == "number" and o.tick >= out and o.tick - out < 8) then
+      local p = reach.short(o, x, y, z)
+      if p then
+        if (p.x - o.x) ^ 2 + (p.y - o.y) ^ 2 < 1 then if o.moving then wb.stop() end return true end   -- there already
+        x, y, z = p.x, p.y, p.z
+      end
+    end
+  end
   local door, why = include("shut_doors").before({ x = x, y = y, z = z }, false, wb.raw_approach)
   if door ~= nil then return door, why end
   return wb.raw_move_to(x, y, z)
@@ -9276,6 +9287,7 @@ function decide(obs)
     end
   end
   if buy(obs) then return end   -- potions from our artisans
+  if here then include("exit_reach").obs = obs end
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
