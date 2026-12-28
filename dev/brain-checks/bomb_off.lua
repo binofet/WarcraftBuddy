@@ -48,6 +48,7 @@ end
 local function scene(me, opt)
   opt = opt or {}
   load_as(me)
+  if opt.row then include("instances").instances.stocks.planted = opt.row end
   local tank = me == "Degdan"
   local first
   wb.move_to = function(x, y) memory.test_went = { x = x, y = y } return true end
@@ -83,5 +84,24 @@ for _, me in ipairs({ "Degdan", "Degmir" }) do
   expect(not p, me .. ": a hunter's trap: stay", p and p.x)
   p = scene(me, { type = 10 })
   expect(not p, me .. ": an object of another kind: stay", p and p.x)
+  p = scene(me, { row = { [181877] = 0 } })
+  expect(not p, me .. ": one that the place's row calls harmless, just come into sight: stay", p and p.x)
+  p = scene(me, { row = { [175124] = 0 } })
+  expect(far(p), me .. ": a bomb where another object is harmless: off it all the same", p and p.x)
+end
+-- The Spire's rookery eggs (27 December 2026): no bombs, in both halves, and remembered as no ground to go round.
+local mines = include("mines")
+for _, key in ipairs({ "lbrs", "ubrs" }) do
+  local here = include("instances").instances[key]
+  for entry, held in pairs({ [175124] = false, [181877] = true }) do
+    memory = {}
+    local o = { tick = 1, time = 100, map = 229, guid = HEAL, x = 0, y = 0, z = 0, units = {}, party = {}, auras = {},
+                objects = { { guid = "o", entry = entry, type = 6, name = "Rookery Egg", x = 3, y = 0, z = 0, distance = 3 } } }
+    memory.now = 100
+    mines.note(o, here)
+    local n = 0
+    for _, v in pairs(memory) do if type(v) == "table" and v.o then n = n + 1 end end
+    expect((n > 0) == held, key .. ": object " .. entry .. (held and " is kept off" or " is no mine"), n)
+  end
 end
 if bad > 0 then error("failed: " .. bad) end
