@@ -178,7 +178,7 @@ function M.resting(obs)
   return till ~= nil and obs.tick < till and till - obs.tick <= 7200
 end
 
-function M.step(obs, route, walk)
+local function step(obs, route, walk)
   local r = store()
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
   if r.name ~= route.name or r.to_map ~= route.to.map then
@@ -272,6 +272,18 @@ function M.step(obs, route, walk)
     return "failed"
   end
   return "waiting"
+end
+
+-- The stream is told of it (journey.lua). (Loaded from the dungeon folder too: crossing.lua.)
+local told
+function M.step(obs, route, walk)
+  local how = step(obs, route, walk)
+  if not told then
+    local ok, found = pcall(include, "journey")
+    told = ok and type(found) == "table" and found or include("world/journey")
+  end
+  told.tick(obs, route, how)
+  return how
 end
 
 return M
