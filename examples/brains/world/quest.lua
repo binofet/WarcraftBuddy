@@ -3031,6 +3031,43 @@ local function by_the_way(obs, ways, p)
   return far
 end
 
+-- What became of the grounds we chose, for the log once an hour: 86 of 100 are left without experience (all newcomers,
+-- 28 Dec, 01:00 to 03:00), and nothing said why. For each reason how many, the minutes spent walking to them, and the
+-- minutes until the next was chosen. A ground is judged when the next one is chosen: experience may come after the arrival.
+local function settle(obs, q)
+  local last = q.graze_open
+  q.graze_open = nil
+  if type(last) ~= "table" or type(last.since) ~= "number" or obs.tick < last.since then return end
+  local stats = memory.stats or {}
+  local why = (stats.xp or 0) > last.xp and "experience" or (stats.deaths or 0) > last.deaths and "killed" or last.why or "other work"
+  if type(q.grounds) ~= "table" then q.grounds = { since = last.since, why = {} } end
+  local g = q.grounds.why[why] or { 0, 0, 0 }
+  q.grounds.why[why] = g
+  g[1], g[2], g[3] = g[1] + 1, g[2] + last.spent, g[3] + obs.tick - last.since
+  if obs.tick >= q.grounds.since and obs.tick - q.grounds.since < 14400 then return end
+  local all = {}
+  for reason, n in pairs(q.grounds.why) do all[#all + 1] = string.format("%s %d %.1f/%.1f", reason, n[1], n[2] / 240, n[3] / 240) end
+  table.sort(all)
+  wb.log("grounds left, number and minutes walking/in all: " .. table.concat(all, "; "))
+  q.grounds = nil
+end
+local function open_ground(obs, q)
+  settle(obs, q)
+  local stats = memory.stats or {}
+  q.graze_open = { since = obs.tick, spent = 0, xp = stats.xp or 0, deaths = stats.deaths or 0 }
+end
+local function why_left(obs, goal, state, still)
+  if state == "there" then
+    for _, u in ipairs(obs.units) do if u.entry == goal.kind and not u.dead then return "there, some in sight" end end
+    return "there, nobody in sight"
+  end
+  if state == "crowd" then return "crowd" end
+  if state == "going" then return "too long" end
+  local hot = type(memory.travel) == "table" and memory.travel.too_hot
+  if type(hot) == "table" and hot.map == obs.map and math.abs(hot.x - goal.x) < 40 and math.abs(hot.y - goal.y) < 40 and obs.tick - hot.at < 40 then return "way too strong" end
+  return still and "no step made" or "no way"
+end
+
 -- No quest to work on just now: to where creatures of about our level live, of
 -- all those we have seen, the nearest place first. With `easy`, to weaker ones.
 function M.graze(obs, go, easy)
@@ -3052,6 +3089,7 @@ function M.graze(obs, go, easy)
     goal.way = obs.move_remaining
     ways[#ways + 1] = { key = goal.key, x = goal.x, y = goal.y, fx = obs.x, fy = obs.y, line = apart(goal, obs), way = goal.way }
     q.graze_ways, goal = ways, nil
+    if type(q.graze_open) == "table" then q.graze_open.why = "a nearer one" end      -- unless we stay with it
   end
   if not goal then
     local least
@@ -3071,12 +3109,16 @@ function M.graze(obs, go, easy)
         end
       end
     end
-    if held and held.way and (not goal or goal.key == held.key) then goal = held end
+    if held and held.way and (not goal or goal.key == held.key) then
+      goal = held
+      if type(q.graze_open) == "table" then q.graze_open.why = nil end
+    end
     if not goal then return false end
     -- Come back to one whose way we know: that is the nearest.
     for _, w in ipairs(ways) do if w.key == goal.key then goal.way, q.graze_ways = w.way, nil end end
   end
-  if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) end
+  if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) open_ground(obs, q) end
+  if type(q.graze_open) == "table" then q.graze_open.spent = (q.graze_open.spent or 0) + 1 end
   q.graze, q.been = goal, q.been or {}
   local them = obs.moving and crowd(obs)
   if them then      -- Remember them, as quests do: Dunfay picked 22 places behind one camp in a minute.
@@ -3098,6 +3140,7 @@ function M.graze(obs, go, easy)
   if goal.fx and goal.fy then time = time + math.max(goal.way or 0, math.sqrt((goal.x - goal.fx) ^ 2 + (goal.y - goal.fy) ^ 2)) * 8 / 7 end
   if state == "going" and obs.tick - goal.since < time then return true end
   if state == "crowd" or state == "far" then wb.stop() end
+  if type(q.graze_open) == "table" then q.graze_open.why = why_left(obs, goal, state, goal.still > 8) end
   -- A level from before 28 Dec may be a pet's: with no ground reached, or none of the kind met there, it is forgotten until
   -- one of the kind is seen in the wild.
   local kind = state ~= "crowd" and goal.kind and q.spots[goal.kind]
