@@ -282,9 +282,29 @@ chance.tick(foe)
 expect(seen, "in a fight of the run it is asked", said[#said])
 expect(cls.spared == nil, "and outside it is not", tostring(cls.spared))
 setmetatable(cls, nil)
+-- the ways by ship are opened for the run's crossing alone: the holder's own word on them is back after each turn
+do
+  local ride, crossing = include("world/ride"), include("dungeon/crossing")
+  local step, asked = crossing.step, false
+  crossing.step = function() ride.side, ride.allow, asked = "alliance", true, true return false end
+  local off = {}
+  ride.side, ride.allow = nil, off
+  chance.tick(obs_at(1005, 0))
+  crossing.step = step
+  expect(asked and ride.allow == off and ride.side == nil, "rides opened for the crossing are the holder's again", tostring(asked) .. " " .. tostring(ride.allow) .. " " .. tostring(ride.side))
+end
 -- a policy that faults for ever does not keep the character
 wb.kept = function() return copy(store) end
 mine.dungeon_memory.heard = 5
 for t = 1, 25 do if chance.on() then chance.tick({ tick = t }) end end
 expect(not chance.on() and memory == mine, "twenty faults in a row: over", said[#said])
+-- who leads is the tank for the shops as well, in every run anew: its best arms are not sold (arms.lua)
+store = { bars = 1 }
+start("Tanko", "world")
+chance = include("dungeon/chance")
+expect(chance.begin({ "tanko", "healo", "mago", "lokko", "roga" }, "wc") == true and include("dungeon/camp").tank == true, "called by name, the leader is the tank for the shops",
+       tostring(include("dungeon/camp").tank))
+memory.dungeon_memory, store = nil, { bars = 1 }
+expect(chance.begin({ "healo", "tanko", "mago", "lokko", "roga" }, "wc") == true and include("dungeon/camp").tank == false, "and in a later run under another it is not",
+       tostring(include("dungeon/camp").tank))
 if bad > 0 then error(bad .. " wrong") end

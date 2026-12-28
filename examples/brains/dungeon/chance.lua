@@ -363,6 +363,9 @@ local function within(name, ...)
   -- blow of ours outside failed on it ("cannot read world/held_back.lua": 215 newcomers on 27 Dec, 16:00 to 18:02).
   local class = near("class")
   local spared = type(class) == "table" and class.spared or nil
+  -- So are the ways by ship and zeppelin, which crossing.lua opens for the run and nobody closed after it.
+  local ride = near("world/ride")
+  local side, allow = ride.side, ride.allow
   if not own then
     local camp = near("camp")
     local before = { camp.run_drinks, camp.potions }
@@ -384,6 +387,7 @@ local function within(name, ...)
     camp.run_drinks, camp.potions = before[1], before[2]
   end
   if type(class) == "table" then class.spared = spared end
+  ride.side, ride.allow = side, allow
   mem.dungeon_memory = memory
   memory, include, wb.move_to, wb.approach, host = mem, plain, walk, close, nil
   for _, n in ipairs(NAMES) do _G[n] = theirs[n] end
