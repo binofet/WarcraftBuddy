@@ -54,6 +54,13 @@ void put_entity(Writer& w, const Entity& e, uint64_t now_ms) {
     if (e.fields[i]) w.u16(static_cast<uint16_t>(i)).u32(e.fields[i]);
 }
 
+void put_more(Writer& w, const Entity& e, uint64_t now_ms) {
+  w.u64(e.transport).f32(e.transport_offset.x).f32(e.transport_offset.y).f32(e.transport_offset.z).f32(e.transport_orientation);
+  for (float speed : e.speeds) w.f32(speed);
+  w.u64(e.rotation).u32(e.vehicle);
+  w.u32(e.path_progress_ms ? static_cast<uint32_t>(e.path_progress + (now_ms - e.path_progress_ms)) : 0);
+}
+
 void put_record(Writer& out, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView payload) {
   out.u16(type).u16(0).u32(static_cast<uint32_t>(kRecordHeader + payload.size())).u64(time_ms).u64(guid);
   out.bytes(payload);
@@ -232,7 +239,7 @@ void Spectator::flush_stream(int stream) {
   ++batches_;
 }
 
-std::vector<Bytes> Spectator::snapshot(uint32_t seq) const {
+std::vector<Bytes> Spectator::snapshot(uint32_t seq, bool packets) const {
   uint64_t now = Loop::clock_ms();
   std::vector<Bytes> out;
   Writer batch, payload;
@@ -253,6 +260,9 @@ std::vector<Bytes> Spectator::snapshot(uint32_t seq) const {
   for (const Entity& entity : world_.entities()) {
     put_entity(payload, entity, now);
     emit(kEntity, entity.guid);
+    if (!packets) continue;
+    put_more(payload, entity, now);
+    emit(kMore, entity.guid);
   }
   payload.u32(count);
   emit(kSnapshotEnd, guid_);
@@ -298,7 +308,7 @@ void Spectator::subscribe(const std::string& socket_path, bool packets) {
   unsubscribe(socket_path);
   packet_joins_ += packets;
   Subscriber subscriber{socket_path, packets};
-  for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0]))
+  for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0], packets))
     if (!deliver(subscriber, batch)) return;
   subscribers_.push_back(std::move(subscriber));
 }
@@ -323,7 +333,7 @@ bool Spectator::record(const std::string& file, std::string* error, bool packets
   packet_joins_ += packets;
   file_bytes_ = 8;
   Disk::get().write(file_, view(std::string_view(kFileMagic, 8)));
-  for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0])) write_file(batch);
+  for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0], packets)) write_file(batch);
   return file_ != nullptr;
 }
 
@@ -360,6 +370,10 @@ void Spectator::on_create(const Entity& e, uint64_t now_ms) {
   Writer w(256);
   put_entity(w, e, now_ms);
   add(kEntity, now_ms, e.guid, w);
+  if (!watched(1)) return;
+  Writer more(96);
+  put_more(more, e, now_ms);
+  put(1, kMore, now_ms, e.guid, more);
 }
 
 void Spectator::on_values(const Entity& e, const std::vector<uint16_t>& changed, uint64_t now_ms) {
