@@ -44,7 +44,8 @@ class Mover {
   // new_map: we arrived on another map. A root from the old one does not follow us there, and
   // the server sends no unroot for it (Alterac, 21 Dec 2026: a priest stood rooted in the
   // starting cave for a whole match).
-  void place(uint64_t guid, const Vec3& position, float orientation, bool new_map = false);
+  // aboard: the transport we ride was moved with us. Anywhere else the ride is over.
+  void place(uint64_t guid, const Vec3& position, float orientation, bool new_map = false, bool aboard = false);
   // The connection is gone: forget the body without sending anything.
   void reset();
   void set_speed(Speed which, float yards_per_second) { speeds_[which] = yards_per_second; }
@@ -94,6 +95,8 @@ class Mover {
   // place and facing now; we stand at `offset` on it and say so once a second, which
   // is what makes the server carry us. False if not placed or held.
   bool board(uint64_t transport, const Vec3& offset, std::function<bool(Vec3*, float*)> where);
+  // The server moved us and names our transport: we stand here on it now.
+  void on_deck(const Vec3& offset, float facing) { ride_offset_ = offset, ride_facing_ = facing; }
   // Steps off to `at`, a place on the ground beside the transport.
   void alight(const Vec3& at);
   uint64_t riding() const { return ride_guid_; }
@@ -113,6 +116,7 @@ class Mover {
   Vec3 position();  // Advances to now first.
   float orientation() const { return orientation_; }
   float remaining_yards() const;
+  Vec3 told() const { return told_; }   // The place in our last movement message, or where the server put us since.
   uint64_t packets_sent() const { return packets_sent_; }
   // How often in the last `ms` our own movement, as sent, faced the other way than the message before it
   // (more than 2 radians apart). A body that does this by turns is unwatchable, whatever made it do so.
@@ -137,7 +141,7 @@ class Mover {
   Loop& loop_;
   Hooks hooks_;
   uint64_t ride_guid_ = 0, ride_timer_ = 0;
-  Vec3 ride_offset_;
+  Vec3 ride_offset_, told_;
   float ride_facing_ = 0;          // Which way we face on the transport, in its own frame.
   std::vector<Vec3> deck_;         // A walk on deck, in the transport's frame; empty when standing.
   size_t deck_next_ = 0;

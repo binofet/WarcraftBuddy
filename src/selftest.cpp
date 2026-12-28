@@ -41,6 +41,7 @@ extern "C" {
 #include "game/loot.h"
 #include "game/names.h"
 #include "game/mover.h"
+#include "game/step_check.h"
 #include "game/world.h"
 #include "net/opcodes.h"
 #include "spectator/spectator.h"
@@ -3489,12 +3490,47 @@ static void test_deck_walk() {
   // Another map in the middle of a walk: it ends without a word, still aboard.
   CHECK(mover.deck_walk({{60, 0, 5}}));
   said.clear();
-  mover.place(7, ship, 0, true);
+  mover.place(7, ship, 0, true, true);
   CHECK(said.empty() && finished == "moved by the server" && !mover.moving() && !mover.walking() && mover.riding() == 99);
   // The old way off, in the middle of a walk.
   CHECK(mover.deck_walk({{60, 0, 5}}));
   mover.alight(pier);
   CHECK(!mover.riding() && !mover.moving() && !mover.walking() && said.back().info.flags == 0 && distance(mover.position(), pier) == 0);
+
+  // Moved by the server without the ship: the ride is over, on this map as on another, in a walk as standing.
+  for (bool new_map : {false, true}) {
+    CHECK(mover.board(99, {0, 0, 5}, where) && mover.deck_walk({{60, 0, 5}}));
+    said.clear();
+    mover.place(7, {1630, -4374, 31}, 0, new_map);
+    CHECK(!mover.riding() && !mover.moving());
+    run(1100);
+    CHECK(said.empty() && distance(mover.position(), {1630, -4374, 31}) == 0);   // No word from the sea a second later.
+  }
+}
+
+static void test_step_check() {
+  using Is = StepCheck::Is;
+  StepCheck h;
+  CHECK(h.answer(5, 5, 1000) == Is::fine);   // Nobody asked.
+  auto minute = [&, now = uint64_t{0}](Vec3 told, int x, int y) mutable { now += 60000; h.ask(told); return h.answer(x, y, now); };
+  CHECK(minute({10.9f, -20.9f, 0}, 10, -20) == Is::fine);   // Whole yards, cut towards nought.
+  // Carried (a flight, a fear): it differs, and its place moves.
+  CHECK(minute({10, -20, 0}, 500, 0) == Is::fine && minute({40, -20, 0}, 900, 0) == Is::fine);
+  // Standing a yard from where it has us is no step it did not take.
+  h = {};
+  CHECK(minute({901, 0, 0}, 900, 0) == Is::fine && minute({901, 0, 0}, 900, 0) == Is::fine && !h.since_ms());
+  // Teleported between question and answer, and between two answers.
+  h.moved();
+  h.ask({950, 0, 0});
+  h.moved();
+  CHECK(h.answer(900, 0, 1) == Is::fine && minute({980, 0, 0}, 900, 0) == Is::fine && !h.since_ms());
+  // Unheard: we told it two places, it holds one.
+  CHECK(minute({990, 0, 0}, 900, 0) == Is::unheard && h.since_ms() && h.x() == 900);
+  CHECK(minute({999, 0, 0}, 900, 0) == Is::still_unheard);
+  // A new login puts us where it held us: that alone proves nothing. A step it took does.
+  h.moved();
+  CHECK(minute({900, 0, 0}, 900, 0) == Is::fine && h.since_ms());
+  CHECK(minute({905, 0, 0}, 905, 0) == Is::heard_again && !h.since_ms());
 }
 
 static void test_transports() {
@@ -4629,6 +4665,7 @@ int main() {
   test_carry_while_walking();
   test_mover();
   test_deck_walk();
+  test_step_check();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();
