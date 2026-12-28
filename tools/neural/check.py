@@ -271,6 +271,17 @@ with tempfile.TemporaryDirectory() as folder:
     assert both.shape == (2,) and torch.isfinite(both).all()
 print("serve.py withholds advice a refusal head expects refused, and only then")
 
+# Matches are told apart by who played in them, also when two run at once; both sides of one are one, whichever
+# recording saw it start; the same players again later are another match.
+assert train.matches([[(0, 100, {1, 2, 9}), (150, 300, {1, 2, 9})],      # Two matches, one after the other.
+                      [(5, 100, {1, 2, 9}), (260, 300, {1, 2, 9})],      # The same two, the second joined late.
+                      [(40, 101, {3, 4, 8})],                            # Played beside the first, ended beside it.
+                      []]) == ([[0, 2], [0, 2], [1], []], 3)
+rec = SimpleNamespace(scores=[dict(time_ms=t, ended=e, players=[dict(guid=g) for g in who])
+                              for t, e, who in ((10, False, (1, 2)), (20, True, (1, 2, 3)), (30, False, (4,)))])
+assert train.played(rec) == [(10, 20, {1, 2, 3})]                        # The one still running is not one of them.
+print("train.py tells matches apart by their players, two at once as well")
+
 # Advice by coin: one arm for a life and the death after it, a new coin when the character is alive again or
 # elsewhere; the arm without advice is answered "nothing" while its choice is logged; the log reads back.
 import arms
