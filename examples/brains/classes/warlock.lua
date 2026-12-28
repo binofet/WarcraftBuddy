@@ -33,16 +33,8 @@ local function healthstone(c)
   return nil
 end
 
--- Eats the healthstone when badly hurt: it works every two minutes.
-local function eat(c)
-  local o, at = c.obs, memory.stone
-  if c.hp > 0.4 or not wb.use_item or (at and o.tick >= at and o.tick - at < 480) then return false end
-  local stone = healthstone(c)
-  if not stone then return false end
-  wb.use_item(stone.guid)
-  memory.stone = o.tick
-  return true
-end
+-- Eats the healthstone when badly hurt: ours sooner than others eat theirs (class.lua), we make the next.
+local function eat(c) return c.hp <= 0.4 and c.eat_stone() end
 
 -- Our demon, when we can see it.
 local function demon(c)

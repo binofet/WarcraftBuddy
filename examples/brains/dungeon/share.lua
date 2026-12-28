@@ -101,6 +101,62 @@ function M.heard(name, count, now, stacks, level)
   if count then memory.potion_ask = { name = string.lower(name), have = count, time = now or 0, room = tonumber(stacks), level = tonumber(level) } end
 end
 
+-- A Healthstone to the healer, then to the tank: it has a lock of its own, so the fight's one potion
+-- stays for mana. (Vendan's five at General Drakkisath, 2026-12-28 01:22:17: the priest drank a healing
+-- potion at 30% health, and at 34% mana the mana potion was refused; the warlock held the only stone.)
+-- A character carries one at most (item_template: ItemLimitCategory 3). The two say it while they have
+-- none; the warlock gives its own and makes the next at rest (warlock.lua).
+local WARLOCK, SHARD = 9, 6265
+local function stone_of(obs)
+  for _, i in ipairs(obs.held or rawget(wb, "items") and wb.items() or obs.items or {}) do
+    local d = wb.item and wb.item(i.entry)
+    d = type(d) == "table" and d or {}
+    local name = i.name or d.name
+    if name and string.find(name, "Healthstone", 1, true) then return i, d.required_level or 0 end
+  end
+end
+
+-- "stone <healer or tank>" to the others, while a warlock is with us.
+function M.stone_tell(obs, role, tell_all)
+  if role ~= "healer" and role ~= "tank" or obs.class == WARLOCK or obs.in_combat or obs.dead or obs.ghost then return end
+  local at = memory.stone_told
+  if type(at) == "number" and obs.tick >= at and obs.tick - at < SAY then return end
+  local maker
+  for _, m in ipairs(obs.party or {}) do
+    local u = m.unit and (obs.units or {})[m.unit]
+    if u and u.class == WARLOCK then maker = true end
+  end
+  if not maker or stone_of(obs) or room(obs) < 1 then return end
+  memory.stone_told = obs.tick
+  tell_all("stone " .. role)
+end
+
+function M.stone_heard(name, role, now)
+  if type(memory.stone_ask) ~= "table" then memory.stone_ask = {} end
+  if role == "healer" or role == "tank" then memory.stone_ask[string.lower(name)] = { role = role, time = now or 0 } end
+end
+
+-- The warlock's: true when it asked for the trade. To the tank only with a shard left for the next.
+local function stone_offer(obs, now, say, g)
+  if obs.class ~= WARLOCK or type(memory.stone_ask) ~= "table" or next(memory.stone_ask) == nil then return false end
+  local stone, level = stone_of(obs)
+  if not stone then return false end
+  local shard, to = false, nil
+  for _, i in ipairs(obs.items or {}) do if i.entry == SHARD then shard = true end end
+  for _, m in ipairs(obs.party or {}) do
+    local a = memory.stone_ask[string.lower(m.name or "")]
+    if a and now >= a.time and now - a.time <= FRESH and m.in_view and not m.dead and m.online ~= false and (m.distance or 99) <= BESIDE and
+       level <= (m.level or 0) and (a.role == "healer" or shard and not to) then to = m end
+  end
+  if not to then return false end
+  local name = string.lower(to.name)
+  memory.potion_gift = { at = obs.tick, tries = g and g.tries < TRIES and g.tries + 1 or 1, open = true, guid = to.guid, name = name, give = { stone.guid }, count = 0, stone = true }
+  if obs.moving then wb.stop() end
+  wb.trade_ask(to.guid)
+  say(obs, string.format("a Healthstone to %s, the %s", name, memory.stone_ask[name].role))
+  return true
+end
+
 -- One who carries some: true while the tick is the offer's. `list`: our mana
 -- potions, { guid, count, level }.
 function M.offer(obs, list, now, say)
@@ -111,9 +167,12 @@ function M.offer(obs, list, now, say)
     return true
   end
   local a = memory.potion_ask
-  if #list == 0 or obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_put or (wb.trade and wb.trade()) then return false end
+  if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_put or (wb.trade and wb.trade()) then return false end
+  local resting = g and (obs.tick - g.at < AGAIN or g.tries >= TRIES and obs.tick - g.at < REST)
+  if not resting and stone_offer(obs, now, say, g) then return true end
+  if #list == 0 then return false end
   if type(a) ~= "table" or type(a.time) ~= "number" or type(a.have) ~= "number" or a.have >= ENOUGH and type(a.level) ~= "number" or now - a.time > FRESH or now < a.time then return false end
-  if g and (obs.tick - g.at < AGAIN or g.tries >= TRIES and obs.tick - g.at < REST) then return false end
+  if resting then return false end
   for _, m in ipairs(obs.party or {}) do
     if string.lower(m.name or "") == a.name and m.in_view and not m.dead and m.online ~= false and (m.distance or 99) <= BESIDE then
       local give, n = {}, 0
@@ -168,9 +227,11 @@ function M.over(whole)
   g.open = nil
   if whole then
     g.tries = 0
-    if type(a) == "table" then a.have, a.level = (a.have or 0) + (g.count or 0), nil end   -- until she says it herself
+    if g.stone then
+      if type(memory.stone_ask) == "table" then memory.stone_ask[g.name] = nil end
+    elseif type(a) == "table" then a.have, a.level = (a.have or 0) + (g.count or 0), nil end   -- until she says it herself
   end
-  wb.log(string.format("DG mana potions to %s: %s", tostring(g.name), whole and "given" or "the trade came to nothing"))
+  wb.log(string.format("DG %s to %s: %s", g.stone and "a Healthstone" or "mana potions", tostring(g.name), whole and "given" or "the trade came to nothing"))
 end
 
 return M

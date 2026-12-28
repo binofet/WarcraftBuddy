@@ -1687,7 +1687,54 @@ local function hidden()
   for _, name in ipairs(HIDDEN) do if c.has(name) then return true end end
   return false
 end
+-- A Healthstone, before any potion: it has a lock of its own (item_template: category 1153, two
+-- minutes; every potion is in category 4), so a healer who eats one still has the fight's one potion
+-- for mana. (Venmir at General Drakkisath, 2026-12-28 01:22:17: a healing potion at 30% health, the
+-- mana potion refused at 34% mana, 12% mana when the boss fell.)
+local STONE_LOCK = 480       -- ticks: those two minutes
+local function eat_stone()
+  local o, at = obs, memory.stone
+  if not wb.use_item or type(at) == "number" and o.tick >= at and o.tick - at < STONE_LOCK then return false end
+  local s = memory.stone_press
+  if type(s) == "table" and s.next and o.tick < s.next and s.next - o.tick <= 8 then return false end
+  for _, item in ipairs(holdings(o)) do
+    local kind = item.entry and M.item(item.entry) or {}
+    local name = item.name or kind.name
+    if not item.worn and name and string.find(name, "Healthstone", 1, true) and (kind.required_level or 0) <= o.level and
+       not (kind.use_spell and wb.cooldown(kind.use_spell) > 0) then
+      s = { spell = kind.use_spell, tick = o.tick, hp = c.hp, again = type(s) == "table" and s.next ~= nil }
+      for _, press in ipairs(o.presses) do if press.spell == s.spell then s.before = press.id break end end
+      memory.stone, memory.stone_press = o.tick, s
+      wb.use_item(item.guid)
+      return true
+    end
+  end
+  return false
+end
+c.eat_stone = eat_stone
+-- True while its answer is out, and on the tick it comes: no potion on top before the health shows it.
+local function stone_out()
+  local s = memory.stone_press
+  if type(s) ~= "table" then return false end
+  -- Refused once (stunned, say): the potion waits those two seconds with it. Refused again: it does not.
+  if s.next then return s.first and obs.tick < s.next and s.next - obs.tick <= 8 end
+  if not s.spell then return false end
+  if obs.tick < s.tick or obs.tick - s.tick > 12 then memory.stone_press = nil return false end   -- as long as a potion's
+  for _, press in ipairs(obs.presses) do
+    if press.spell == s.spell and press.id ~= s.before and (press.stage == "launched" or press.stage == "failed") then
+      local took = press.stage == "launched"
+      memory.stone_press = nil
+      -- Refused for another reason than its lock (67): asked again after two seconds, as a potion is.
+      if not took and press.reason ~= 67 then memory.stone, memory.stone_press = nil, { next = obs.tick + 8, first = not s.again } end
+      wb.log(string.format("healthstone %s, pressed at %d%% health (reason %s)", took and "eaten" or "refused", s.hp * 100, tostring(press.reason or 0)))
+      return took or memory.stone_press ~= nil and memory.stone_press.first == true
+    end
+  end
+  return true
+end
+
 local function drink()
+  local out = stone_out()
   local p = memory.potion
   if p and p.sent then
     for _, press in ipairs(obs.presses) do
@@ -1704,8 +1751,9 @@ local function drink()
     if p.sent and obs.tick - p.tick > 12 then p.sent = nil end
   end
   if c.hp > 0.35 or not obs.in_combat or c.waiting or not wb.use_item or is_mounted() then return false end
+  if out or hidden() then return false end
+  if eat_stone() then return true end
   if p and (p.sent or p.next and obs.tick < p.next and p.next - obs.tick < 1000) then return false end
-  if hidden() then return false end
   local best = best_potion()
   if not best or wb.cooldown(best.spell) > 0 then return false end
   p = p or { used = 0, refused = 0 }
