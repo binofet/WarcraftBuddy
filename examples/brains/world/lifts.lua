@@ -18,6 +18,9 @@ M.LIFTS = {
   { entry = 11899, map = 1, x = -4670.8, y = -1849.6, foot = { -4670.8, -1841.6, -43.8 }, top = { -4663.9, -1853.6, 85.8 }, at = "the Great Lift" },
   { entry = 11898, map = 1, x = -5399.2, y = -2504.6, foot = { -5395.2, -2497.7, -39.9 }, top = { -5406.1, -2500.6, 89.4 }, at = "Freewind Post" },
   { entry = 11899, map = 1, x = -5382.5, y = -2489.4, foot = { -5375.9, -2486.4, -40.2 }, top = { -5386.5, -2482.5, 89.4 }, at = "Freewind Post" },
+  -- Its deck stands at 249.4 and 349.5 (the spawn's height and the client's TransportAnimation.dbc); both
+  -- landings on its north side, a whole way from the upper to Kharanos and from the lower to the dungeon's door.
+  { entry = 80023, map = 0, x = -5164.2, y = 650.4, foot = { -5164, 660, 248.0 }, top = { -5164, 660, 348.6 }, at = "Gnomeregan" },
 }
 local NEAR = 600            -- yards to a landing before a lift is weighed at all
 local AGAIN = 240           -- ticks: the same goal is weighed again
@@ -105,6 +108,21 @@ function M.leads(obs, place)
     end
   end
   return false
+end
+
+-- The same from however far off on our side: the far landing, or nil. For one still on the way to the lift
+-- (dungeon/by_lift.lua). Two on the same level have none between them.
+function M.over(obs, place)
+  if not M.ride_them() then return nil end
+  for _, row in ipairs(M.LIFTS) do
+    if row.map == obs.map then
+      for from, to in pairs({ foot = "top", top = "foot" }) do
+        local a, b = row[from], row[to]
+        if flat(place.x, place.y, b[1], b[2]) < NEAR and math.abs(place.z - b[3]) < math.abs(place.z - a[3]) and
+           math.abs(obs.z - a[3]) < math.abs(obs.z - b[3]) then return { map = row.map, x = b[1], y = b[2], z = b[3] } end
+      end
+    end
+  end
 end
 
 -- The way by a lift for this goal: the row and which end is ours; "planning"
@@ -212,9 +230,9 @@ function M.waits(obs)
   return now(s.thinking) or (r ~= nil and r.stood ~= nil and now(r.seen))
 end
 
--- For travel.to: "going" while a lift is our way, else nil. `walk` is its own.
-function M.to(obs, place, within, walk)
-  if not (wb.transports and wb.board and wb.alight and wb.riding and wb.path and wb.path_from) or not place.z or obs.dead or obs.ghost or
+-- For travel.to: "going" while a lift is our way, else nil. `walk` is its own. `ghosts`: for one too.
+function M.to(obs, place, within, walk, ghosts)
+  if not (wb.transports and wb.board and wb.alight and wb.riding and wb.path and wb.path_from) or not place.z or (obs.dead or obs.ghost) and not (ghosts and obs.ghost) or
      (place.map and place.map ~= obs.map) or not M.ride_them() then return nil end
   local s = store()
   local r = type(s.ride) == "table" and s.ride or nil
