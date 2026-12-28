@@ -37,6 +37,7 @@ function M.look(obs, here)
             local try = memory.loot_try   -- still asking when we left: refused so far
             if not tried and type(try) == "table" and try.guid == u.guid and try.no then tried, no = true, try.no end
             b.why = tried and "no way to it, tried once" .. (type(no) == "string" and " (" .. no .. ")" or "") or camp.closed(obs, u) or "on the way to it"
+            if camp.keep_all and obs.free_slots == 0 and not include("room").grey(obs, camp.holdings(obs), camp.drink) then b.why = "no free place in the bags, and nothing grey to throw away" end
           end
           if b.ours and not u.lootable and not b.over then
             b.over = true
@@ -66,11 +67,14 @@ end
 -- We are opening a boss's body, or on our way to it. It ends by itself: opened,
 -- or given up by camp.loot, or not to be opened at all (camp.closed). Full bags
 -- are no end while something in them may go for it (room.lua, body: it took the
--- mage of dgh seven seconds, and the party was on its way out by then). Not with a
--- raid's five: they throw nothing away for a body not opened yet.
+-- mage of dgh seven seconds, and the party was on its way out by then).
+local function grey(obs)   -- a raid's five gives a grey piece only (room.lua)
+  return include("room").grey(obs, camp.holdings(obs), camp.drink) ~= nil
+end
 local function makes_room(obs)
-  return not camp.keep_all and obs.free_slots == 0 and not obs.in_combat and rawget(wb, "destroy") and
-         include("room").old(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, math.huge) ~= nil
+  if obs.free_slots ~= 0 or obs.in_combat or not rawget(wb, "destroy") then return false end
+  if camp.keep_all then return grey(obs) end
+  return include("room").old(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, math.huge) ~= nil
 end
 local function at_one(obs)
   local l = obs.loot

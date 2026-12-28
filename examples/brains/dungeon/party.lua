@@ -9325,13 +9325,14 @@ function decide(obs)
   -- Wyrmthalak, Gardan's, 2026-12-28 04:08:17: one or two places free with each of the
   -- five, a quest open, and nobody opened him.)
   camp.stops = here and here.stops or nil
-  if camp.stops and not party.raid then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with; a raid's five makes room only for a blue, just below
+  if camp.stops and not party.raid then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with; a raid's five by its own rule, just below
   if here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
   if here and not leading then include("boss_body").tell(obs, party[1]) end
   if here and not party.raid and not party.escort then include("ammo_home").tell(obs, not leading and party[1] or nil, function(to, text) wb.tell(to, text) end) end
   if not party.raid then include("ponder").hold(obs) end   -- each after a time of its own, and none in a fight; a raid five makes room for each as it comes
   if camp.keep_all then   -- a raid's five: a blue or better is rolled for, and room made for it (room.lua)
     include("room").rolls(obs, camp.holdings(obs), camp.drink, pass, combat.wants)
+    if camp.stops then include("room").body(obs, camp.holdings(obs), camp.drink, 0, camp.boss, true) end   -- one grey piece for a boss's body
   else
     include("room").five(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, pass)
   end
