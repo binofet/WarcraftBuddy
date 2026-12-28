@@ -59,6 +59,24 @@ L.pull(obs(1), stop, use)
 for t = 30, 200 do L.pull(obs(t, true), stop, use) end
 L.pull(obs(1400), stop, use) L.pull(obs(1401), stop, use)
 expect(used == 2, "after a wipe, back at the altar: pressed anew", used)
+-- All down, one up by a soulstone and the rest raised at the altar in under two
+-- minutes: pressed anew, once all are rested, not stood out to the ten minutes.
+start()
+L.pull(obs(1), stop, use)
+for t = 30, 200 do L.pull(obs(t, true), stop, use) end
+memory.run.wipes = 1 tired = "Venmir drinks"
+for t = 400, 420 do L.pull(obs(t), stop, use) end
+expect(used == 1, "raised at the altar after a wipe: rested first", used)
+tired = nil
+for t = 421, 440 do L.pull(obs(t), stop, use) end
+expect(used == 2, "and then pressed anew, once", used)
+memory.chore.wipes = "x"
+L.pull(obs(441), stop, use)
+expect(true, "a count of another shape: no error")
+start() memory.run.wipes = 3
+L.pull(obs(1), stop, use)
+for t = 2, 40 do L.pull(obs(t), stop, use) end
+expect(used == 1, "wipes from before the press: no matter", used)
 -- He never wakes: ten minutes, then on.
 start()
 L.pull(obs(1), stop, use) L.pull(obs(30, true), stop, use)

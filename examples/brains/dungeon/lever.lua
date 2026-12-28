@@ -123,6 +123,13 @@ function M.pull(obs, stop, use)
     t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, click = t.click }
     memory.chore = t
   end
+  -- He holds his place again after a wipe, however soon one of us stood up and
+  -- raised the rest there: a new try, not the ten minutes from the old press.
+  local wipes = memory.run and tonumber(memory.run.wipes) or 0
+  if stop.wakes and t.first and wipes > (tonumber(t.wipes) or 0) then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, click = t.click }
+    memory.chore = t
+  end
   t.last = obs.tick
   local ready = lever and lever.ready
   if stop.brings then
@@ -213,6 +220,7 @@ function M.pull(obs, stop, use)
     return false
   end
   t.tries, t.at, t.first = t.tries + 1, obs.tick, t.first or obs.tick
+  t.wipes = wipes
   if stop.brings then t.rested, t.begun = nil, obs.tick end   -- rested again before the next
   use.say(obs, "pressing " .. stop.name)
   -- One that wants a thing used on it (`with`, its key): by that thing, as a player's click does.
