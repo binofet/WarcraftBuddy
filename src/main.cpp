@@ -19,6 +19,7 @@
 #include "base/log.h"
 #include "base/loop.h"
 #include "bus/bus.h"
+#include "bus/relay.h"
 #include "game/character.h"
 #include "game/config.h"
 #include "data/transports.h"
@@ -38,6 +39,7 @@ int usage() {
         "                            create a character (one request, with readback)\n"
         "  wb ps                     list running characters\n"
         "  wb discover               one JSON line per character for a spectator director\n"
+        "  wb relay                  join the characters of two machines: one on each, their pipes tied together\n"
         "  wb watch <character> [seconds]\n"
         "                            print the character's spectator stream as text\n"
         "  wb dump <recording> [-q]  print a spectator recording, or just its summary\n"
@@ -329,6 +331,7 @@ int main(int argc, char** argv) {
   }
   if (verb == "ps" && args.empty()) return ps();
   if (verb == "discover" && args.empty()) return discover();
+  if (verb == "relay" && args.empty()) return relay(bus::default_runtime_dir());
   if (verb == "watch" && (args.size() == 1 || args.size() == 2))
     return watch(args[0], args.size() == 2 ? atoi(args[1].c_str()) : 0);
   if (verb == "dump" && (args.size() == 1 || (args.size() == 2 && args[1] == "-q")))
