@@ -10,8 +10,9 @@ end
 local none, said, went = function() end, {}, {}
 local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return true end end return false end
 local REND = 10429
-local function run(ticks, fights, down)
-  said, went = {}, {}
+local anchors
+local function run(ticks, fights, down, out)      -- `out`: a wave ends with the tank that far east, at its casters
+  said, went, anchors = {}, {}, {}
   for k in pairs(inc) do inc[k] = nil end
   local me, to = { x = 150, y = -434, z = 111 }, nil
   wb = setmetatable({ name = "Tibdan", log = function(t) said[#said + 1] = t end, keep = function() return true end, kept = function() return nil end, tell = function() return true end,
@@ -44,11 +45,13 @@ local function run(ticks, fights, down)
       on_message(n, string.format("hi 229 %s 0 0 0 1 0 0 - 0", i == 1 and "healer" or "dps"))
     end
     if fights and fights(tick) then
+      if out and not fights(tick + 1) then me.x, me.y, to = 157 + out, -428, nil o.x, o.y = me.x, me.y end
       o.in_combat = true
       o.units[1] = { guid = "F13000288F000001", entry = 10447, name = "Chromatic Dragonspawn", hostile = true, dead = false, is_player = false, health = 9000, max_health = 9000, x = me.x + 3, y = me.y, z = 111,
                      distance = 3, target = o.guid, unit_flags = 0x80000, level = 58, power = 0, max_power = 0, power_type = 1, facing = 0 }
     end
     decide(o)
+    if fights and fights(tick) and not fights(tick - 1) and memory.anchor then anchors[#anchors + 1] = string.format("%.0f/%.0f", memory.anchor.x, memory.anchor.y) end
   end
 end
 local function all() local t = {} for _, w in ipairs(went) do t[#t + 1] = string.format("%.0f/%.0f", w.x, w.y) end return table.concat(t, " ") .. " " .. table.concat(said, " | ") end
@@ -63,10 +66,35 @@ expect(has("nothing has come for two minutes") and has("seeking Warchief Rend Bl
 -- A wave of thirty seconds after each quiet minute.
 run(1100, function(t) return t % 360 > 240 end)
 expect(not has("nothing has come") and not has("seeking"), "a wave each minute and a half: held through all of them", all())
+-- Each wave ends with the tank 37 yards east, at those that hung back; the next comes 13 seconds after.
+local function waves(t) return t > 40 and (t - 40) % 180 < 128 end
+run(800, waves, nil, 37)
+expect(#anchors == 5, "five waves", #anchors)
+for i, a in ipairs(anchors) do
+  local x = tonumber(a:match("^[^/]+"))
+  expect(math.abs(x - 157) <= 9, "wave " .. i .. ": fought where we hold", table.concat(anchors, " "))
+end
+expect(has("back 38 yards to 157 -436 to rest"), "after it: back there to rest, with nobody else in view", all())
+-- The next one is on us before we are back.
+run(400, function(t) return t > 40 and (t - 40) % 140 < 134 end, nil, 37)
+expect(has("fought at 157 -436, where we hold, not at 18") and memory.plan == "far", "on us while still out there: taken back to it", all())
 run(60, nil, { [9816] = true, [REND] = true })
 expect(not has("we hold here"), "he is dead: not held for", all())
 local C, m = include("comes"), {}
 local say = function(_, t) m[#m + 1] = t end
 expect(C.hold({ tick = 9 }, { boss = REND }, { comes = "x" }, say) == true, "memory of another shape: begun anew")
 expect(C.hold({ tick = 9 }, { boss = REND }, nil, say) == false, "no run: not held")
+do
+  local stop, r = { boss = REND, comes = true, x = 157, y = -436, z = 111 }, { comes = { boss = REND } }
+  local function off(x, o, s) return C.off({ x = o or x, y = -436, z = 111 }, s or stop, r, { x = x, y = -436, z = 111 }) ~= nil end
+  expect(off(185) and not off(165), "28 yards off it: back; 8 yards: as it is")
+  expect(not off(185, 230), "over sixty yards from it, beaten and on the way in again: no")
+  expect(not off(185, nil, { boss = REND, x = 157, y = -436, z = 111 }), "any other boss: no")
+  r.comes.over = true
+  expect(not off(185), "he is sought: no")
+  r.comes = "x"
+  expect(not off(185), "memory of another shape: no")
+  r.comes, r.down = { boss = REND }, { [REND] = true }
+  expect(not off(185), "he is dead: no")
+end
 if bad > 0 then error("failed: " .. bad) end
