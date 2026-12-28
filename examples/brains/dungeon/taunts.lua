@@ -49,6 +49,22 @@ function M.holds(obs, guid)
   return type(t) == "table" and type(t.holder) == "string" and obs.guid ~= nil and string.lower(t.holder) == string.lower(obs.guid)
 end
 
+-- Which of two that are on others the tank takes first: a boss of this dungeon before any
+-- other, then the nearer. (Nordan's five, Upper Spire, 2026-12-28, from Normir's recording:
+-- 11.3 s after the pull General Drakkisath turned to Nortok and an Elite Guard did too. The
+-- one Growl went to the nearer, the Guard. Drakkisath was on the healer a second later and
+-- set the healer on fire at 15.9; the healer and then the tank died, and it was a wipe.)
+function M.first(stops, a, b)
+  if not b then return true end
+  local function boss(u)
+    for _, s in ipairs(type(stops) == "table" and stops or {}) do if u.entry and s.boss == u.entry then return true end end
+    return false
+  end
+  local x, y = boss(a), boss(b)
+  if x ~= y then return x end
+  return a.distance < b.distance
+end
+
 -- One that has healed itself whole with nobody healing it (field.lua, mended_itself) and
 -- to which no whole way leads us is not taunted: it cannot come to us either, evades and is
 -- whole again, and he of us who stood on its ground and fought it begins anew. (Kuldan's

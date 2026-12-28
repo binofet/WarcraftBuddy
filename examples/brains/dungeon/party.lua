@@ -2624,7 +2624,7 @@ end
 local function loose(obs, foes)
   local best
   for _, unit in ipairs(foes) do
-    if unit.target ~= obs.guid and (not best or unit.distance < best.distance) and not include("taunts").holds(obs, unit.guid) then best = unit end
+    if unit.target ~= obs.guid and include("taunts").first(here and here.stops, unit, best) and not include("taunts").holds(obs, unit.guid) then best = unit end
   end
   return best
 end
@@ -3098,7 +3098,7 @@ function taunt_back(obs, foes, sleeper)
     -- Taunt is wanted for what runs at a caster (dga 22:57:45, the same fight).
     local c = sd and u.entry and sd[u.entry]
     local summons = type(c) == "table" and c.how == "summons"
-    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and (not best or u.distance < best.distance) and
+    if on and not summons and not u.dead and u.guid ~= sleeper and u.distance <= reach and include("taunts").first(here and here.stops, u, best) and
        include("taunts").seen(u) and not include("taunts").holds(obs, u.guid) and not include("taunts").vain(obs, u.guid) then best, best_on = u, on end
   end
   if not best then return false end
