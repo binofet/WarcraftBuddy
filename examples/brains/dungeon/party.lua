@@ -6806,6 +6806,7 @@ local function clear(obs, foes, goal)
       return combat.upkeep(obs)
     end
     set_phase(obs, "leave")
+    memory.run.leaving = true
     return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
   if not goal and stop.talk and (near(obs, stop, 20) or stop.follow and type(memory.chore) == "table" and memory.chore.name == stop.name and
@@ -8045,6 +8046,12 @@ function lead(obs, foes)
     return clear(obs, foes)
   end
   memory.inside = nil
+  -- The run was over and we on our way out: out it stays, whatever we waited
+  -- for in there. (Maldan's five, Stratholme, 2026-12-27 17:42:52: a wait for
+  -- one of us, hurt while the hearthstone was cast, turned "leave" to "ready";
+  -- home so, the run was never ended, and they asked for its door till 18:05.)
+  if memory.run.leaving == true and memory.run.at and not memory.run.done and not memory.reset and not here.stops[memory.stop] and
+     memory.phase ~= "leave" then set_phase(obs, "leave") end
   if #foes == 0 and not obs.in_combat and keep_off(obs) then return end
   -- "fresh" (Thrall, 2026-12-24 14:20: dga's run wiped and no longer
   -- counted; a counting run needs a new copy): the run ends as at its

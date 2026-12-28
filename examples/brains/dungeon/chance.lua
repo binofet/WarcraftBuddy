@@ -359,6 +359,10 @@ local function within(name, ...)
   memory, include = mem.dungeon_memory, near
   host = { memory = mem, walk = walk, close = close, names = theirs }
   local ok, err = true, nil
+  -- What party.lua has class.lua spare is its own, and asks for files of its own folder. Left behind after the run, every
+  -- blow of ours outside failed on it ("cannot read world/held_back.lua": 215 newcomers on 27 Dec, 16:00 to 18:02).
+  local class = near("class")
+  local spared = type(class) == "table" and class.spared or nil
   if not own then
     local camp = near("camp")
     local before = { camp.run_drinks, camp.potions }
@@ -379,6 +383,7 @@ local function within(name, ...)
     drinks = { camp.run_drinks, camp.potions }
     camp.run_drinks, camp.potions = before[1], before[2]
   end
+  if type(class) == "table" then class.spared = spared end
   mem.dungeon_memory = memory
   memory, include, wb.move_to, wb.approach, host = mem, plain, walk, close, nil
   for _, n in ipairs(NAMES) do _G[n] = theirs[n] end
