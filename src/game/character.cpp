@@ -1598,7 +1598,23 @@ bool Character::transport_now(uint64_t guid, TransportView* out) {
   return true;
 }
 
-std::string Character::board(uint64_t guid, const Vec3* offset) {
+bool Character::transport_place(uint64_t guid, Vec3* at, float* facing) {
+  const Entity* e = world_.find(guid);
+  const Transports* all = Transports::get();
+  const TransportPath* path = e && all ? all->path(e->entry()) : nullptr;
+  if (const LiftPath* lift = e && all && !path ? all->lift(e->entry()) : nullptr) {
+    *at = to_world(e->position, 0, lift->at(static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms)));
+    *facing = e->orientation;
+    return true;
+  }
+  if (!path || !path->period_ms) return false;
+  uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
+  *at = path->at(static_cast<uint32_t>(now), nullptr, facing, nullptr);
+  return true;
+}
+
+std::string Character::board(uint64_t guid, const std::vector<Vec3>& spots) {
+  const Vec3* offset = spots.empty() ? nullptr : &spots.front();
   if (state_ != State::in_world || !mover_.placed()) return "not in world";
   if (mover_.riding()) return "already aboard";
   TransportView t;
@@ -1620,27 +1636,34 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
     for (const Entity& e : world_.entities())
       if (e.transport == guid && e.guid != self_.guid) { stand = e.transport_offset; stand.x += 1.5f; break; }
   }
-  bool ok = mover_.board(guid, stand, [this, guid](Vec3* at, float* facing) {
-    const Entity* e = world_.find(guid);
-    const Transports* all = Transports::get();
-    const TransportPath* path = e && all ? all->path(e->entry()) : nullptr;
-    if (const LiftPath* lift = e && all && !path ? all->lift(e->entry()) : nullptr) {
-      *at = to_world(e->position, 0, lift->at(static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms)));
-      *facing = e->orientation;
-      return true;
-    }
-    if (!path || !path->period_ms) return false;
-    uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
-    *at = path->at(static_cast<uint32_t>(now), nullptr, facing, nullptr);
-    return true;
-  });
+  bool ok = mover_.board(guid, stand, [this, guid](Vec3* at, float* facing) { return transport_place(guid, at, facing); });
   if (!ok) return "the server holds our body";
   WB_INFO("char", "%s: aboard transport %u at offset %.1f %.1f %.1f", name().c_str(), t.entry, stand.x, stand.y, stand.z);
+  // Aboard either way: a walk that cannot begin leaves us standing at the first spot.
+  if (spots.size() > 1)
+    if (std::string why = deck_walk({spots.begin() + 1, spots.end()}); !why.empty())
+      WB_WARN("char", "%s: no walk on deck: %s", name().c_str(), why.c_str());
   return "";
 }
 
-std::string Character::alight(const Vec3* at) {
+std::string Character::deck_walk(const std::vector<Vec3>& spots) {
   if (!mover_.riding()) return "not aboard";
+  if (spots.empty()) return "nowhere to walk to";
+  if (!mover_.deck_walk(spots)) return "the server holds our body, or no such way";
+  return "";
+}
+
+std::string Character::alight(const Vec3* at, const std::vector<Vec3>& by) {
+  if (!mover_.riding()) return "not aboard";
+  if (at && !by.empty()) {
+    TransportView t;
+    if (!transport_now(mover_.riding(), &t)) return "no timetable for that transport";
+    if (!t.waiting) return "it is under way";
+    if (Vec3 now = mover_.position(); distance(now, *at) > 80) return strf("too far: that is %.0f yd away", distance(now, *at));
+    if (!mover_.deck_walk(by, at)) return "the server holds our body, or no such way";
+    WB_INFO("char", "%s: walking off the transport to %.1f %.1f %.1f", name().c_str(), at->x, at->y, at->z);
+    return "";
+  }
   Vec3 here = mover_.position(), to = here;
   if (at) {
     if (distance(here, *at) > 80) return strf("too far: that is %.0f yd away", distance(here, *at));
@@ -2103,8 +2126,21 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     }
     return out;
   };
-  book_view_.board = [this](uint64_t guid, const Vec3* offset) { return board(guid, offset); };
-  book_view_.alight = [this](const Vec3* at) { return alight(at); };
+  book_view_.board = [this](uint64_t guid, const std::vector<Vec3>& spots) { return board(guid, spots); };
+  book_view_.alight = [this](const Vec3* at, const std::vector<Vec3>& by) { return alight(at, by); };
+  book_view_.deck_walk = [this](const std::vector<Vec3>& spots) { return deck_walk(spots); };
+  book_view_.deck = [this](Vec3* at, bool* walking) {
+    if (!mover_.riding()) return false;
+    *at = mover_.ride_offset(), *walking = mover_.moving();
+    return true;
+  };
+  book_view_.deck_offset = [this](uint64_t guid, const Vec3& world, Vec3* out) {
+    Vec3 at;
+    float facing = 0;
+    if (!transport_place(guid, &at, &facing)) return false;
+    *out = to_offset(at, facing, world);
+    return true;
+  };
   book_view_.riding = [this]() { return mover_.riding(); };
   book_view_.self_field = [this](uint32_t index) {
     const Entity* me = world_.find(self_.guid);
@@ -4480,17 +4516,34 @@ std::string Character::ctl(std::string_view command) {
         out += strf("  stop map %u at %.1f %.1f %.1f: arrives in %u s, leaves in %u s\n", s.map, s.at.x, s.at.y, s.at.z,
                     s.arrive_in_ms / 1000, s.depart_in_ms / 1000);
     }
-    if (mover_.riding()) out += strf("aboard %016llx\n", static_cast<unsigned long long>(mover_.riding()));
+    if (Vec3 at = mover_.ride_offset(); mover_.riding())
+      out += strf("aboard %016llx at %.1f %.1f %.1f%s\n", static_cast<unsigned long long>(mover_.riding()), at.x, at.y, at.z,
+                  mover_.moving() ? ", walking" : "");
     return out.empty() ? "no scheduled transport in view\n" : out;
   }
+  auto spots = [](std::string_view text) {
+    std::vector<Vec3> out;
+    std::string line(text);
+    int used = 0;
+    Vec3 p;
+    for (const char* at = line.c_str(); sscanf(at, "%f %f %f%n", &p.x, &p.y, &p.z, &used) == 3; at += used) out.push_back(p);
+    return out;
+  };
   if (verb == "board") {
     uint64_t guid = 0;
-    if (!parse_guid(rest, &guid)) return "usage: board <transport guid>\n";
-    std::string why = board(guid, nullptr);
+    size_t cut = std::min(rest.find(' '), rest.size());
+    if (!parse_guid(rest.substr(0, cut), &guid)) return "usage: board <transport guid> [<x y z> on it ...]\n";
+    std::string why = board(guid, spots(rest.substr(cut)));
     return why.empty() ? "aboard\n" : why + "\n";
   }
-  if (verb == "alight") {
-    std::string why = alight(nullptr);
+  if (verb == "deck") {
+    std::string why = deck_walk(spots(rest));
+    return why.empty() ? "walking\n" : why + "\n";
+  }
+  if (verb == "alight") {   // Alone, or the place ashore and then the points on deck to walk by.
+    std::vector<Vec3> by = spots(rest);
+    Vec3 at = by.empty() ? Vec3{} : by.front();
+    std::string why = by.empty() ? alight(nullptr, {}) : alight(&at, {by.begin() + 1, by.end()});
     return why.empty() ? "off\n" : why + "\n";
   }
   if (verb == "mail" || verb == "auctions" || verb == "auction") return post_command(verb, rest);

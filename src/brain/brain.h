@@ -163,8 +163,12 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<std::vector<TransportView>()> transports;
-  std::function<std::string(uint64_t, const Vec3*)> board;   // Empty when aboard; else why not.
-  std::function<std::string(const Vec3*)> alight;            // Empty when off; else why not.
+  // Each answers empty when done or begun, else why not. The spots are in the transport's own frame.
+  std::function<std::string(uint64_t, const std::vector<Vec3>&)> board;        // Stand at the first, walk to the others.
+  std::function<std::string(const Vec3*, const std::vector<Vec3>&)> alight;    // Walk by these, then step off to that place.
+  std::function<std::string(const std::vector<Vec3>&)> deck_walk;
+  std::function<bool(Vec3* at, bool* walking)> deck;                           // Where we stand on it; false when not aboard.
+  std::function<bool(uint64_t, const Vec3& world, Vec3* out)> deck_offset;     // A place in the world as the transport's frame has it now.
   std::function<uint64_t()> riding;
   // Our own bobber in the water: its guid (0: none), where it is, and how long ago the fish bit (-1: not yet).
   std::function<uint64_t(Vec3*, int64_t*)> bobber;

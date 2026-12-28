@@ -3303,6 +3303,129 @@ static void test_taxi() {
   }
 }
 
+// A walk on the deck of a ship that sails and turns under us: aboard, about, and off again.
+static void test_deck_walk() {
+  Loop loop;
+  struct Said { uint32_t opcode; MovementInfo info; uint64_t ms; };
+  std::vector<Said> said;
+  std::string finished;
+  Mover mover(loop, Mover::Hooks{
+                        [&](uint32_t opcode, ByteView body) {
+                          Reader r(body);
+                          Said s{opcode, {}, Loop::clock_ms()};
+                          CHECK(r.packed_guid() == 7 && read_movement_info(r, &s.info) && r.done());   // As the server reads it.
+                          said.push_back(s);
+                          return true;
+                        },
+                        [] { return 1234u; }, nullptr, nullptr,
+                        [&](bool arrived, const std::string& why) { finished = arrived ? "arrived" : why; }});
+  Vec3 ship{100, 200, 10};
+  float turn = 1.5707963f;   // The bow to the north: x on deck is y in the world.
+  auto where = [&](Vec3* at, float* facing) { *at = ship, *facing = turn; return true; };
+  auto run = [&](uint64_t ms) { loop.after(ms, [&] { loop.stop(); }); loop.run(); };
+  auto near = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+  auto count = [&](uint32_t opcode) { return std::count_if(said.begin(), said.end(), [&](const Said& s) { return s.opcode == opcode; }); };
+  // Every word said aboard agrees with itself: the place in the world is the place on deck, carried by the ship.
+  auto agree = [&] {
+    for (const Said& s : said) {
+      if (!(s.info.flags & moveflag::kOnTransport)) continue;
+      float facing = s.info.transport_orientation;
+      Vec3 w = to_world(ship, turn, s.info.transport_offset, &facing);
+      CHECK(s.info.transport == 99 && distance(w, s.info.position) < 0.01f && near(facing, s.info.orientation));
+    }
+  };
+  mover.set_speed(kWalk, 20), mover.set_speed(kRun, 100);
+  mover.place(7, {100, 200, 10}, 0);
+  CHECK(!mover.deck_walk({{1, 0, 0}}));   // Not aboard.
+  CHECK(mover.board(99, {0, 0, 5}, where) && said.size() == 1 && !mover.moving());
+  CHECK(said[0].opcode == op::MSG_MOVE_HEARTBEAT && said[0].info.flags == moveflag::kOnTransport && said[0].info.transport_orientation == 0);
+  CHECK(!mover.deck_walk({}) && !mover.follow({{100, 200, 10}, {110, 200, 10}}) && !mover.deck_walk({{NAN, 0, 0}}));
+
+  // Four yards towards the bow, three to port, a yard up: walked, and told as on land.
+  said.clear();
+  CHECK(mover.deck_walk({{4, 0, 5}, {4, 3, 6}}) && mover.moving() && mover.walking());
+  CHECK(said.size() == 3 && said[0].opcode == op::MSG_MOVE_SET_WALK_MODE && said[1].opcode == op::MSG_MOVE_SET_FACING &&
+        said[2].opcode == op::MSG_MOVE_START_FORWARD);
+  CHECK(said[2].info.flags == (moveflag::kOnTransport | moveflag::kForward | moveflag::kWalking));
+  CHECK(near(mover.remaining_yards(), 4 + std::sqrt(10.0f)));
+  run(120);
+  CHECK(finished.empty() && mover.ride_offset().x > 1 && mover.ride_offset().x < 4 && mover.ride_offset().y == 0);
+  agree();
+  run(600);
+  CHECK(finished == "arrived" && !mover.moving() && !mover.walking() && mover.riding() == 99);
+  CHECK(distance(mover.ride_offset(), {4, 3, 6}) == 0 && distance(mover.position(), {97, 204, 16}) < 0.01f);
+  CHECK(count(op::MSG_MOVE_STOP) == 1 && count(op::MSG_MOVE_SET_RUN_MODE) == 1 && count(op::MSG_MOVE_SET_FACING) == 2 &&
+        count(op::MSG_MOVE_HEARTBEAT) >= 1);
+  CHECK(said.back().info.flags == moveflag::kOnTransport && near(said.back().info.transport_orientation, 1.5707963f));
+  agree();
+
+  // The ship sails and turns: standing we keep our place and our facing on it.
+  said.clear();
+  ship = {500, -300, 40}, turn = 3.0f;
+  run(1050);
+  CHECK(!said.empty() && said.back().opcode == op::MSG_MOVE_HEARTBEAT && distance(mover.ride_offset(), {4, 3, 6}) == 0);
+  agree();
+  // To look out over the rail is kept as well, not turned back a second later.
+  mover.face(0.5f);
+  CHECK(said.back().opcode == op::MSG_MOVE_SET_FACING && near(said.back().info.orientation, 0.5f));
+  run(1050);
+  CHECK(said.back().opcode == op::MSG_MOVE_HEARTBEAT && near(said.back().info.orientation, 0.5f));
+  agree();
+
+  // Another way in the middle of one, then a stop: we stand where we had come to.
+  said.clear(), finished.clear();
+  CHECK(mover.deck_walk({{40, 3, 6}}));
+  run(100);
+  CHECK(mover.deck_walk({{-40, 3, 6}}) && finished == "replaced" && count(op::MSG_MOVE_STOP) == 0);
+  run(200);
+  mover.stop();
+  CHECK(finished == "stopped" && !mover.moving() && count(op::MSG_MOVE_STOP) == 1 && mover.riding() == 99);
+  float stood = mover.ride_offset().x;
+  CHECK(stood < 4.5f && stood > -4);
+  size_t so_far = said.size();
+  run(1050);
+  CHECK(mover.ride_offset().x == stood && said.size() > so_far);   // Still told once a second, so that the server carries us.
+  agree();
+
+  // Somebody's own choice of pace is left alone.
+  CHECK(mover.walk(true) && mover.deck_walk({{0, 3, 6}}));
+  run(500);
+  CHECK(finished == "arrived" && mover.walking());
+  mover.walk(false);
+
+  // Off by the edge: the last word is a stop on land, no longer on the ship.
+  said.clear(), finished.clear();
+  Vec3 pier{501, -310, 46};
+  CHECK(mover.deck_walk({{2, 3, 6}}, &pier));
+  run(400);
+  CHECK(finished == "arrived" && !mover.riding() && !mover.moving() && distance(mover.position(), pier) == 0);
+  CHECK(count(op::MSG_MOVE_STOP) == 1);
+  for (const Said& s : said)
+    if (s.opcode == op::MSG_MOVE_STOP) CHECK(!(s.info.flags & moveflag::kOnTransport) && distance(s.info.position, pier) == 0);
+  so_far = said.size();
+  run(1100);
+  CHECK(said.size() == so_far && mover.follow({pier, {510, -310, 46}}));   // The ride's clock is over, and we walk on land.
+  mover.stop();
+
+  // The ship sails while we walk to the edge: we stay aboard.
+  CHECK(mover.board(99, {0, 0, 5}, where) && mover.deck_walk({{6, 0, 5}}, &pier));
+  finished.clear();
+  run(50);
+  ship.x += 3;
+  run(500);
+  CHECK(finished == "the transport has sailed" && mover.riding() == 99 && distance(mover.ride_offset(), {6, 0, 5}) == 0);
+
+  // Another map in the middle of a walk: it ends without a word, still aboard.
+  CHECK(mover.deck_walk({{60, 0, 5}}));
+  said.clear();
+  mover.place(7, ship, 0, true);
+  CHECK(said.empty() && finished == "moved by the server" && !mover.moving() && !mover.walking() && mover.riding() == 99);
+  // The old way off, in the middle of a walk.
+  CHECK(mover.deck_walk({{60, 0, 5}}));
+  mover.alight(pier);
+  CHECK(!mover.riding() && !mover.moving() && !mover.walking() && said.back().info.flags == 0 && distance(mover.position(), pier) == 0);
+}
+
 static void test_transports() {
   {  // A passenger's offset and its place in the world convert both ways, at any facing.
     for (float facing : {0.0f, 0.7f, 1.5707964f, 3.1415927f, 4.4f, 6.2f}) {
@@ -4434,6 +4557,7 @@ int main() {
   test_repeating_timers_stay_apart();
   test_carry_while_walking();
   test_mover();
+  test_deck_walk();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();
