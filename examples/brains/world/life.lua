@@ -1624,7 +1624,7 @@ local function ride_away(obs, side)
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
     s.through = route.onward and { map = obs.map, at = obs.tick } or nil
     if route.hand_in then s.landed = nil else M.moved(obs, route.name) end      -- there and back: no new home
-    if not route.onward then include("over_sea").landed(obs, route, M.next_hub(obs, side, nil, true)) end
+    if not route.onward then include("over_sea").landed(obs, route, M.next_hub(obs, side, nil, true), side.towns ~= nil) end
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
