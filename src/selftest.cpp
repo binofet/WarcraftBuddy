@@ -1,4 +1,8 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <set>
+#include <arpa/inet.h>
+#include <netinet/tcp.h>
+#include <netinet/in.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <sys/un.h>
@@ -28,6 +32,7 @@ extern "C" {
 
 #include "bus/bus.h"
 #include "bus/relay.h"
+#include "net/way.h"
 #include <zlib.h>
 
 #include "crypto/crypto.h"
@@ -3615,6 +3620,98 @@ void test_relay() {
   CHECK(rmdir(a.c_str()) == 0 && rmdir(b.c_str()) == 0);
 }
 
+// Forty clients through the way to a server that answers in tiny pieces: everything arrives, each at its own.
+void test_way() {
+  auto listening = [](uint16_t* port) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET, at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof at;
+    CHECK(bind(fd, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0 && listen(fd, 64) == 0);
+    getsockname(fd, reinterpret_cast<sockaddr*>(&at), &len);
+    *port = ntohs(at.sin_port);
+    return fd;
+  };
+  uint16_t port;
+  const int server = listening(&port);
+  int line[2];
+  CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, line) == 0);
+  const pid_t far = fork();
+  if (far == 0) {
+    dup2(line[1], 0), dup2(line[1], 1), close(line[0]), close(line[1]);
+    _exit(way({}));
+  }
+  close(line[1]);
+  // The near end spoken by hand: what `way` with ports would send, compressed.
+  z_stream out{}, in{};
+  deflateInit(&out, 6), inflateInit(&in);
+  auto put = [&](const std::string& plain) {
+    std::string packed(plain.size() + 256, 0);
+    out.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(plain.data())), out.avail_in = static_cast<uInt>(plain.size());
+    out.next_out = reinterpret_cast<Bytef*>(packed.data()), out.avail_out = static_cast<uInt>(packed.size());
+    deflate(&out, Z_SYNC_FLUSH);
+    const size_t n = packed.size() - out.avail_out;
+    CHECK(write(line[0], packed.data(), n) == static_cast<ssize_t>(n));
+  };
+  auto frame = [](uint32_t id, uint16_t len, const std::string& data) {
+    std::string f(6, 0);
+    memcpy(f.data(), &id, 4), memcpy(f.data() + 4, &len, 2);
+    return f + data;
+  };
+  std::string all;
+  for (uint32_t id = 1; id <= 40; ++id) all += frame(id, 0xFFFF, std::string(reinterpret_cast<char*>(&port), 2)) + frame(id, 4, strf("%04u", id));
+  put(all);
+  std::thread serve([&] {
+    for (int i = 0; i < 40; ++i) {
+      const int fd = accept(server, nullptr, nullptr);
+      char who[5] = {};
+      CHECK(recv(fd, who, 4, MSG_WAITALL) == 4);
+      const int on = 1;
+      setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+      for (int k = 0; k < 300; ++k) CHECK(write(fd, strf("%s:%03d ", who, k).c_str(), 9) == 9);
+      close(fd);
+    }
+  });
+  std::map<uint32_t, std::string> got;
+  std::set<uint32_t> ended;
+  std::string plain;
+  size_t wire = 0;
+  timeval wait{5, 0};
+  setsockopt(line[0], SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+  while (ended.size() < 40) {
+    char part[4096], text[65536];
+    const ssize_t n = recv(line[0], part, sizeof part, 0);
+    if (n <= 0) break;
+    wire += static_cast<size_t>(n);
+    in.next_in = reinterpret_cast<Bytef*>(part), in.avail_in = static_cast<uInt>(n);
+    do {
+      in.next_out = reinterpret_cast<Bytef*>(text), in.avail_out = sizeof text;
+      inflate(&in, Z_SYNC_FLUSH);
+      plain.append(text, sizeof text - in.avail_out);
+    } while (in.avail_in || in.avail_out == 0);
+    for (uint32_t id; plain.size() >= 6;) {
+      uint16_t len;
+      memcpy(&id, plain.data(), 4), memcpy(&len, plain.data() + 4, 2);
+      if (plain.size() < 6u + len) break;
+      if (len == 0) ended.insert(id);
+      got[id] += plain.substr(6, len), plain.erase(0, 6u + len);
+    }
+  }
+  serve.join();
+  bool whole = ended.size() == 40;
+  for (uint32_t id = 1; id <= 40; ++id) {
+    std::string want;
+    for (int k = 0; k < 300; ++k) want += strf("%04u:%03d ", id, k);
+    whole = whole && got[id] == want;
+  }
+  CHECK(whole);
+  CHECK(wire < 40 * 300 * 9 / 2);   // And in half the bytes at most, tiny as the pieces were.
+  close(line[0]), close(server);
+  int how = 0;
+  CHECK(waitpid(far, &how, 0) == far && WIFEXITED(how) && WEXITSTATUS(how) == 0);
+  deflateEnd(&out), inflateEnd(&in);
+}
+
 void test_lua_pool() {
   LuaPool pool;
   struct Block { unsigned char* at; size_t size; unsigned char mark; };
@@ -4831,6 +4928,7 @@ int main() {
   test_step_check();
   test_lua_pool();
   test_relay();
+  test_way();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();
