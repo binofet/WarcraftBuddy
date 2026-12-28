@@ -79,6 +79,10 @@ local function scene(opt)
   for t = 1, opt.ticks or 70 do
     local o = obs_of(50000 + t, mine, who == "Degdan" and 1 or 4, { x = x, y = 74, z = 105, power_type = who == "Degdan" and 1 or 3, power = 0, level = 60, in_combat = false, free_slots = 5 })
     o.objects = { { guid = DOOR, entry = 175167, name = "Viewing Room Door", type = 0, ready = not open, flags = 34, x = 174.4, y = 77.9, z = 105, distance = math.abs(x - 174.4) } }
+    if opt.pack then
+      o.units[1] = { guid = "F130002905000071", entry = 10495, name = "Diseased Ghoul", x = opt.pack, y = 74, z = 105, distance = math.abs(x - opt.pack), level = 60, health = 4000, max_health = 4000,
+                     hostile = true, unit_flags = 0, in_view = true, reach = 1.5, facing = 0, moving = false, casting_spell = 0, dead = opt.dies and t > opt.dies or false }
+    end
     for i, n in ipairs({ "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }) do
       if n ~= who then
         o.party[#o.party + 1] = { name = n, guid = n == "Degdan" and ME or string.format("%016X", 0x3FF + i), unit = 100 + i, in_view = true, online = true, distance = 4, x = o.x + 3, y = o.y, z = 105,
@@ -105,6 +109,14 @@ expect(used == 1 and went > 0 and open, "whoever has the key goes up and opens i
 expect(has("Viewing Room Door: we can open it"), "and says so", all())
 used, went = scene({ key = true, once = true, x = 340, ticks = 160 })
 expect(used == 0 and went > 0 and went < 70 and has("asks for the door no more"), "the leader asks no more: we stay with the others", used .. " " .. went .. " " .. all())
+-- Thrall's case: the holder beside the leader, a living one nearer to the door than both.
+used, went = scene({ key = true, x = 200, pack = 180, ticks = 200 })
+expect(used == 0 and went == 0 and has("Diseased Ghoul stands by Viewing Room Door"), "a living one by the door: not up to it", used .. " " .. went .. " " .. all())
+used = scene({ key = true, x = 200, pack = 180, dies = 60, ticks = 200 })
+expect(used == 1, "that one dead: up to it and opened", used .. " " .. all())
+expect(scene({ key = true, x = 200, pack = 168, ticks = 200 }) == 1, "one behind the shut door: no matter", all())
+used = scene({ key = true, x = 200, pack = 180, ticks = 800 })
+expect(used == 1, "three minutes and it lives still: opened all the same", used .. " " .. all())
 used, went = scene({})
 expect(used == 0 and went == 0, "without the key: nothing", used .. " " .. went)
 expect(scene({ key = true, quiet = true }) == 0, "not asked: nothing", all())

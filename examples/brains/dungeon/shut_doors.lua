@@ -145,6 +145,14 @@ local function leaf_off(l, who)   -- how far we stand from the leaf, or `who`
 end
 M.through, M.leaf_off = through, leaf_off   -- outer_door.lua
 
+-- Stands `u` beyond this shut door, seen from where we are? What a door hides wakes to nobody.
+function M.beyond(o, u)
+  for _, d in ipairs(shut()) do
+    if d.o.guid == o.guid and through(d.leaf, now.x, now.y, now.z, u.x, u.y, u.z) then return true end
+  end
+  return false
+end
+
 -- Before a walk to a place. nil: no shut door on the way, walk. Else what to
 -- answer in its stead: true, we are at the door; or false and why.
 -- `creature`: a living thing, which nobody walks up to a closed door for.

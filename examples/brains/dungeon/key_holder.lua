@@ -13,6 +13,7 @@ local M = {}
 local WORD = "unlock"
 local CLICK, AGAIN, CLICKS = 4, 8, 3   -- as shut_doors.lua
 local CALL = 40                        -- ticks between two words, as for "by"
+local BARRED = 180                     -- seconds one by the door is left to the tank: as before a full room (Thrall)
 local HOLDS = 60                       -- ticks a word holds: as long as a member's own "hi" does in party.lua
 
 -- The leader, at each walk that such a door bars.
@@ -61,6 +62,20 @@ function M.step(obs, say)
     if camp.may_use(obs, o) ~= true then return over() end   -- not we: the next word asks anew
     u.said = true
     say(obs, string.format("%s: we can open it, %.0f yards off", o.name or tostring(o.entry), o.distance or 0))
+  end
+  -- One that would notice us at the door, on our side of it: first the tank's.
+  local field, doors, by = include("field"), include("shut_doors"), nil
+  for _, x in ipairs(field.others(obs, {})) do
+    if not by and field.to_spare(obs, { x }, { x = o.x, y = o.y, z = o.z }) <= 0 and not doors.beyond(o, x) then by = x end
+  end
+  local w = memory.unlock_wait
+  if by then
+    if type(w) ~= "table" or w.guid ~= o.guid or type(w.since) ~= "number" or obs.time < w.since then
+      w = { guid = o.guid, since = obs.time }
+      memory.unlock_wait = w
+      say(obs, string.format("%s stands by %s: not up to it before that is dead, three minutes at most", by.name or tostring(by.entry), o.name or "the door"))
+    end
+    if obs.time - w.since < BARRED then return false end
   end
   if (obs.casting_spell or 0) > 0 then return true end   -- the lock under our hands
   if (o.distance or 0) > CLICK then
