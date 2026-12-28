@@ -234,4 +234,4 @@ end
 -- Who groups with whom is band.lua's.
 function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 -- A mage's "water yes" first: unheard, each asker waited twenty seconds and went to a vendor (25 Dec, 45 of 45).
-function on_message(peer, text) if chance.message(peer, text) then return end if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end
+function on_message(peer, text) if chance.message(peer, text) or include("supply").heard(peer, text) then return end if include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) end

@@ -274,6 +274,36 @@ function M.lacks(obs, money)
   end
 end
 
+function M.barred(obs, entry) return blocked(obs, store().refused, entry) end
+-- What the pieces that teach us still want and no vendor sells: { { item =, each = for one piece, count = to the next rank } },
+-- the best piece first; { herb = true, count = } for a scribe that lacks pigment.
+function M.missing(obs)
+  local b, out, seen = known(obs), {}, {}
+  local have = counts(obs)
+  for _, g in ipairs(goals(b, have)) do
+    local r = g.r
+    if g.rank <= 2 and (r.makes or piece(obs, store(), r)) and tooled(obs, r) then
+      local pieces = M.ONCE[r.makes or 0] and 1 or math.max(M.room(r.skill), 1)
+      local function add(x, times, depth)
+        for _, q in ipairs(x.reagents) do
+          local n = q.count * times
+          local part = b.by[q.item]
+          if (have[q.item] or 0) < n and not seen[q.item] and #(wb.sellers and wb.sellers(q.item, 1) or {}) == 0 then
+            if part and part ~= r and depth > 0 then add(part, n, depth - 1)
+            else
+              seen[q.item] = true
+              out[#out + 1] = { item = q.item, each = n, count = n * pieces - (have[q.item] or 0) }
+            end
+          end
+        end
+      end
+      add(r, 1, 2)
+    end
+  end
+  if b.breaks[MILL] and #out > 0 then out[#out + 1] = { herb = true, count = 20 } end
+  return out
+end
+
 -- What our recipes go through, their parts too: kept from the vendor and the auction house while it teaches us.
 function M.materials(obs)
   local b, out = known(obs), {}
