@@ -178,6 +178,7 @@ function on_input(text)
     memory.resting = nil
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif include("company").input(text, memory.shown) then   -- "stay_out 45": no new company for 45 min (company.lua)
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
   elseif life.input(text) then                     -- "seen towns last on", "seen towns last off": likewise
   elseif include("trades").input(text) then        -- "trade jewelcrafting": as residents have it

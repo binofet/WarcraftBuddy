@@ -9,6 +9,9 @@
 --   company.hunting()            -- and has its hunt begun
 --   company.keeps(obs, id)       -- a quest kept in the log for one
 --   company.heard(peer, text), company.invited(name)      -- from band.lua
+--   company.input(text, shown)   -- the owner's word: "stay_out N" — for N minutes (at most 120)
+--                                -- no board takes our name and no call is answered; a company
+--                                -- that is on goes on, and all else as before
 --
 -- 1. The board. One who holds a quest of M.OPEN and is free for it posts itself
 --    on that quest's board (wb.post) and reads the board, once in two minutes.
@@ -37,7 +40,8 @@
 --
 -- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
 -- Each member's role is known from the start: "tank", "healer" or "other".
--- State is in memory.company.
+-- State is in memory.company; the stay-out end (memory.company.out) is in the character's
+-- store too, so it outlives a reload and a restart.
 local M = {}
 
 -- The quests open to this: the target, where it stands, where to meet, and the
@@ -630,8 +634,27 @@ local function hand_on(obs, co, why)
   return true
 end
 
+-- "stay_out N" (M.input, below): for N minutes no board takes our name and no call is
+-- answered. The end is a wall time — obs.time goes on over a restart, the tick begins
+-- again (as closed_kept.lua keeps its times) — in memory and in the character's store,
+-- so it outlives a reload and a restart. An older store has no stay_out: nothing is
+-- filled in, and the character is not out.
+local function staying_out(obs)
+  local c = store()
+  if c.out == nil and not c.out_read then
+    c.out_read = true
+    local k = rawget(wb, "kept") and wb.kept()
+    if type(k) == "table" and type(k.stay_out) == "number" then c.out = k.stay_out end
+    if c.out and type(obs.time) == "number" and obs.time < c.out then
+      wb.log(string.format("company: out of companies, as before the restart, %g min more", (c.out - obs.time) / 60))
+    end
+  end
+  if type(c.out) == "number" and type(obs.time) == "number" and obs.time < c.out then return c.out end
+end
+
 local WORDS = {}
 function WORDS.call(obs, c, peer, id, quest, seconds)
+  if staying_out(obs) then return end                -- out of companies: a call gets no word (stay_out, below)
   quest, seconds = tonumber(quest), tonumber(seconds)
   local function answer(word, more) wb.tell(peer, "company " .. word .. " " .. id .. " " .. more) end
   if not quest or not seconds or not M.OPEN[quest] then return answer("no", "unknown") end
@@ -757,6 +780,39 @@ function M.invited(name)
   if not co and inside then return false end
   if not co then return nil end                      -- band.lua's to answer
   return string.lower(name) == co.caller
+end
+
+-- The owner's word "stay_out N" (horde.lua, alliance.lua, world/quester.lua): for N minutes
+-- no board takes our name and no call is answered — a moment when none of the group is
+-- inside a dungeon (the owner, 28 Dec, moving the fifties to another computer). `stay_out 0`
+-- ends it. At most 120 minutes, whatever number comes; a word that is not a number gets a
+-- plain answer in the log. The end is a wall time (obs.time goes on over a restart), in
+-- memory and in the character's store: it outlives a reload and a restart.
+function M.input(text, shown)
+  local want = text:match("^stay_out%s*(%S*)$")
+  if not want then return false end
+  local minutes = tonumber(want)
+  if not minutes then
+    wb.log("stay_out: " .. (want == "" and "(nothing)" or ("\"" .. want .. "\"")) ..
+           " is no number of minutes; the word is \"stay_out 45\", 0 to 120")
+    return true
+  end
+  minutes = math.min(120, math.max(0, minutes))
+  local now = shown and tonumber(shown.time)
+  if not now then
+    wb.log("stay_out: no time to go by yet; say the word again in a tick")
+    return true
+  end
+  local c = store()
+  c.out_read, c.out = true, minutes > 0 and now + minutes * 60 or nil
+  take_down(c)                                       -- what stands comes down at once
+  if rawget(wb, "kept") and rawget(wb, "keep") then
+    local k = wb.kept()
+    k = type(k) == "table" and k or {}
+    if k.stay_out ~= c.out then k.stay_out = c.out wb.keep(k) end   -- it replaces the whole table: read first, then written
+  end
+  wb.log(c.out and string.format("company: out of companies for %g min", minutes) or "company: out of companies no more")
+  return true
 end
 
 local function in_party(obs, name)
@@ -1104,9 +1160,11 @@ function look(obs)
     loaded = true
     for id, w in pairs(M.OPEN) do if held(obs, id) or guest(w) then wb.post(board(id), nil) end end
     -- The board is empty after a restart: one who has won a march says again that it can be done.
-    local life = M.marches and include("lineage").record()
-    for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
-      for _, w in pairs(M.OPEN) do if w.march and d.kind == "march" and d.what == w.name and d.won then wb.post(march_board(w), { back = true }) end end
+    if not staying_out(obs) then                     -- out of companies: no board takes our name, this one included
+      local life = M.marches and include("lineage").record()
+      for _, d in ipairs(type(life) == "table" and type(life.record) == "table" and type(life.record.deeds) == "table" and life.record.deeds or {}) do
+        for _, w in pairs(M.OPEN) do if w.march and d.kind == "march" and d.what == w.name and d.won then wb.post(march_board(w), { back = true }) end end
+      end
     end
     local sum = 0
     for i = 1, #me() do sum = (sum * 31 + string.byte(me(), i)) % LOOK end
@@ -1177,9 +1235,15 @@ function look(obs)
   c.look_at = obs.tick + LOOK
   -- On every board one is free for; off those it no longer is.
   if type(c.posted) == "number" then c.posted = { [c.posted] = true } end
+  local out = staying_out(obs)
   for id, w in pairs(M.OPEN) do
     if not held(obs, id) and not guest(w) then c.since[id] = nil end
-    if free(obs, id) then
+    if out then
+      if type(c.posted) == "table" and c.posted[id] then   -- out: what stands comes down, and nothing new goes up
+        wb.post(board(id), nil)
+        c.posted[id] = nil
+      end
+    elseif free(obs, id) then
       if read(obs, c, id) then return end
     elseif type(c.posted) == "table" and c.posted[id] then
       wb.post(board(id), nil)
