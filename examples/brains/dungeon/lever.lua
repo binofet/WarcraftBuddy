@@ -11,6 +11,10 @@
 -- dead, whichever was lit last. One passed over before is lit from there
 -- (`use.fires`, all of the row): Guxdan's five, 2026-12-26 12:03:45, lit the
 -- last alone, the other three given up two hours before, and stood at the door.
+-- Or it frees one held in chains (`wakes`, his entry; Emberseer's altar, the
+-- upper Spire): pressed once, those who hold him come, and he after them. He
+-- stands there before and after, and the altar shows nothing of it: done when he
+-- is dead. Pressed again only if nothing at all has come.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -23,6 +27,10 @@ local AWAY = 480      -- ticks not at it: we fell and came back, a new try
 local PATROL = 480    -- ticks at the lever for that patrol to come, at most
 
 local QUIET = 60      -- ticks a fire burns with no fight, and its wave is taken for dead: they run fifty yards to us
+
+-- From the press to the first of his guards on us: seven seconds (Vendan's five,
+-- 2026-12-27 22:52:01 to 22:52:08, by the recording); twice that, and it did nothing.
+local WOKE = 56       -- ticks
 
 local NO_CLICK = 16   -- the flag of an object that cannot be selected now
 local function shown(obs, entry)
@@ -111,7 +119,7 @@ function M.pull(obs, stop, use)
   -- dead at 17:46, the cells shut again, and "ten minutes since" the press
   -- before that; Broggok left behind his bars.)
   local last = type(t.last) == "number" and t.last or t.at
-  if t.first and lever and lever.ready and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
+  if t.first and lever and (lever.ready or stop.wakes) and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
     t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, click = t.click }
     memory.chore = t
   end
@@ -120,6 +128,12 @@ function M.pull(obs, stop, use)
   if stop.brings then
     open = shown(obs, stop.brings)
     ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
+  end
+  if stop.wakes then
+    local down = memory.run and memory.run.down
+    open = type(down) == "table" and down[stop.wakes] and true or false
+    if t.first and obs.in_combat then t.came = true end
+    ready = lever and not (t.first and (t.came or obs.tick - (t.at or 0) < WOKE))
   end
   -- The boss behind the door is dead: it was open, seen or not. (Degdan, Uldaman,
   -- 2026-12-27 01:32:01 to 01:40: Ironaya came out through the Seal and died by the
@@ -148,7 +162,7 @@ function M.pull(obs, stop, use)
   local since = t.first
   if stop.brings then since = t.at or lever and not ready and t.begun or nil end
   if type(since) == "number" and obs.tick - since > WAIT then
-    use.say(obs, string.format("ten minutes since %s and %s: on without it", stop.name, stop.brings and "he has not come" or "the way is not open"))
+    use.say(obs, string.format("ten minutes since %s and %s: on without it", stop.name, (stop.brings or stop.wakes) and "he has not come" or "the way is not open"))
     return false
   end
   if stop.brings and lever and not ready and not t.first then

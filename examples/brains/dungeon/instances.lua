@@ -613,15 +613,20 @@ M.instances.lbrs = {
 }
 
 -- Blackrock Spire, upper part: the same door and map. The way up is shut
--- without the Seal of Ascension; Emberseer wakes at his altar's event and Rend
--- comes down after the gauntlet, so either may be given up. Left out:
+-- without the Seal of Ascension; Rend comes down after the gauntlet, so he may be
+-- given up. Left out:
 -- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
 M.instances.ubrs = {
-  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
+  -- No `levels`: the Spires are the owner's; no party of ours falls back into them.
   name = "Upper Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
   stops = {
+    -- He hangs in chains until the altar before him is used; one is enough by the
+    -- object's data. His seven Incarcerators come then, and he 67 seconds after them.
+    -- (Vendan's five by hand, 2026-12-27 22:52:01 to 22:53:51, nobody dead; without it
+    -- the leader waited beside him for "his round" and went on.)
+    { name = "Emberseer's altar", click = 175706, wakes = 9816, x = 144.4, y = -278.0, z = 91.6 },
     { boss = 9816, name = "Pyroguard Emberseer", x = 144.4, y = -258.0, z = 96.4 },
     { boss = 10429, name = "Warchief Rend Blackhand", x = 159.3, y = -443.6, z = 122.1 },
     { boss = 10430, name = "The Beast", x = 124.2, y = -563.8, z = 107.4 },
