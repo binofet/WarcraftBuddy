@@ -567,6 +567,7 @@ function M.taken(obs, mail)
   if not o then return end
   wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
   wb.tell(o.seller, string.format("supply:got %d %d", o.entry, n))
+  if o.kind == "stuff" then s.stuff_paid = (s.stuff_paid or 0) + mail.cod end
   for i, x in ipairs(s.orders) do if x == o then table.remove(s.orders, i) break end end
   keep(s)
 end
@@ -779,6 +780,7 @@ local function take_order(s, peer, entry, count, most, guid, place)
   good.stock, s.listed = good.stock - n, nil
   -- At once, not when we next work: Muggor's list kept two potions up after its hour, and nine more ordered them (25 Dec).
   hang(s)
+  if s.stuff and not s.selling then include("world/stuff").hang(s, good) end
   keep(s)
   wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
   wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))

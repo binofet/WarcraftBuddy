@@ -45,18 +45,33 @@ local up = boards.stuff2840alliance and boards.stuff2840alliance.Digger
 expect(up and up.stock == 13 and up.price == 25 and up.lot == 3, "13 bars on their own board, half way between the vendor's two prices, three at least", up and up.price)
 local cost = 0
 jeweler.step(1010, { money = 260, spent = function(c) cost = cost + c end })
-expect(told[1] and told[1].to == "digger" and told[1].text == "supply:order 2840 8 25 0b" and cost == 200, "the jeweler orders for whole rings what the money bears: eight bars", told[1] and told[1].text)
+expect(told[1] and told[1].to == "digger" and told[1].text == "supply:order 2840 8 25 0b" and cost == 0, "the jeweler orders for whole rings what the money bears: eight bars", told[1] and told[1].text)
 pass({ miner }) local yes = told[2]
 expect(yes and yes.to == "jelsyn" and yes.text == "supply:yes 2840 8 0a", "taken", yes and yes.text)
 told = { yes } pass({ jeweler })
 expect(jeweler.memory.supply.orders[1].stage == "agreed" and miner.memory.supply.jobs[1].count == 8, "agreed on both sides", "")
 expect(jeweler.run(function() return include("supply").ours({ cod = 200, sender = "0a", items = { { entry = BAR, count = 8 } } }) end) ~= nil, "and the parcel is known as ours", "")
+expect(boards.stuff2840alliance.Digger.stock == 5, "and the board says at once what is left", boards.stuff2840alliance.Digger.stock)
+jeweler.run(function() include("supply").taken({ time = 1200 }, { cod = 200, sender = "0a", items = { { entry = BAR, count = 8 } } }) end)
+jeweler.step(1250, { money = 0, spent = function(c) cost = cost + c end })
+expect(cost == 200 and #jeweler.memory.supply.orders == 0, "paid for when the parcel is taken", cost)
+jeweler.memory.supply.orders[1] = { kind = "stuff", entry = BAR, count = 8, price = 25, seller = "digger", at = 1250, stage = "agreed" }
 told = {} jeweler.step(1300, { money = 260 })
 expect(#told == 0, "no second order for the same thing", told[1] and told[1].text)
 miner.step(1320, { stock = { [BAR] = true } })
 expect(boards.stuff2840alliance.Digger.stock == 5, "five bars left on the board", boards.stuff2840alliance.Digger.stock)
 miner.step(2000, { stock = {} })
 expect(boards.stuff2840alliance.Digger == nil, "nothing to part with: taken down", "")
+
+-- Six miners as cheap: twelve buyers do not all go to one.
+boards, told = { stuff2840alliance = {} }, {}
+for i = 1, 6 do boards.stuff2840alliance["M" .. i] = { at = 2400, price = 25, stock = 20, lot = 3 } end
+for i = 1, 12 do
+  character("B" .. i, { guid = "1" .. i, skills = { { id = 755, value = 1, max = 75 } }, recipes = { WIRES, RINGS } }).step(2500, { money = 260 })
+end
+local to, kinds = {}, 0
+for _, w in ipairs(told) do if not to[w.to] then to[w.to], kinds = true, kinds + 1 end end
+expect(#told == 12 and kinds >= 3, "spread over several sellers", kinds)
 
 told, boards = {}, {}
 boards.sellers = { Gildan = { side = "alliance", at = 3000, goods = { { entry = HIGH, price = 200, stock = 40, lot = 1 }, { entry = LEAF, price = 25, stock = 30, lot = 3 } } } }
