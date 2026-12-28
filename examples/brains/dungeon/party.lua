@@ -4541,7 +4541,7 @@ local function finish_run(obs)
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
                          100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
                          r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0,
-                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r))
+                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r) .. (r.outruns and string.format(" outruns=%d", r.outruns) or ""))
   local build = talents.line(obs, true)
   if build then wb.log(string.format("TALENTS run %d %s: %s", r.n or 0, party.instance, build)) end
   include("events").out("run_end", obs.time, { run = r.n or 0, instance = party.instance, seconds = math.floor(obs.time - (r.at or obs.time) + 0.5), pulls = r.pulls or 0,

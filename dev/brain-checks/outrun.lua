@@ -71,6 +71,7 @@ local function scene(who, ticks, opt)
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
   memory.fighting, memory.expect, memory.plan, memory.anchor = 12490, 4, "far", { x = 258, y = 58, z = 110 }
   memory.outrun = opt.memory
+  memory.run.outran = opt.outran
   local mine = who == "Degdan" and ME or "0000000000000401"
   local first
   for t = 1, ticks do
@@ -82,10 +83,11 @@ local function scene(who, ticks, opt)
     end
     add("F130002D3E000078", opt.boss and 10503 or 11582, "Scholomance Dark Summoner", 256, 62, 110, true)
     for i, p in ipairs(PLACES) do if i <= (opt.awake or 6) then add("F1300028F500000" .. i, 10485, "Risen Aberration", p[1], p[2], opt.level or 96, true) end end
+    if opt.barred then add("F1300028EC000099", 10476, "Scholomance Necrolyte", 205, 56, 129, false) end
     if not opt.alone then for i, p in ipairs(STAND) do add("F1300028EC00001" .. i, 10476, "Scholomance Necrolyte", p[1], p[2], 110, false) end end
     for i, n in ipairs({ "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }) do
       if n ~= who then
-        o.party[#o.party + 1] = { name = n, guid = n == "Degdan" and ME or string.format("%016X", 0x3FF + i), unit = 100 + i, in_view = true, online = true, distance = 4, x = o.x - 4, y = o.y, z = 110,
+        o.party[#o.party + 1] = { name = n, guid = n == "Degdan" and ME or string.format("%016X", 0x3FF + i), unit = 100 + i, in_view = true, online = true, distance = 4, x = o.x - (opt.strayed and i == 3 and 160 or 4), y = o.y, z = 110,
                                   health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 60, dead = false }
       end
       memory.now = o.time
@@ -112,6 +114,12 @@ expect(not scene("Degdan", 30, { theirs = 120 }) and has("we fight on"), "nearer
 expect(not scene("Degdan", 30, { alone = true }), "nobody on their way: we fight on", all())
 expect(not scene("Degdan", 30, { partial = true }), "no whole way to us: we fight on", all())
 expect(not scene("Degdan", 30, { boss = true }), "a boss in the fight: we fight on", all())
+expect(memory.run.outruns == nil, "none of these is counted", memory.run.outruns)
+expect(not scene("Degdan", 30, { barred = true }) and has("others stand on it"), "somebody stands on our way out: we fight on", all())
+expect(not scene("Degdan", 30, { strayed = true }) and has("too far off"), "one of us too far off to be out in time: we fight on", all())
+expect(not scene("Degdan", 30, { outran = { ["1"] = true } }) and has("out once already"), "not twice at one stop of a run", all())
+expect(scene("Degdan", 30, { outran = { ["2"] = true } }) and memory.run.outruns == 1 and memory.run.outran["1"], "at another stop yes, and counted", all())
+expect(scene("Degdan", 30, { outran = "x" }), "of another shape: no error", all())
 at = scene("Degdan", 60, { moving = false })
 expect(at and memory.branch ~= "out before they come" and has("no step on the way out"), "no step taken: we fight here", all())
 expect(scene("Degdan", 30, { memory = "x" }), "memory of another shape: no error", all())

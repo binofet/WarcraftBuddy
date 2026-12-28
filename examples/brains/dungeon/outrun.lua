@@ -66,9 +66,25 @@ local function judge(obs, here, foes, o, say)
   for _, p in ipairs(theirs.points) do
     if not past and field.to_spare(obs, others, { x = p[1], y = p[2], z = p[3] }) <= 0 then past = true end
   end
-  local go = past and theirs.length > ours.length
+  -- Only when it is free: nobody not in the fight notices us on it, and every living one
+  -- of us, from where they stand, is still out before those are here (Thrall).
+  local free, all = true, true
+  for i, p in ipairs(ours.points) do
+    if i > 1 and field.to_spare(obs, others, { x = p[1], y = p[2], z = p[3] }) <= 0 then free = false end
+  end
+  for _, m in ipairs(obs.party or {}) do
+    if not m.dead and (type(m.x) ~= "number" or field.gap(obs, m) >= theirs.length - ours.length) then all = false end
+  end
+  -- Once for a stop in a run: no going in and out without end (Thrall).
+  local run = type(memory.run) == "table" and memory.run or {}
+  if type(run.outran) ~= "table" then run.outran = {} end
+  local at = tostring(memory.stop or 0)
+  local again = run.outran[at]
+  local go = past and theirs.length > ours.length and free and all and not again
   say(obs, string.format("%d awake on another floor, %s first: their way to us %.0f yards%s, ours out %.0f: %s", n, u.name or tostring(u.entry), theirs.length,
-                         past and " past others" or "", ours.length, go and "all of us out by the portal" or "we fight on"))
+                         past and " past others" or "", ours.length, go and "all of us out by the portal" or
+                         "we fight on" .. (again and ", out once already at this stop" or not free and ", others stand on it" or not all and ", one of us is too far off" or "")))
+  if go then run.outran[at], run.outruns = true, (tonumber(run.outruns) or 0) + 1 end
   return go
 end
 
@@ -78,7 +94,7 @@ function M.step(obs, here, foes, leading, say, tell, out)
   local o = memory.outrun
   if type(o) ~= "table" then o = {} memory.outrun = o end
   if obs.map ~= here.map or not obs.in_combat or #foes == 0 or obs.dead or obs.ghost or not here.exit or here.hearth_out then
-    if o.on and obs.map ~= here.map then say(obs, "out before they came") end
+    if o.on and obs.map ~= here.map then say(obs, "out before they came: no wipe, the run goes on") end
     memory.outrun = nil
     return false
   end
