@@ -999,14 +999,23 @@ local function convalesce(obs, inn, away)
     -- were 48 of 100 were killed before the sickness passed (441 times), of those who took the stone home though players had
     -- killed them near a town within the hour 15 (1,156 times; Rexxar's count of all logs to 27 Dec). Zagbel sat it out
     -- four times that evening among trolls and died eight times in 47 minutes; its stone was ready at the first of them.
-    -- Well again it is sent off anew (off_again).
-    if away and not c.near and hearth(obs, c, inn, "away for the hour and nothing else near, home %.0f yd off") then return true end
+    -- Well again it is sent off anew (off_again). Within WALK on foot, so that the stone is not spent on a few steps: the
+    -- healer of Tarren Mill sets one down 57 yd from the inn. Who walked home so soon after such deaths: 15 of 100 too
+    -- (1,373 times; nearer to home than those who waited, so part of it is the distance).
+    if away and not c.near and (not inn.map or inn.map == obs.map) and apart(obs, inn) <= WALK then
+      far = false
+      if not c.walk then
+        c.walk = true
+        wb.log(string.format("resident: sick, away for the hour and nothing else near: home to %s all the same, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+      end
+    end
+    if far and away and not c.near and hearth(obs, c, inn, "away for the hour and nothing else near, home %.0f yd off") then return true end
     local dest = c.near or inn
     local state = (far and not c.near) and "far" or travel.to(obs, dest, c.near and 8 or 25)
     if state == "going" then return true end
     -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
     -- hearthstone, as a person would, once it is bound here and the stone is ready.
-    if state ~= "there" and state ~= "far" and not away and hearth(obs, c, inn, "no way home on foot") then return true end
+    if state ~= "there" and state ~= "far" and (not away or c.walk) and hearth(obs, c, inn, "no way home on foot") then return true end
     if state ~= "there" then
       c.no_way = true
       local left = sickness_left(obs)
