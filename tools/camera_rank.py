@@ -52,6 +52,10 @@ HOLD = {"feature": 45}
 # air, so that it is seen again and again and all else is too; "again" in its own entry says otherwise. So many of its
 # people are on offer at a time: one for each of the stream's five cameras.
 EVENT_AGAIN, EVENT_NAMES = 180, 5
+# A segment: every so many seconds, for so many, nobody new is offered but one share's people, so that several of them
+# come one after another. Single shots of 20 s, one in six of all takes on 27 Dec, were not noticed as anything of their
+# own. Not without so many people for it, and what is rare still comes first. 0 seconds: none.
+SEGMENT = {"At work": (1200, 200, 3)}
 SHOWN_OTHER = 70                                  # anything else a policy announces: worth a look
 
 
@@ -69,7 +73,7 @@ def read_maps(path):
         return {}
 
 
-TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "RARE", "HOLD", "SPIN", "EVENT_AGAIN", "EVENT_NAMES")
+TUNABLE = ("SHARES", "PAGE", "REST", "PLACE_REST", "HALF", "OPENS", "SHUT", "KEEP", "SOON", "FLOOR", "SHOWN", "SHOWN_OTHER", "SEGMENT", "RARE", "HOLD", "SPIN", "EVENT_AGAIN", "EVENT_NAMES")
 
 
 def tune(path, last):
@@ -317,10 +321,22 @@ def rare(by, shown, since={}, events={}, now=0):
     return []
 
 
-def show(lists, first=(), held=(), by=None, soon=()):
+def segment(lists, now):
+    """The share whose segment is on now, or None."""
+    for share, (every, lasts, least) in SEGMENT.items():
+        if every > 0 and now % every < lasts and len(lists.get(share, ())) >= least:
+            return share
+    return None
+
+
+def show(lists, first=(), held=(), by=None, soon=(), only=None):
     """The list the stream reads. What is rare has a share of its own, which the stream lets in level with the one
     that has waited longest; who has a camera for it keeps that place until the camera moves on."""
     rows = [dict(name=s, weight=SHARES[s][0], names=lists.get(s, [])) for s in SHARES]
+    if only and not first:
+        for r in rows:
+            if r["name"] != only:
+                r["names"] = [n for n in r["names"] if n in held]
     special = list(first) + [n for n in held if n not in first and by and n in by and by[n][0].get("show") in RARE]
     if special:
         for r in rows:
@@ -433,7 +449,7 @@ def main():
     MAPS.update(read_maps(a.maps))
     tuned = tune(a.tuning, None)
     rank, start, told, away = Rank(), time.time(), 0, 0
-    jumped, since = [], None
+    jumped, since, segment_on = [], None, None
     if a.memory:                                           # who was shown outlives a restart of this program
         try:
             kept = json.load(open(a.memory))
@@ -462,7 +478,11 @@ def main():
                     if first and first != jumped:
                         print(time.strftime("%H:%M:%S"), "before all others:", by[first[0]][0]["show"], *first, flush=True)
                     jumped = first
-                    write(a.show, show(lists, first, held, by, rank.soon))
+                    only = segment(lists, began)
+                    if only != segment_on:
+                        print(time.strftime("%H:%M:%S"), "segment:", only or "over", *lists.get(only, ()), flush=True)
+                    segment_on = only
+                    write(a.show, show(lists, first, held, by, rank.soon, only))
                 if began - told > 60:
                     told = began
                     print(time.strftime("%H:%M:%S"), len(rows), "asked in %.1f s;" % (time.time() - began),
