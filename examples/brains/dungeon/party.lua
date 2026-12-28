@@ -6498,6 +6498,12 @@ local function clear(obs, foes, goal)
     return combat.upkeep(obs)
   end
   memory.camp, memory.far_wait = nil, nil
+  -- The pack behind a shut door that any hand opens: that first (open_gate.lua).
+  if (pack or memory.open_gate) and obs.map == here.map and not goal and memory.phase ~= "sap" and
+     include("open_gate").step(obs, pack and pack[1], function(guid, n) return wb.approach(guid, n) end, go, say) then
+    memory.waited = obs.tick
+    return
+  end
   if door_opened(obs) then return end
   if pack then
     if obs.moving then wb.stop() return end
