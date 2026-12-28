@@ -42,7 +42,9 @@ routes(false)
 expect(where(1000, 530, 23) == nil, "the second boat not proven: they stay")
 routes(true)
 board.elnmir = { seen = { Darkshire = 100000 } }
-expect(where(1000, 530, 23) == nil, "an enemy player seen by Darkshire this hour: not now")
+to = where(1000, 530, 23)
+expect(to and to.name == "Darkshire" and to.onward, "an enemy player seen by Darkshire this hour: on for it all the same, the isles' towns are for lower levels", to and to.name)
+expect((where(1000, 530, 20) or {}).name ~= "Darkshire", "20: Blood Watch is still ours, so not to a seen one")
 memory.life = { seen_last = true }
 to = life.worked_out(o(1000, 530, 23), side, true)
 expect(to and to.name == "Darkshire" and to.onward, "the trial's switch on: seen, and the only one: on for it", to and to.name)
