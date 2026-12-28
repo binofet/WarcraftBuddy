@@ -1136,6 +1136,27 @@ static void test_lua_brain() {
   CHECK(lua->input("1.5", sink, &error) && sink.got.back().kind == kFace && sink.got.back().param == 1.5f);
   CHECK(!lua->input("not a number", sink, &error) && !error.empty());
 
+  // A policy that fills its memory to the brim: building the next observation needs some too, outside the policy's own
+  // call. It costs thoughts, never the program (28 Dec 2026: fifty characters gone at a time).
+  {
+    const std::string hoard = dir + "/hoard.lua";
+    write_file(hoard, "local held, n = {}, 0\n"
+                      "function decide(obs) if n < 0 then return end while true do n = n + 1 held[n] = string.rep('x', 60) .. n end end\n"
+                      "function on_input(t) if t == 'free' then held, n = {}, -1 end end\n");
+    std::unique_ptr<Brain> full = make_brain("lua:" + hoard, context, &error);
+    CHECK(full != nullptr);
+    if (full) {
+      for (int i = 0; i < 40; ++i) o.tick = 100 + i, full->decide(o, sink);
+      CHECK(full->status().find("not enough memory") != std::string::npos);
+      auto errors = [&] { const std::string now = full->status(); return atoi(now.c_str() + now.find("lua_errors=") + 11); };
+      for (int i = 0; i < 20 && !full->input("free", sink, &error); ++i) {}
+      const int until_now = errors();
+      for (int i = 0; i < 5; ++i) o.tick = 200 + i, full->decide(o, sink);
+      CHECK(until_now > 0 && errors() == until_now);   // And it thinks again once there is room.
+    }
+    unlink(hoard.c_str());
+  }
+
   // A file that does not compile changes nothing; a good one takes over and
   // keeps the globals.
   write_file(script, "function decide(obs) this is not lua");
