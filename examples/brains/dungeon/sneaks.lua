@@ -92,6 +92,7 @@ function M.step(obs, here, go, say)
   local run = type(memory.run) == "table" and memory.run or {}
   local s = memory.sneak_hunt
   if type(s) ~= "table" or type(s.done) ~= "table" or s.run ~= run.n then s = { run = run.n, done = {} } memory.sneak_hunt = s end
+  if type(s.left) ~= "table" then s.left = {} end   -- places given up, by the number of fights then
   local to = s.to
   if to and (type(s.since) ~= "number" or obs.tick < s.since) then to, s.to = nil, nil end
   if to then
@@ -101,14 +102,21 @@ function M.step(obs, here, go, say)
       say(obs, string.format("where %s may sneak: %s", to.name, there and "been there, on" or "not reached in forty seconds, on"))
       return false
     end
-    if taken(obs, here, to, run.down) then s.to = nil return false end
+    -- Somebody stands there: it is fought first, and this place looked at again after the
+    -- next fight, not at the next look. (Nordan's five, the Upper Spire, 2026-12-28 04:29:35
+    -- to 04:32:12: one in view from the one spot and not from the next, the place at 100
+    -- -479 chosen anew every two seconds, 38 times to it and 37 on to the stop.)
+    if taken(obs, here, to, run.down) then
+      s.left[key(to)], s.to = run.pulls or 0, nil
+      return false
+    end
     go(to)
     return true
   end
   if obs.tick % 8 ~= 0 then return false end
   for entry, name in pairs(kinds()) do
     for _, p in ipairs(wb.spawns(entry, 16) or {}) do
-      if type(p.x) == "number" and type(p.z) == "number" and not s.done[key(p)] and gap(obs, p) <= CLOSE and math.abs(obs.z - p.z) <= LEVEL then
+      if type(p.x) == "number" and type(p.z) == "number" and not s.done[key(p)] and s.left[key(p)] ~= (run.pulls or 0) and gap(obs, p) <= CLOSE and math.abs(obs.z - p.z) <= LEVEL then
         if gap(obs, p) < THERE then
           s.done[key(p)] = true
         elseif not taken(obs, here, p, run.down) then

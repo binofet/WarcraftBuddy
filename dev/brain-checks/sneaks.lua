@@ -83,6 +83,26 @@ expect(not went(107, -96.6), "a long way round: not gone to")
 run({ name = "Ourdan", kept = KNOWN, ticks = 60, memory = { sneak_hunt = 7, sneak_kinds = "x" } })
 expect(went(107, -96.6), "memory of another shape: no error", table.concat(said, " | "))
 
+-- One by that place, in view from here and not from a step on (Nordan's five, the Upper Spire, 28 Dec 2026).
+local function chosen() local n = 0 for _, l in ipairs(said) do if l:find("may sneak at", 1, true) then n = n + 1 end end return n end
+local function flicker(tick) return tick % 8 >= 4 and rogue(107, -92)() or {} end
+local function by_module(fight_at)   -- the module alone: whoever is seen there is not pulled, as in the Spire
+  run({ name = "Ourdan", kept = KNOWN, ticks = 1 })
+  said = {}
+  local walked = 0
+  for t = 1, 400 do
+    if t == fight_at then memory.run.pulls = memory.run.pulls + 1 end
+    if include("sneaks").step({ tick = 9000 + t, map = 542, x = 131, y = -81, z = -3, units = flicker(t) }, { map = 542, stops = {} }, function() end, function(_, l) said[#said + 1] = l end) then walked = walked + 1 end
+  end
+  return chosen(), walked
+end
+local n, walked = by_module()
+expect(n == 1, "somebody stands there, seen every other second: set out for once", n .. " times, " .. walked .. " ticks")
+n = by_module(200)
+expect(n == 2, "and once more after a fight", n)
+memory.sneak_hunt = { run = memory.run.n, done = {}, left = 3 }
+expect(pcall(include("sneaks").step, { tick = 9500, map = 542, x = 131, y = -81, z = -3, units = {} }, { map = 542, stops = {} }, function() end, function() end), "memory of another shape: no error")
+
 local function word_at(t) return t % 40 == 1 end
 local p = run({ name = "Ourmir", x = 2, y = 10, alone = true, word = word_at, ticks = 200, each = function() on_message("Ourdan", "st ready 542 436 60 10") end })
 expect(math.abs(p.x) < 10 and has("alone at the entrance"), "in at the door, the others coming: stands there", p.x .. " " .. p.y .. " " .. table.concat(said, " | "))
