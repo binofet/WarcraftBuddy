@@ -146,6 +146,17 @@ for _, host in ipairs({ "Anna", "Bert" }) do
   local first = cried(host, fire.at, final.at)[1]
   expect(first and string.find(first.text, "^G%a wins! Fire!"), host .. " names the winner with the next call", first and first.text)
 end
+for _, host in ipairs({ "Anna", "Bert" }) do
+  local last, near, n = nil, false, 0
+  for _, c in ipairs(cried(host, final.at, crown.at)) do
+    if string.find(c.text, "^%a+s: G") then n = n + 1 near = near or last and c.at - last < 5 last = c.at end
+  end
+  local l = cried(host, final.at, crown.at)
+  local text = {}
+  for i, c in ipairs(l) do text[i] = c.text end
+  text = table.concat(text, " | ")
+  expect(string.find(text, "Warriors: Ga, Gb! | ", 1, true) and n >= 2 and not near, host .. " calls the large round class by class, one after another", n .. " " .. text)
+end
 local bell, ten = nil, nil
 for _, c in ipairs(cried("Anna", steel.at, fire.at)) do if c.text == "Ten seconds!" then ten = c.at elseif c.text == "Fight!" then bell = c.at end end
 expect(ten and bell and math.abs(bell - ten - 10) <= 1, "ten seconds are ten seconds", ten and bell and bell - ten)
@@ -167,6 +178,14 @@ expect(#spots == 2 and spots[1].y < 330 and spots[2].y < 330 and math.abs(spots[
 local crowned, right = 0, false
 for _, c in ipairs(all) do if c.wears == 23323 then crowned = crowned + 1 right = string.find(said("is the last one", "Anna").text, c.name, 1, true) ~= nil end end
 expect(crowned == 1 and right, "one crown, on the winner", crowned)
+for _, c in ipairs(all) do
+  if c.wears == 23323 then
+    c.better, c.dressed_up = true, nil
+    run(1)
+    expect(not c.dressed_up, "and the helmet does not go back on over it", "")
+    c.better = nil
+  end
+end
 expect(said("the evening is over") and next(boards.party) == nil, "and it ends by itself", "")
 expect(outside == 0 and broke == 0, "nobody struck a guest outside a round", outside .. " " .. broke)
 

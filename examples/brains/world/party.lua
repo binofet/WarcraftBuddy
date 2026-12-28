@@ -30,7 +30,6 @@ local PROGRAMME = {
   { stage = "crown", minutes = 4, line = "%s! %s is the last one standing! Every rocket you have left, into the sky!" },
 }
 local BELL = { steel = 3, fire = 3, all = 5 }             -- minutes: the latest bell after the call, by the same programme
-local YELL = 255                                          -- bytes: the longest thing a character can say (the server cuts there)
 local COUNTDOWN = 10                                      -- seconds from "all are ready" to the bell: a count from ten
 
 -- The north stand: outside the free-for-all ground (that ends at y 332), and within a launcher's reach of its middle. Each
@@ -214,7 +213,10 @@ end
 
 local function crowning(obs, m, n)
   local _, crown = held({ CROWN })
-  if crown and not crown.worn and n.winner and low(n.winner) == my_name then wb.equip(crown.guid) end
+  if crown and n.winner and low(n.winner) == my_name then
+    m.crowned = true
+    if not crown.worn then wb.equip(crown.guid) end
+  end
   if not m.finale then m.finale = { uses = held({ LUCKY }) + (held(ROCKETS)), done = 0 } end
   local f = m.finale
   if f.done >= f.uses or resting(obs, m) or turn(obs, m, n, f.uses) <= f.done then return false end
@@ -294,23 +296,28 @@ end
 -- A policy has no voice in the game: what a host cries out is a line of the log, and dev/party_voice.py yells it.
 local function cry(text) wb.log("party: cries: " .. text) end
 
--- Who fights, by name: all of them where one yell holds them, else each host its share.
+-- Who fights, by name, in as many cries as it takes: a short round in one, a large one class by class, so that something is
+-- heard while the last ones get up, eat and walk in.
+local FEW = 8                                             -- as many as fight a short round
+local BETWEEN = 6                                         -- seconds: nine classes in the 69 s from the call of all to the bell (27 Dec 2026)
+local CLASS = { "Warriors", "Paladins", "Hunters", "Rogues", "Priests", "Death knights", "Shamans", "Mages", "Warlocks", [11] = "Druids" }
 local function roll(r)
+  local class, by, all = {}, {}, {}
+  for _, g in ipairs(guests()) do class[g.name] = g.class end
+  for i, name in ipairs(r.names) do
+    local c = class[low(name)]
+    all[i] = title(low(name))
+    if c then by[c] = by[c] or {} by[c][#by[c] + 1] = all[i] end
+  end
+  if #all <= FEW then return { "Into the pit: " .. table.concat(all, ", ") .. "!" } end
   local list = {}
-  for i, name in ipairs(r.names) do list[i] = title(low(name)) end
-  local function say(names) return "Into the pit: " .. table.concat(names, ", ") .. "!" end
-  if #say(list) <= YELL then return say(list) end
-  local mine, of = 1, 0
-  for _, g in ipairs(guests()) do if g.as == "host" then of = of + 1 if g.name == my_name then mine = of end end end
-  local part = {}
-  for i = 1, #list do if math.ceil(i * of / #list) == mine then part[#part + 1] = list[i] end end
-  return say(part)
+  for c = 1, 11 do if by[c] then list[#list + 1] = CLASS[c] .. ": " .. table.concat(by[c], ", ") .. "!" end end
+  return list
 end
 
 -- A round, told by the hosts: who walks into the pit, the count to the bell, and from as many as fight a short round on, who
 -- is down and how many are left. A count that comes too late is left out.
 local COUNT = { { 10, "Ten seconds!" }, { 3, "Three!" }, { 2, "Two!" }, { 1, "One!" }, { 0, "Fight!" } }
-local FEW = 8
 local function tell(obs, m, n)
   local r = pit.round()
   if not r or string.find(r.id, n.stage, 1, true) ~= 1 then return false end
@@ -319,10 +326,10 @@ local function tell(obs, m, n)
     for i, name in ipairs(r.names) do m.tale.names[i] = low(name) end
   end
   local s, to = m.tale, math.ceil(r.bell - obs.time)
-  if to > 0 and not s.named then
-    s.named = true
-    cry(roll(r))
-    return true
+  if to > COUNTDOWN and (not s.told or obs.time - s.told >= BETWEEN) then
+    local list = roll(r)
+    s.nth = (s.nth or 0) + 1
+    if list[s.nth] then s.told = obs.time cry(list[s.nth]) return true end
   end
   for i = #COUNT, 1, -1 do
     local c = COUNT[i]
@@ -395,7 +402,10 @@ function M.step(obs)
   watch(obs, m, among)
   if trouble(obs, among) then return end
   if m.as == "steward" and steward(obs, m) then return end
-  if combat.gear_up(obs) then return end                  -- a better piece handed over since: put on before anything else
+  -- A better piece handed over since is put on before anything else; but the crown stays on until the next call to a round (27 Dec 2026:
+  -- the helmet went back on over it).
+  if n and n.stage ~= "crown" then m.crowned = nil end
+  if not m.crowned and combat.gear_up(obs) then return end
   if plant(obs, m, n) then m.sent = nil return end
   if not there then
     if not m.sent or not obs.moving then m.sent = true wb.move_to(at.x, at.y, at.z) end
