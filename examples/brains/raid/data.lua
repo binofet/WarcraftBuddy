@@ -372,6 +372,11 @@ M.instances = {
         -- Not seen from where he stands (wb.sight from -7574 -1029 over a grid of four yards, 27 Dec 21:22): 56 yards from
         -- him, 32 from `wait`. At twelve: the first of us died at the fifteenth (21:15:00), and the way there takes one more.
         hide = { x = -7586.0, y = -1082.0, z = 449.2, spell = 23341, at = 12 } },
+      -- On to the drakes above: three places on the way there (`wb route` from his corner to Ebonroc, 310 yards),
+      -- so that what stands beside it is fought from a known place. Who is there: the public spawn list.
+      { boss = -3, name = "the laboratories", x = -7509.3, y = -1002.7, z = 449.1 },
+      { boss = -4, name = "the stairs", x = -7481.6, y = -929.1, z = 458.7 },
+      { boss = -5, name = "the hall below the drakes", x = -7420.8, y = -955.7, z = 466.8 },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from
