@@ -13,22 +13,22 @@ local function restart() memory, inc = {}, {} return include("over_sea") end
 local function on(sea) return sea.goes("horde") end
 local sea = restart()
 expect(type(sea.goes) == "function", "to be asked")
-sea.sides = sea.sides or {}
-sea.sides.horde = nil
-expect(not on(sea) and writes == 0, "nobody said anything: off, nothing written", writes)
-sea.input("sea trips on")
-expect(on(sea) and disk.sea_trips == true and disk.other == 7 and writes == 1, "on: kept, beside what others keep there", writes)
-sea.input("sea trips on")
-expect(writes == 1, "said twice: written once", writes)
-sea = restart() sea.sides.horde = nil
-expect(on(sea) and on(sea) and said == 1, "after a restart: still on, said once", said)
+expect(on(sea) and not sea.goes("alliance") and writes == 0, "nobody said anything: on for the Horde only, nothing written", writes)
+expect(not sea.goes("horde", true), "not for a resident, who keeps to its town")
 sea.input("sea trips off")
-expect(not on(sea) and disk.sea_trips == nil and disk.other == 7, "off: at once, and out of the store")
-sea = restart() sea.sides.horde = nil
-expect(not on(sea), "after another restart: off")
-memory = { over_sea = { trial = true } }
-expect(on(sea), "a memory from before this rule: as it was")
+expect(not on(sea) and disk.sea_trips == false and disk.other == 7 and writes == 1, "off: at once and kept, beside what others keep there", writes)
+sea.input("sea trips off")
+expect(writes == 1, "said twice: written once", writes)
+sea = restart()
+expect(not on(sea) and not on(sea) and said == 1, "after a restart: still off, said once", said)
+sea.input("sea trips on")
+expect(on(sea) and sea.goes("horde", true) and sea.goes("alliance") and disk.sea_trips == true, "on by the word: for anybody")
+sea = restart()
+expect(on(sea) and sea.goes("alliance"), "after another restart: on")
+disk = { other = 7 }
+memory = { over_sea = { read = true } }
+expect(on(sea), "switched off by the old rule, which left no word: on by the new one")
 wb.kept, wb.keep = nil, nil
-sea = restart() sea.sides.horde = nil
-expect(not on(sea) and sea.input("sea trips on") and on(sea), "a client without a store: until its restart")
+sea = restart()
+expect(on(sea) and sea.input("sea trips off") and not on(sea), "a client without a store: until its restart")
 if bad > 0 then error(bad .. " wrong") end

@@ -13,14 +13,14 @@ memory = {}
 wb = setmetatable({ log = function(l) said[#said + 1] = l end }, quiet)
 assert(loadfile(BRAINS .. "/world/alliance.lua"))()
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
-local function trial() return type(memory.over_sea) == "table" and memory.over_sea.trial or nil end
-expect(trial() == nil, "off to begin with", trial())
+local function trial() return type(memory.over_sea) == "table" and memory.over_sea.trial end
+expect(not trial(), "nothing said to begin with", trial())
 on_input("sea trips on")
 expect(trial() == true and said[#said] == "quest trips over the sea: on", "sea trips on: on, and said", said[#said])
 on_input("rest") on_input("go")
 expect(trial() == true and not memory.resting, "other words do what they did", trial())
 on_input("sea trips off")
-expect(trial() == nil and said[#said] == "quest trips over the sea: off", "sea trips off: off, and said", said[#said])
+expect(trial() == false and said[#said] == "quest trips over the sea: off", "sea trips off: off, and said", said[#said])
 on_input("seen towns last on")
 expect(told[#told] == "seen towns last on", "seen towns last on: told to life.lua", told[#told])
 on_input("rest")

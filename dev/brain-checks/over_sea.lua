@@ -23,13 +23,13 @@ local function obs(t, over)
 end
 local function held(...) local l = {} for i, id in ipairs({ ... }) do l[i] = { id = id, complete = true, objectives = {} } end return l end
 -- an hour behind us with so much experience
-local off
+local shipped
 local function start(xp)
   inc, said, high = {}, {}, nil
   memory = { stats = { deaths = 0, idle = 0, stuck = 0 }, life = {} }
   quest, ride, sea = include("quest"), include("ride"), include("over_sea")
-  off = next(sea.sides) == nil
-  sea.sides = { horde = true, alliance = true }      -- switched off as shipped; the rule itself is checked here
+  shipped = sea.sides.horde == true and not sea.sides.alliance
+  sea.sides = { horde = true, alliance = true }      -- as shipped the Horde only; the rule itself is checked here
   ride.side, ride.allow = "horde", true
   quest.talk(obs(1))
   for i = 0, 61 do sea.note(obs(1000 + i * 240), 5000 + xp * i / 60) end
@@ -113,7 +113,7 @@ expect(sea.choose(obs(t + 1442, { quests = held(493, 1065) }), side), "one by na
 sea.input("sea trips off")
 memory.over_sea.at = nil
 expect(not sea.choose(obs(t + 1443, { quests = held(493, 1065) }), side) and not sea.input("why"), "and off again")
-memory.over_sea.hour = nil
+memory.over_sea.hour, memory.over_sea.trial = nil, nil
 sea.sides.horde = true
 expect(not sea.choose(obs(t + 1680, { quests = held(493, 1065) }), side), "no whole hour known: not")
 -- Off the ride: those chosen, and what lies by the way of another ride.
@@ -268,5 +268,5 @@ sea.landed(obs(at + 5, land), { name = name, hand_in = { { id = 1065, map = 0, x
 memory.stats.deaths = memory.stats.deaths + 1
 sea.step(obs(at + 6, land), walk)
 expect(board.dunzin["1065 " .. name] == nil, "killed by players: nothing said of the way")
-expect(off, "as shipped: nobody sets out")
+expect(shipped, "as shipped: the Horde only")
 if bad > 0 then error(bad .. " wrong") end
