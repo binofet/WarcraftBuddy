@@ -973,8 +973,8 @@ class Collector:
 
     # ---- main -------------------------------------------------------------------------------------------------
     def page(self):
-        """Copies the page's own files beside the data, when they are newer: the statistics page, and the rankings below it."""
-        for sub in ('', 'rankings/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
+        """Copies the page's own files beside the data, when they are newer: the statistics page, and the rankings and the dungeon board below it."""
+        for sub in ('', 'rankings/', 'board/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
 
     def copy_page(self, src, dst):
         os.makedirs(dst, exist_ok=True)
@@ -994,6 +994,11 @@ class Collector:
         try: subprocess.run([self.publish, self.data + 'site', what], timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError): pass
 
+    def board(self):
+        """The notes the characters pin up for a dungeon group, each minute (board.py). A failed reading leaves the last one."""
+        try: subprocess.run([sys.executable, HERE + 'board.py', '--data', self.data], timeout=30, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
+        except (OSError, subprocess.SubprocessError): pass
+
     def rankings(self):
         """Every fifteen minutes everybody who fights in battlegrounds is asked for their honor and kills. A failed reading leaves the last one."""
         try: subprocess.run([sys.executable, HERE + 'rankings.py', '--data', self.data], timeout=50, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
@@ -1007,6 +1012,7 @@ class Collector:
             self.follow()
             extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
+            self.board()
             if n % 15 == 0: self.rankings()
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')
