@@ -4,12 +4,28 @@
 --
 --   include("journey").tick(obs, route, how)      -- how: what ride.step answers
 --
--- Told in two parts: from the ship in sight of the pier until shortly before it changes the map, which is a loading screen
--- to a camera, and from the other side until we step off. Of several aboard one ship only one tells it (a board).
+-- Told in two parts: from the moment we are aboard until shortly before the ship changes the map, and from the other side
+-- until we step off. Not from the pier: we wait at the foot of the tower and are on the deck a quarter of a second later,
+-- which the picture shows as a jump (the melee lead, Larfay's ride, 28 Dec 01:02:12). Of several aboard one ship only one tells it (a board).
 local M = {}
 
--- Off until it has been looked at on the screen. true: everybody; or { Name = true, ... }.
+-- true: everybody; or { Name = true, ... }. Off, for a client started before 28 Dec 00:16 shows the camera no ship (the
+-- stream's camera learns of ships since PR 1858). Until all have been restarted one is told by a word (over_sea.lua):
+-- "tell rides on": the zeppelins, looked at on a live ride and right; "tell rides all": the boats too, which nobody has
+-- seen that way yet; "tell rides off". Kept through a reload, gone with a restart.
 M.on = false
+M.ZEPPELIN = { [164871] = true, [175080] = true, [176495] = true }
+local function wanted(entry)
+  if M.on == true or type(M.on) == "table" and M.on[wb.name] then return true end
+  return memory.tell_rides == "all" or memory.tell_rides == "on" and M.ZEPPELIN[entry] == true
+end
+function M.input(text)
+  local want = string.match(text, "^tell rides (%a+)$")
+  if want ~= "on" and want ~= "all" and want ~= "off" then return false end
+  memory.tell_rides = want ~= "off" and want or nil
+  wb.log("rides told to the stream: " .. want)
+  return true
+end
 
 -- Seconds from the change to the stop, for the stop it goes to: the client's path data, by `wb transport <entry> <ms>` to a
 -- tenth of a second (27 Dec). The Purple Princess stays on one map and is set over in the middle of it all the same.
@@ -50,21 +66,21 @@ local function over(obs)
 end
 
 function M.tick(obs, route, how)
-  if not (M.on == true or type(M.on) == "table" and M.on[wb.name]) or not rawget(wb, "show") or not obs.time then return end
-  if how == "there" or how == "failed" then return over(obs) end
-  if how ~= "waiting" and how ~= "riding" then return end
-  local aboard = how == "riding" and wb.riding()
+  if not rawget(wb, "show") or not obs.time then return end
+  if how ~= "riding" then return over(obs) end
+  local aboard = wb.riding()
   for _, t in ipairs(wb.transports()) do
     local from, to = near(t.stops, route.from), near(t.stops, route.to)
-    if t.map == obs.map and from and to and (not aboard or t.guid == aboard) then
-      local beyond = aboard and obs.map == route.to.map and (route.from.map ~= route.to.map or apart(t, route.to) < apart(t, route.from))
+    if t.map == obs.map and from and to and t.guid == aboard then
+      if not wanted(t.entry) then return over(obs) end
+      local beyond = obs.map == route.to.map and (route.from.map ~= route.to.map or apart(t, route.to) < apart(t, route.from))
       local part = beyond and "beyond" or "out"
       local j = type(memory.journey) == "table" and memory.journey or {}
       memory.journey = j
       local on = j.seen == obs.tick - 1            -- else what is noted is of a ride broken off
       j.seen = obs.tick
-      -- Asked once for each part, and once more when we are aboard, if another told it before.
-      if j.part == part and j.ship == t.guid and (j.till and j.till > obs.time or on and (j.till or j.how == how)) then return end
+      -- Asked once for each part.
+      if j.part == part and j.ship == t.guid and (on or j.till and j.till > obs.time) then return end
       local left = to.arrives_in or 0
       if beyond then
         if (to.leaves_in or 0) < left then return end            -- it lies there: we are stepping off
@@ -75,12 +91,12 @@ function M.tick(obs, route, how)
         elseif not list then left = from.leaves_in or 0 end      -- a ship not in the list: until it casts off
       end
       if left <= 0 then return end
-      j.part, j.ship, j.how, j.till = part, t.guid, how, nil
+      j.part, j.ship, j.till = part, t.guid, nil
       if told(obs, t.guid, part) then return end
       j.till = obs.time + left
       wb.post(BOARD, { ship = t.guid, part = part, till = j.till })
       rawget(wb, "show")("journey", left)
-      wb.log(string.format("journey: %s, %s, for %.0f s", route.name, part == "out" and "at the pier and out" or "on the other side", left))
+      wb.log(string.format("journey: %s, %s, for %.0f s", route.name, part == "out" and "aboard and out" or "on the other side", left))
       return
     end
   end
