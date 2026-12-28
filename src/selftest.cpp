@@ -4122,6 +4122,23 @@ static void test_all_items() {
     sink.said.clear(), lua->decide(*o, sink);
     CHECK(sink.said == (std::vector<uint32_t>{64, 64, 1, static_cast<uint32_t>(count + 1)}));
   }
+  // obs.items is one and the same list, look after look, until something held changes: a count kept for it stays good.
+  write_file(dir + "/policy.lua", R"(
+    local seen
+    function decide(obs)
+      wb.cast(#obs.items, 'f130000123000001', 1)
+      wb.cast(seen == obs.items and 1 or 2, 'f130000123000001', 1)
+      wb.cast(obs.items[1].count, 'f130000123000001', 1)
+      seen = obs.items
+    end
+  )");
+  lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  for (int look = 0; lua && look < 4; ++look) {
+    if (look == 2) count = 7, o->items[0].count = 7;
+    sink.said.clear(), lua->decide(*o, sink);
+    CHECK(sink.said.size() == 3 && sink.said[1] == (look % 2 ? 1u : 2u) && (look < 2 || sink.said[2] == 7));
+  }
   unlink((dir + "/policy.lua").c_str());
   rmdir(dir.c_str());
 }
