@@ -86,6 +86,14 @@ M.OPEN = {
             also = { [377] = true, [378] = true, [387] = true, [388] = true, [391] = true },
             reach = math.huge, gather = GATHER, silent = 3600,
             at = { map = 0, x = -8761.8, y = 848.6, z = 87.8 }, meet = { map = 0, x = -8764.8, y = 846.1, z = 87.5 } },
+  -- The Scarlet Library, for the Alliance: 1050 asks for a book that lies open in its first gallery
+  -- (object 19284), and each takes its own. Of the newcomers of 29 to 39, its own levels (instances.lua),
+  -- 99 held it on 28 Dec, 05:40, 83 of them on this side of the sea. The five meets at Southshore's inn,
+  -- traders and a smith within 50 yd, and walks the 4,650 yd our own five walks to that door, west about
+  -- the Undercity. Not 1053: its four bosses stand in three wings, two of them behind the Scarlet Key.
+  [1050] = { dungeon = "smlib", name = "the Scarlet Library", side = "alliance", low = 29, high = 39, players = 5,
+             reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
+             at = { map = 0, x = 2859.7, y = -824.9, z = 160.3 }, meet = { map = 0, x = -857.1, y = -570.8, z = 11.2 } },
   -- Ragefire Chasm, under Orgrimmar: for 13 to 18, but few newcomers are so low any
   -- more, and a hundred of 19 to 22 hold its quests (26 Dec). They meet at its door
   -- in the Cleft of Shadow, a trader 69 yd off. The lost satchel (5722) is complete
