@@ -34,4 +34,26 @@ function M.seen(obs, stop)
   return best
 end
 
+-- One who walks a round is waited for at his place as long as he walks: true. Not seen walking for two of his
+-- rounds (Firemaw's is 200 s, measured on 27 Dec 2026) he lies dead or is stuck: false, and he himself if he
+-- is in sight, to be gone to. `ticks`: four a second.
+local ROUNDS = 2 * 200 * 4
+function M.walks(obs, stop, say)
+  local w = memory.passer_wait
+  if type(w) ~= "table" or w.boss ~= stop.boss or obs.tick < w.last or obs.tick - w.last > 40 then      -- a new wait: after a fight, or a walk
+    w = { boss = stop.boss, since = obs.tick, last = obs.tick }
+    memory.passer_wait = w
+  end
+  w.last = obs.tick
+  local u = M.seen(obs, stop)
+  if u and (not w.x or (u.x - w.x) ^ 2 + (u.y - w.y) ^ 2 > 25) then w.x, w.y, w.since = u.x, u.y, obs.tick end
+  if obs.tick - w.since < ROUNDS then return true end
+  if not w.said then
+    w.said = true
+    say(string.format("%s not seen walking for %d s, two of his rounds: %s", stop.name or "he", (obs.tick - w.since) / 4,
+      u and string.format("he stands at %.0f %.0f, %.0f yards from me", u.x, u.y, u.distance or 0) or "nowhere within 150 yards"))
+  end
+  return false, u
+end
+
 return M
