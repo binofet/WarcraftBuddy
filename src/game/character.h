@@ -149,7 +149,8 @@ class Character : public ActionSink {
   uint64_t auction_search(uint64_t npc, const AuctionQuery& query, std::string* why = nullptr) override;
   uint64_t auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
                         std::string* why = nullptr) override;
-  uint64_t bank(Bank what, uint64_t guid, std::string* why = nullptr) override;
+  uint64_t bank(Bank what, uint64_t guid, int slot, std::string* why = nullptr) override;
+  uint32_t next_bank_place_price(uint32_t bought) const;   // In copper; 0 when none is left or the price is not known.
 
  private:
   void send_ping();

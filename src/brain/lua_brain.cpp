@@ -1779,16 +1779,21 @@ class LuaBrain final : public Brain {
   // wb.items(), but none of it is carried: it is in neither obs.items, wb.items() nor obs.free_slots.
   // bag 255 with slot 39-66 is one of the bank's own places, slot 67-73 one of its bags; bag 67-73 is
   // inside such a bag. Known from login on, wherever we stand. Nil outside a running character.
+  // Third, how many of the seven places for a bag are bought; fourth, what the next one costs in copper:
+  // nil when all are bought or the price is not known.
   static int l_bank_items(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     if (!book || !book->bank_items) return 0;
-    uint32_t free_slots = 0;
-    std::vector<ObsItem> all = book->bank_items(&free_slots);
+    BookView::BankRoom room;
+    std::vector<ObsItem> all = book->bank_items(&room);
     lua_createtable(L, static_cast<int>(all.size()), 0);
     int n = 0;
     for (const ObsItem& it : all) push_item(L, it, book), lua_rawseti(L, -2, ++n);
-    lua_pushnumber(L, free_slots);
-    return 2;
+    lua_pushnumber(L, room.free_slots);
+    lua_pushnumber(L, room.bag_places);
+    if (room.next_price) lua_pushnumber(L, room.next_price);
+    else lua_pushnil(L);
+    return 4;
   }
   // wb.bank(npc): open our bank at a banker (a creature with npc_flags bit 0x20000), standing beside him.
   // wb.deposit(item): one stack we hold, whole, into the bank. wb.withdraw(item): one stack of
@@ -1799,14 +1804,24 @@ class LuaBrain final : public Brain {
   // connection, or the stack is not on that side.
   static int bank_errand(lua_State* L, ActionSink::Bank what) {
     LuaBrain* brain = self(L);
-    uint64_t guid = check_guid(L, 1);
+    uint64_t guid = what == ActionSink::Bank::buy_place ? 0 : check_guid(L, 1);
+    int slot = what == ActionSink::Bank::hang_bag ? static_cast<int>(luaL_optnumber(L, 2, -1)) : -1;
     if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
     std::string why;
-    return answered(L, brain->sink_->bank(what, guid, &why), why);
+    return answered(L, brain->sink_->bank(what, guid, slot, &why), why);
   }
   static int l_bank(lua_State* L) { return bank_errand(L, ActionSink::Bank::open); }
   static int l_deposit(lua_State* L) { return bank_errand(L, ActionSink::Bank::deposit); }
   static int l_withdraw(lua_State* L) { return bank_errand(L, ActionSink::Bank::withdraw); }
+  // wb.buy_bank_slot(): one more place for a bag, from the banker who last showed us our bank. Kind
+  // "buy_bank_slot": done, or failed with his answer (0 no more to buy, 1 not enough money, 2 not at him).
+  // wb.bank_items() counts the new place, and gives the next one's price, a moment after "done": wait for
+  // that before buying again.
+  // wb.bank_bag(item[, slot 67-73]): hang a bag, held or lying in the bank, into that place, or the first
+  // without a bag. Kind "bank_bag": done when it hangs there, or failed with the server's code (34 the
+  // place is not bought, 31 or 5 the bag is not empty, 3 not a bag). wb.deposit would lay it among the goods.
+  static int l_buy_bank_slot(lua_State* L) { return bank_errand(L, ActionSink::Bank::buy_place); }
+  static int l_bank_bag(lua_State* L) { return bank_errand(L, ActionSink::Bank::hang_bag); }
   static int l_trade(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t with = 0;
@@ -3592,7 +3607,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"bank", l_bank}, {"bank_items", l_bank_items}, {"deposit", l_deposit}, {"withdraw", l_withdraw}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_item_at", l_use_item_at}, {"use_object", l_use_object}, {"equip", l_equip}, {"unequip", l_unequip}, {"bank", l_bank}, {"bank_items", l_bank_items}, {"deposit", l_deposit}, {"withdraw", l_withdraw}, {"buy_bank_slot", l_buy_bank_slot}, {"bank_bag", l_bank_bag}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select}, {"reset_instances", l_reset_instances},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"honor", l_honor}, {"blows", l_blows}, {"release", l_release}, {"self_raise", l_self_raise}, {"raise_self", l_raise_self}, {"reclaim", l_reclaim},

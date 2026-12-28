@@ -123,6 +123,8 @@ class SpellData {
   // rating it takes, and items handed over. False when the table is missing or does not know it.
   struct SpecialCost { uint32_t honor = 0, arena = 0, rating = 0, item[5] = {}, count[5] = {}; };
   bool special_cost(uint32_t id, SpecialCost* out) const;
+  // What the nth place for a bag in the bank costs, from 1 (BankBagSlotPrices.dbc). False when the table is missing or has no such place.
+  bool bank_place_price(uint32_t nth, uint32_t* copper) const;
   // "Holy Light (Rank 1)", or "" when unknown.
   std::string label(uint32_t id) const;
 
@@ -137,7 +139,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table maps_, special_costs_;
+  Table maps_, special_costs_, bank_places_;
   Table spell_, cast_times_, ranges_, radii_, durations_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_, places_, tools_;
   std::unordered_map<uint32_t, uint32_t> ability_of_;   // spell -> its SkillLineAbility record
 };

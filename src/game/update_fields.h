@@ -60,6 +60,7 @@ enum : uint16_t {
   PLAYER_NEXT_LEVEL_XP = 0x27b,
   PLAYER_SKILL_INFO = 0x27c,   // 128 x 3: id | step << 16, value | max << 16, bonuses
   PLAYER_CHARACTER_POINTS1 = 0x3fc,  // Talent points not yet spent.
+  PLAYER_BYTES_2 = 0x9a,       // facial hair, unused, bank bag places bought, rest state
   PLAYER_COINAGE = 0x492,
   PLAYER_SELF_RES_SPELL = 0x4af,     // What would raise us from the dead by ourselves (a soulstone, an ankh); 0: nothing.
   PLAYER_LIFETIME_KILLS = 0x4cc,     // Honorable kills in all.
