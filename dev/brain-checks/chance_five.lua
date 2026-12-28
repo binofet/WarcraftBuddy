@@ -92,6 +92,36 @@ expect(store.chance == nil and store.bars == 1, "nothing of it is kept")
 decide(obs_at(1002, 1))
 expect(left == 1, "parted once")
 
+-- who heals: said once by the one who does, and the leader's last line has the class, the deaths and the time dead
+do
+  local keep = store
+  store = nil
+  for class, what in pairs({ [5] = "priest", [7] = "shaman", [11] = "druid", [2] = "paladin" }) do
+    start("Healo", "dungeon") party() on_input(FIVE)
+    for t = 0, 3 do local o = obs_at(1100 + t, 43, { "Tanko" }) o.class = class pcall(decide, o) end
+    local n = 0
+    for _, s in ipairs(said) do if s:find("heals this run, as a " .. what .. ", level 24", 1, true) then n = n + 1 end end
+    expect(n == 1, "the healer says it once: a " .. what, n)
+    expect((memory.healing == true) == (class ~= 5), "and only one who is no priest heals by the word", tostring(memory.healing))
+  end
+  start("Mago", "dungeon") party() on_input(FIVE)
+  for t = 0, 3 do local o = obs_at(1100 + t, 43, { "Tanko" }) o.class = 7 pcall(decide, o) end
+  expect(not heard("heals this run") and not memory.healing, "a shaman who is not the healer: neither")
+  start("Tanko", "dungeon") party() on_input(FIVE)
+  local function at(sec, map, dead)
+    local o = obs_at(sec, map, { "Healo", "Mago" })
+    o.party[2].dead = dead
+    o.units[1] = { guid = o.party[1].guid, name = "Healo", class = 7, is_player = true, hostile = false, dead = false, health = 900, max_health = 900, distance = 9, bearing = 0,
+      x = 9, y = 0, z = 0, level = 24, moving = false, power = 900, max_power = 1000, power_type = 0, unit_flags = 0 }
+    decide(o)
+  end
+  at(1200, 43) at(1201, 43, true) at(1211, 43, true) at(1212, 43) at(1213, 43, true) at(1214, 43)
+  memory.run.done, memory.run.down = true, { [1] = true }
+  at(1215, 1)
+  expect(heard("healed by healo, shaman of 24: wc, 1 bosses, 2 deaths, 12 s dead or a ghost"), "the leader's last line", said[#said])
+  store = keep
+end
+
 -- given up: three wipes, then five minutes of walking out in vain
 start("Tanko", "dungeon") party() on_input(FIVE)
 decide(obs_at(2000, 43, { "Healo" }))
