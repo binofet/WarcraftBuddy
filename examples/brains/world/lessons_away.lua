@@ -14,6 +14,8 @@
 -- By name and by order only; the first lesson, all else he has that the purse bears, and home. Where no one ride leads there,
 -- by two: from the Eastern Kingdoms, where all the Alliance's residents live, to Auberdine and on (m.far.by: the map of the
 -- change; every stretch has its own two tries and forty minutes; what goes wrong at the change goes home from there).
+-- For that craft's next rank the same way, without an order: once its skill and level allow the rank, our recipes teach no more,
+-- nobody on this map teaches it, and the money is there beyond what we save. The price is put by till it is learnt.
 -- The ride itself is life.lua's (memory.life.ride), as for a mount (mount.lua); so are the two rides and two deaths.
 local M = {}
 local ride, travel = include("ride"), include("travel")
@@ -35,7 +37,16 @@ end
 -- Teachers of a craft none of ours on Kalimdor or in the Eastern Kingdoms teaches, by skill line and side; the spot from our
 -- own index (tools/services.py), who teaches what from the published creature table.
 local AUBERDINE = { map = 1, x = 6544.7, y = 924.3, z = 6.2 }          -- its pier to the Draenei's islands (ride.lua); 160 yd from the other
-M.CRAFT_TEACHERS = { [755] = { alliance = { entry = 19778, map = 530, x = -3781.6, y = -11541.8, z = -134.7, by = AUBERDINE } } }     -- Farii, the Exodar
+-- ranks: by the skill's ceiling now, what the next asks for (trainer 113 of the published trainer_spell, list prices). Each asks
+-- for a skill 25 under the ceiling; without that one would sail for a single point more.
+M.CRAFT_TEACHERS = { [755] = { alliance = { entry = 19778, map = 530, x = -3781.6, y = -11541.8, z = -134.7, by = AUBERDINE,      -- Farii, the Exodar
+  ranks = { [75] = { level = 10, cost = 500 }, [150] = { level = 20, cost = 5000 }, [225] = { level = 35, cost = 50000 } } } } }
+local UNDER = 25
+local FARES = 420             -- two flights to the pier: what Wyndan paid from Lakeshire (27 Dec)
+function M.price(m)
+  local f = type(m.far) == "table" and m.far
+  return f and not f.home and type(f.price) == "number" and f.price or 0
+end
 local RIDES, DEATHS, TRIES = 2, 2, 3        -- as mount.lua's trip; three trainers, as errands.lua's quick trips
 
 local function aboard() return wb.riding and wb.riding() end
@@ -136,11 +147,22 @@ local function taken(obs)
   if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return "health under four fifths" end
 end
 
--- A craft's first lesson: ordered by name, so every reason is said, once.
+-- The craft whose next rank only a teacher over the sea has: its line, the rank and the ceiling now; third, what it waits for.
+local function next_rank(obs, d)
+  local own = d.onward and d.onward(obs)
+  local p = own and (M.CRAFT_TEACHERS[own.line] or {})[d.side(obs)]
+  local r = p and p.map ~= obs.map and p.ranks and p.ranks[own.max]
+  if not r or own.value < own.max - UNDER or obs.level < r.level then return nil end
+  return own.line, { cost = r.cost, max = own.max }, not d.affords(obs, r.cost + FARES) and "too little money for the next rank" or nil
+end
+
+-- A craft's first lesson: ordered by name, so every reason is said, once. Then its next ranks.
 local said = {}
 local function for_craft(obs, m, d)
   if not d.craft then return false end
   local line, why = d.craft(obs)
+  local rank
+  if not line and not why then line, rank, why = next_rank(obs, d) end
   local teacher = line and (M.CRAFT_TEACHERS[line] or {})[d.side(obs)]
   if line and not (teacher and teacher.map ~= obs.map) or not line and not why then return false end
   local failed = m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < d.again
@@ -151,13 +173,15 @@ local function for_craft(obs, m, d)
     way, p = craft_way(obs, d, line)
     why = not way and "no ride to a teacher from here"
   end
+  if rank and not why and not d.nobody(obs, line) then return false end      -- one on this map: trades.lua walks
   if why then
     if not said[why] then said[why] = true wb.log("lessons away: the craft waits: " .. why) end
     return false
   end
   m.far = { from = obs.map, x = obs.x, y = obs.y, z = obs.z, to = p.map, since = obs.time, rides = 1, back = 0, deaths = 0, tries = 0, craft = line,
+            price = rank and rank.cost, max = rank and rank.max,
             by = way.to.map ~= p.map and way.to.map or nil }
-  wb.log(string.format("lessons away: for a craft to %s by the %s%s, level %d, money %d", wb.creature_name(p.entry) or p.entry, way.name, m.far.by and " and another" or "", obs.level, obs.money))
+  wb.log(string.format("lessons away: for a craft%s to %s by the %s%s, level %d, money %d", rank and "'s next rank" or "", wb.creature_name(p.entry) or p.entry, way.name, m.far.by and " and another" or "", obs.level, obs.money))
   d.keep(obs, m)
   return board(obs, way, true)
 end
@@ -225,11 +249,13 @@ function M.step(obs, m, d, start)
   if obs.map ~= f.to and not (f.home and f.by and obs.map == f.by) then return false end
   if not f.home and f.craft then
     local p = (M.CRAFT_TEACHERS[f.craft] or {})[d.side(obs)]
-    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES)
+    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES, f.max, f.tries == 0)
     if how == "busy" then return false end                -- trades.lua's way: errands.lua goes on with it
     if how == "going" then f.tries = f.tries + 1 d.keep(obs, m) return true end
     f.home, f.learned = true, how == "learnt" and 1 or 0
-    wb.log("lessons away: " .. (how == "learnt" and "the craft is learnt: home" or "the craft was not to be had: home"))
+    if how ~= "learnt" then m.trip_failed = obs.tick end    -- not again within the hour
+    local what = f.max and "the next rank" or "the craft"
+    wb.log("lessons away: " .. what .. (how == "learnt" and " is learnt: home" or " was not to be had: home"))
     d.keep(obs, m)
   end
   if not f.home then
@@ -301,6 +327,8 @@ function M.kept(t)
   end
   if t.craft ~= nil and not M.CRAFT_TEACHERS[t.craft] then return nil end
   if t.by ~= nil and type(t.by) ~= "number" or t.leg ~= nil and type(t.leg) ~= "number" then return nil end
+  if type(t.price) ~= "number" then t.price = nil end
+  if type(t.max) ~= "number" then t.max = nil end
   t.stone, t.dead = nil, nil
   return t
 end

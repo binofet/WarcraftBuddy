@@ -1031,6 +1031,9 @@ local function purse(obs, m, now)
   local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
   if not now and m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
   if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
+  -- The lesson we cross the sea for (lessons_away.lua), till it is learnt: one trainer on a way took all but 33 silver of 35
+  -- gold (Tirion, 27 Dec).
+  put_by = put_by + away.price(m)
   if M.put_by then                                      -- riding and a mount (life.lua sets it: mount.lua)
     local rides = M.put_by(obs)
     -- A warlock's or paladin's mount is a class lesson: once a trainer has named
@@ -1573,7 +1576,8 @@ away_with = { long = TRIP_LONG, far = TRIP_FAR, due = function(obs, m) return tr
   open = function(obs, place) return trades.open(obs, place) end,
   teacher = function(obs, m) return (trip_trainer(obs, m, true)) end,
   -- A craft's first lesson over the sea (trades.lua).
-  craft = function(obs) return trades.abroad(obs) end, visit = function(...) return trades.visit(...) end, free = function(obs) return trades.free(obs) end,
+  craft = function(obs) return trades.abroad(obs) end, visit = function(...) return trades.visit(...) end,
+  onward = function(obs) return trades.onward(obs) end, nobody = function(...) return trades.nobody(...) end, affords = function(...) return trades.affords(...) end, free = function(obs) return trades.free(obs) end,
   again = TRIP_AGAIN,
   -- One of ours on this map that a trip may reach, now or later: then nobody sails.
   near = function(obs, m)
@@ -2287,7 +2291,12 @@ function M.sell(obs, keep, reach, places)
 end
 
 -- What a craft's lessons and goods may cost: the purse, less the repair.
-function trades.spare(obs) return purse(obs, state()) - M.repair_estimate(obs) end
+-- (At the teacher we came over the sea for, what was put by for that lesson too.)
+function trades.spare(obs)
+  local m, job = state(), type(memory.trades) == "table" and memory.trades.job
+  local come = type(job) == "table" and job.need == "learn" and type(m.far) == "table" and job.line == m.far.craft and math.min(away.price(m), obs.money) or 0
+  return purse(obs, m) + come - M.repair_estimate(obs)
+end
 function trades.mending(obs) return M.repair_estimate(obs) end
 
 -- The auction house for who has no policy of its own for it (trades.markets): what our recipes, quests and errands ask for

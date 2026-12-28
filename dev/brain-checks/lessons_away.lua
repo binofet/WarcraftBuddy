@@ -297,4 +297,44 @@ jeweller({ closed = true }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("no craft is taken up here"), "where the policy opens no crafts: refused", all())
 jeweller({ map = 530, x = -1516, y = -10993 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and W.rides == 0 and not has("the craft waits"), "on the Exodar's islands already: no ride, and none missed", all())
+-- The next rank (Farii: skill 50, level 10, 5 silver; 125, 20, 50 silver; 200, 35, 5 gold), without an order.
+local function ranked(value, max, over)
+  jeweller(over, { { id = 755, value = value, max = max } })
+  W.kept = { trades = { craft = 755 } }
+  local cost = ({ [75] = 500, [150] = 5000, [225] = 50000 })[max] or 100000
+  wb.recipes = function() return over and over.recipe and { { spell = 9, name = "Ring", skill = 755, colour = over.recipe, makes = 5, reagents = {} } } or {} end
+  wb.spell = function(id) return id == 9 and { name = "Ring", effects = { 24 }, auras = {} } or SPELLS[id] end
+  wb.item = function() return { buy_price = 1, name = "tool" } end
+  wb.items = function() return { { entry = 20815, count = 1 } } end
+  wb.trainer_spells = function() return W.shown and { npc = "F", spells = { { spell = 99, name = "Next rank", cost = W.asks or cost, level = 5, state = W.skills[1].max > max and "known" or "available" } } } or nil end
+  wb.learn = function() W.skills[1].max, W.money, W.got = max + 75, W.money - (W.asks or cost), true return true end
+end
+local function round(n) return step(n or 1500, function() return W.rides > 0 and not far() end) end
+ranked(60, 75, { money = 3000 })
+expect(step(300, far) and far().craft == 755 and far().price == 500 and has("for a craft's next rank to Farii"), "skill 60 of 75: to Farii for the next rank", all())
+expect(W.kept.errands.training.far.max == 75 and errands.purse(obs({ level = 39 }), memory.errands) <= 2500, "its price put by on the way, and kept", errands.purse(obs({ level = 39 }), memory.errands))
+expect(round() and W.got and W.map == 1 and has("the next rank is learnt: home"), "learnt, and home", all())
+W.x, W.y = 6400, 500 step(400) expect(not far() and W.rides == 1, "once: 60 is far from 150", all())
+ranked(60, 75, { money = 3000 }) step(300, far) step(3) start_up() W.trades = include("trades") W.trades.picks = true
+expect(round() and W.got and W.map == 1, "a restart over there: the rank all the same", all())
+ranked(200, 225, { money = 50550 + 95 }) expect(step(300, far) and round() and W.got, "the last one, 5 gold, the money just there: paid", all())
+local function stays(what, value, max, over, first) ranked(value, max, over) if first then first() end step(400) expect(not far() and W.rides == 0, what, all()) end
+stays("skill 49 of 75: not yet", 49, 75, { money = 3000 })
+stays("the price there and the flights not: waits", 60, 75, { money = 800 })
+expect(has("the craft waits: too little money for the next rank"), "said", all())
+stays("saving for riding: waits", 60, 75, { money = 51099 }, function() errands.put_by = function() return 600000 end end)
+stays("a recipe that still teaches: made first", 60, 75, { money = 3000, recipe = "orange" })
+stays("300: the teacher has no more", 300, 300, { money = 900000 })
+stays("a teacher on this map: no ship", 60, 75, { money = 3000 }, function()
+  wb.services = function() return { { entry = 77, x = 6000, y = 500, z = 8 } } end
+  wb.creature = function() return { subname = "Jewelcrafting Trainer" } end
+  W.trades.open = function() return true end W.stuck = true
+end)
+ranked(60, 75, { money = 3000, asks = 90000 })
+expect(round() and not W.got and W.map == 1 and has("the next rank was not to be had: home"), "dearer than we thought: one visit, and home", all())
+W.x, W.y = 6400, 500 step(400) expect(W.rides == 1, "and not off again at once", all())
+-- Too dear at the last visit, and only the money has come since: with the flights paid and the price put by, no turning round before Farii.
+ranked(60, 75, { money = 1120 }) memory.trades = { want = {}, keep = {}, later = {}, taught = { ["755"] = { value = 60, dear = 500 } } }
+step(300, far) W.money = W.money - 420
+expect(round() and W.got, "the money has come: flights paid, and learnt", all())
 if bad > 0 then error("failed: " .. bad) end
