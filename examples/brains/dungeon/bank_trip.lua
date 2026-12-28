@@ -3,7 +3,8 @@
 -- sell. A wish, not a bar (Thrall, 2026-12-28): nothing allowed, no room, no way to the
 -- banker: a line, and on. All, and not only as many places as the dungeon has bosses: fives
 -- that set out with 14 to 46 came home with 1 to 9 (Uther, the same night).
--- The bank full: one more bag for it (bank_bag.lua, Uther's), and on with it.
+-- The bank full, and still fewer free places than bosses: one more bag for it (bank_bag.lua,
+-- Uther's), and on with it.
 -- WHAT may go says raid/to_bank.lua (Uther's): allows(obs, item, tank) -> true, or false
 -- and why. Not asked: what a quest in the log collects.
 -- One stack at a time, each by its own receipt; one without a sure answer ends it: a
@@ -53,7 +54,13 @@ function M.step(obs, places, run, items, allows, tank, more)
   end
 
   if b.full then   -- the vendor of the bag may stand where no banker is in view
-    if more and more(obs) then return true end
+    -- A bag more only for one who still has fewer free places than the dungeon has bosses;
+    -- one begun is seen through. (Nordan's five, Ironforge, 2026-12-28 05:07 to 05:10, with 12
+    -- to 28 places for ten bosses: each bought two all the same, about thirty gold a head.)
+    if more and (b.buying or obs.free_slots < places) then
+      b.buying = more(obs) or nil
+      if b.buying then return true end
+    end
     local _, free = wb.bank_items()
     if (tonumber(free) or 0) <= 0 then return over("the bank is full") end
     b.full, b.open = nil, nil

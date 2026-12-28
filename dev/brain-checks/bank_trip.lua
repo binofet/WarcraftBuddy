@@ -89,6 +89,7 @@ local function run(w)
       end
     end
     if w.word and tick <= w.word and tick % 4 == 0 then on_message("Venmir", "atbank") end
+    if tick == w.rest then on_input("rest") elseif tick == w.go_on then on_input("go") end
     if w.each then w.each(o) end
     decide(o)
   end
@@ -108,6 +109,14 @@ run({ free = 30, goods = 5 })
 expect(#put == 5, "with places enough too: trash fills them", all())
 run({ free = 2, goods = 20, room = 3, bag = { steps = 0 } })
 expect(#put == 17 and has("15 stacks put in") and has("the bank is full"), "full after three: a bag of twelve more, filled too, then full", #put .. " " .. all())
+run({ free = 9, goods = 20, room = 1, bag = { steps = 0 } })
+expect(#put == 2 and BAG.steps == 0 and has("the bank is full"), "full, and as many places as bosses: no bag bought", #put .. " steps " .. BAG.steps .. " " .. all())
+run({ free = 9, goods = 20, room = 0, bag = { steps = 0 }, each = function(o) if BAG.steps > 5 and not BAG.over then o.free_slots = 11 end end })
+expect(BAG.steps == 20 and has("12 stacks put in"), "a bag begun is seen through", "steps " .. BAG.steps .. " " .. all())
+run({ free = 2, goods = 20, rest = 30 })
+expect(#put > 0 and #put < 20 and not has("stacks put in"), "a hand's rest holds it, at once", #put .. " " .. all())
+run({ free = 2, goods = 20, rest = 30, go_on = 150, ticks = 500 })
+expect(#put == 20 and has("20 stacks put in"), "and after go it is done to its end", #put .. " " .. all())
 run({ free = 2, goods = 20, room = 3, bag = { steps = 0, no_way = true }, ticks = 600 })
 expect(#put == 4 and has("the bank is full"), "no way to the bag: ended", #put .. " " .. all())
 run({ free = 2, kept = 20 })
