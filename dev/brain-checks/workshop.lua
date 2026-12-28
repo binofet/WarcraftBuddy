@@ -196,8 +196,23 @@ held = { item(HERB, 4) }
 expect(not workshop.step(look(5000)), "four of a plant: too few", #casts)
 held = { item(HERB, 6) }
 expect(workshop.step(look(5200)) and casts[1][1] == 51005 and casts[1][2] == "gHERB" or casts[1] and casts[1][2] == "g765", "six: milled", casts[1] and casts[1][2])
-workshop.step(look(5203))
-expect(looted[1] == "g765", "and the pigment taken", looted[1])
+expect(looted[1] == "g765" and #looted == 1, "the pigment waited for in the same tick: nobody asks us while we cast", looted[1])
+-- The bags nearly full: pigment and plants stay all the same; a scribe's plants are not for sale.
+local PIGMENT = 39151
+ITEMS[PIGMENT] = { class = 7, subclass = 12, sell_price = 25, buy_price = 100 } ITEMS[HERB].item_level = 5 ITEMS[HERB].buy_price = 40
+recipes = { { spell = 8880, name = "Ink", skill = 773, colour = "orange", makes = 37101, reagents = { { item = PIGMENT, count = 9 } } } }
+held = { item(HERB, 1), item(PIGMENT, 3) }
+memory.trades = nil trades.markets = true
+workshop.step(look(5212, { loot = { stage = "done" } }))
+expect(memory.workshop.bits["39151"] and #looted == 1, "what came of it is known", "")
+trades.step(look(5360, { free_slots = 2 }), 900)
+expect(memory.trades.keep[PIGMENT], "two slots free: the pigment is kept from vendors", "")
+trades.step(look(5400), 900)
+expect(memory.trades.keep[HERB] and not memory.trades.stock[HERB], "the plants are kept, and not put up", "")
+trades.spend(look(5401), 250, { ["765"] = true })
+trades.step(look(5440, { free_slots = 2 }), 900)
+expect(memory.trades.keep[HERB], "plants that came by post stay with the bags nearly full", "")
+trades.markets = nil
 
 -- One who saves: 5 gold in hand, 60 to save for riding, a lesson of 399 silver owed (Wyndan, 27 Dec). It chooses, learns and
 -- has its tool, a dear one too; further lessons and goods wait. A second copy of trades.lua: the first remembers its craft.

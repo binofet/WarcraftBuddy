@@ -568,7 +568,7 @@ function M.taken(obs, mail)
   if not o then return end
   wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
   wb.tell(o.seller, string.format("supply:got %d %d", o.entry, n))
-  if o.kind == "stuff" then s.stuff_paid = (s.stuff_paid or 0) + mail.cod end
+  if o.kind == "stuff" then s.stuff_paid, s.stuff_got = (s.stuff_paid or 0) + mail.cod, type(s.stuff_got) == "table" and s.stuff_got or {} s.stuff_got[tostring(o.entry)] = true end
   for i, x in ipairs(s.orders) do if x == o then table.remove(s.orders, i) break end end
   keep(s)
 end

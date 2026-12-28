@@ -411,6 +411,8 @@ end
 function keep_materials(obs, t)
   local all, roomy, now = workshop.materials(obs), (obs.free_slots or 0) > 4, {}
   t.paid = type(t.paid) == "table" and t.paid or {}
+  -- Of what we broke up too, however full the bags: a vendor had the first three pigments twenty seconds after the milling.
+  for item in pairs(workshop.bits()) do if all[tonumber(item)] then t.paid[tonumber(item)] = true end end
   for item in pairs(t.paid) do if not all[item] then t.paid[item] = nil end end
   for item in pairs(roomy and all or t.paid) do now[item] = true end
   local stock = {}
@@ -470,7 +472,13 @@ local function spend(obs, t, copper)
 end
 
 function M.allowance(obs) return allowance(obs, state()) end
-function M.spend(obs, copper) return spend(obs, state(), copper) end
+-- got: { ["entry"] = true }, what came for it by post; kept as what a vendor sold us is.
+function M.spend(obs, copper, got)
+  local t = state()
+  t.paid, t.keep = type(t.paid) == "table" and t.paid or {}, t.keep or {}
+  for item in pairs(got or {}) do t.paid[tonumber(item)], t.keep[tonumber(item)] = true, true end
+  return spend(obs, t, copper)
+end
 
 -- What a vendor near by has and the next piece wants.
 function buy_goods(obs, t, reach)

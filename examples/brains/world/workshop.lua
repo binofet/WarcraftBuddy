@@ -34,7 +34,7 @@ local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local function store()
   local w = type(memory.workshop) == "table" and memory.workshop or {}
   memory.workshop = w
-  for _, k in ipairs({ "no", "needs", "places", "put", "made", "refused" }) do w[k] = type(w[k]) == "table" and w[k] or {} end
+  for _, k in ipairs({ "no", "needs", "places", "put", "made", "refused", "bits" }) do w[k] = type(w[k]) == "table" and w[k] or {} end
   return w
 end
 local function name_of(entry) return wb.item_name and wb.item_name(entry) or "item " .. entry end
@@ -326,8 +326,17 @@ function M.materials(obs)
     end
   end
   for _, r in ipairs(b.list) do if RANK[r.colour or ""] then add(r, 2) end end
+  -- A scribe's plants are in no recipe: they were sold on to the next scribe the minute they came (27 Dec).
+  if b.breaks[MILL] then
+    for _, i in ipairs(all(obs)) do
+      local f = not i.worn and not out[i.entry] and wb.item(i.entry)
+      if f and f.class == 7 and f.subclass == 9 and M.mills(i.entry) then out[i.entry] = true end
+    end
+  end
   return out
 end
+-- { ["entry"] = true }: what came of things we broke up.
+function M.bits() return store().bits end
 
 function M.idle(line)
   local b = book
@@ -377,6 +386,11 @@ local function waited(obs, w)
   local l = obs.loot
   if at.breaks and done and l and (l.stage == "opening" or l.stage == "taking") and obs.tick - at.tick < 60 then return true end
   if done then
+    if at.breaks and type(at.before) == "table" then         -- what came of it is ours to work, however full the bags
+      local now = {}
+      for _, i in ipairs(all(obs)) do now[i.entry] = (now[i.entry] or 0) + (i.count or 1) end
+      for entry, c in pairs(now) do if c > (at.before[entry] or 0) then w.bits[tostring(entry)] = true end end
+    end
     w.at, w.fails = nil, 0
     if not w.row or w.row.name ~= at.name then local on = w.shown w.shown = nil told(obs, w) w.shown = on w.row = { name = at.name, skill = at.skill, n = 0 } end
     w.row.n = w.row.n + (at.up and n - at.had or 1)
@@ -391,8 +405,6 @@ local function waited(obs, w)
   local p = (obs.presses or {})[1]
   local failed = p and p.spell == at.spell and p.id ~= at.press and p.stage == "failed" and p
   if not failed then
-    -- The bits of what is broken up come unasked: the client takes them only when it waits for that very thing.
-    if at.breaks and not at.waits and (obs.casting_spell or obs.tick - at.tick >= 2) then at.waits = true wb.loot(at.guid) end
     if obs.casting_spell == at.spell or obs.tick >= at.tick and obs.tick - at.tick < WAIT then return true end
   end
   w.at, w.fails = nil, (w.fails or 0) + 1
@@ -435,7 +447,13 @@ function M.step(obs)
     at.spell, at.guid, at.entry, at.had, at.breaks, at.name = job.spell, i.guid, i.entry, i.count or 1, true, "bits of " .. name_of(i.entry)
     at.skill = effect(job.spell) == DISENCHANT and 333 or effect(job.spell) == MILL and 773 or 755
     w.at = at
+    at.before = {}
+    for _, x in ipairs(all(obs)) do at.before[x.entry] = (at.before[x.entry] or 0) + (x.count or 1) end
     wb.cast(job.spell, i.guid)
+    -- The bits come unasked, and the client takes them only while it waits for that very thing: said with the cast, for
+    -- errands.lua asks nobody while we cast. Said after it, it was too late: the window stayed open, and the next corpse
+    -- we looted closed it, five plants and their pigment gone (27 Dec: 34 of 35 tries).
+    wb.loot(i.guid)
     return true
   end
   local r = job.r

@@ -5,7 +5,7 @@
 --   local stuff = include("stuff")
 --   stuff.step(obs, go, o)   -- true while on the way to, or at, a mailbox with parcels of ours
 --       o.stock  = { [item] = true }  what we would part with, or nil
---       o.money  = copper that may go for materials now;  o.spent(copper) is told what a parcel cost
+--       o.money  = copper that may go for materials now;  o.spent(copper) is told what a parcel cost, and what was in it
 --
 -- Each thing for sale has a board of its own, stuff<item><side>, so a buyer reads only the few it asks for.
 local M = {}
@@ -124,7 +124,7 @@ function M.step(obs, go, o)
   if not (wb.post and wb.posters and wb.posted and wb.tell and obs.time and obs.race) or obs.dead or obs.ghost or obs.in_combat then return false end
   local s = own.store()
   s.now = obs.time
-  if s.stuff_paid then if o.spent then o.spent(s.stuff_paid) end s.stuff_paid = nil end
+  if s.stuff_paid then if o.spent then o.spent(s.stuff_paid, s.stuff_got) end s.stuff_paid, s.stuff_got = nil, nil end
   if s.selling then return false end                           -- an artisan at work has its own post
   if o.stock and (next(o.stock) or s.stuff_up and next(s.stuff_up)) then list(obs, s, o.stock) end
   if next(workshop.skills()) and (o.money or 0) > 0 then buy(obs, s, o) end
