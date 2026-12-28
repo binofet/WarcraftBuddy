@@ -281,7 +281,7 @@ local function step(obs, route, walk)
   if riding and on_a_lift(obs, riding) then return "going" end
   if riding then
     if r.stage ~= "riding" then
-      r.stage, r.since = "riding", obs.tick
+      r.stage, r.since, r.sailed, r.around = "riding", obs.tick, nil, nil
       wb.log(string.format("aboard the %s at %d %.0f %.0f %.0f", route.name, obs.map, obs.x, obs.y, obs.z))
     end
     if rawget(wb, "deck") and select(4, wb.deck()) then return "riding" end            -- on the way aboard, across or ashore: a stop would end it
@@ -314,6 +314,22 @@ local function step(obs, route, walk)
         end
       end
     end
+    -- One full round and still aboard: off where we came on, by the plain step, and choose anew. Naxfay (28 Dec, 02:19) stood
+    -- on the deck here and not at the server's: the ship went over the sea and back 33 times and took nobody along.
+    for _, t in ipairs(wb.transports()) do
+      if t.guid == riding then
+        if not t.waiting or t.map and t.map ~= obs.map or obs.map ~= route.from.map or apart(t, route.from) >= 80 then r.sailed = true
+        elseif r.sailed and r.stage == "riding" then
+          local at = gate(route.from) or route.from
+          local ok, why = wb.alight(at.x, at.y, at.z)
+          if obs.tick - (r.alight_said or -999) > 20 then
+            r.alight_said = obs.tick
+            wb.log("a full round and still aboard: off at " .. route.from.at .. (ok and "" or (": refused, " .. tostring(why))))
+          end
+          if ok then r.around = true end
+        end
+      end
+    end
     -- A loop and a half without arriving: something is wrong; say so once.
     if obs.tick - r.since > 4 * 600 and not r.long_said then
       r.long_said = true
@@ -325,6 +341,10 @@ local function step(obs, route, walk)
     r.stage = "off"
     wb.log(string.format("off the %s at %d %.0f %.0f %.0f%s", route.name, obs.map, obs.x, obs.y, obs.z,
       obs.map == route.to.map and apart(obs, route.to) < 40 and "" or " (not at " .. route.to.at .. ")"))
+    if r.around then                              -- not the same ship again at once: half an hour, as when it cannot be boarded
+      r.around, r.failed_till = nil, obs.tick + 7200
+      return "failed"
+    end
   end
   -- On the far map is there; on a boat within one map, only off it or by the far dock.
   if obs.map == route.to.map and (route.from.map ~= route.to.map or r.stage == "off" or apart(obs, route.to) < 80) then
