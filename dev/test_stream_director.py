@@ -31,6 +31,7 @@ assert names(sd.fights(grp)) == [["Fay", "Gil"]]                    # one dungeo
 assert names(sd.fights([dict(r, map=0) for r in grp])) == [["Fay"], ["Gil"]]    # in the open world a group may be far apart
 
 # A boss is one that is fought, not a dummy or a king who stands in sight.
+sd.BOSSES.add(11946)
 assert sd.on_boss(one("Ann", 1, target=MOB(11946, 1), boss=11946)) == 11946
 assert sd.on_boss(one("Ann", 1, target=MOB(7, 1), boss=31146)) == 0 and sd.on_boss(one("Ann", 1, target=5, boss=5)) == 0
 
@@ -205,12 +206,75 @@ with tempfile.NamedTemporaryFile("w", suffix=".log") as g:
     f.entry = dict(notes["The Lair"], log=g.name)
     f.read(200)
     assert "Yesterday" not in f.why                             # what was said before we came is not news
-    g.write("x: RAID 2.0 pulling Old Drake from his door: 0 dead\nx: RAID 9.0 boss do"); g.flush()
+    g.write("x: RAID 2.0 pulling Old Drake from his door: 0 dead\n"); g.flush()
     f.read(204)
-    assert f.why == "Old Drake is pulled" and f.hot > 204
+    assert f.why == "Old Drake is waited for" and f.hot > 204 and f.urgent <= 204    # that is no fight yet
+    g.write("x: FIGHT BEGINS on Old Drake at 2 yards: healers a 54\n"); g.flush()
+    f.read(206)
+    assert f.why == "Old Drake is pulled" and f.urgent > 206
+    g.write("x: RAID 9.0 boss do"); g.flush()
+    f.read(207)
     g.write("wn Old Drake\n"); g.flush()
     f.read(208)
     assert f.why == "Old Drake has fallen" and f.finale(210)
+    g.write("x: RAID 9.5 run 7 end The Lair: wipe seconds=398\n"); g.flush()
+    f.hot = 0
+    f.read(300)
+    assert f.news(301) == "the whole raid has fallen" and f.news(331) == ""
+f.heat(12, "9 of them have fallen", 211)
+assert f.why == "the whole raid has fallen"                      # it ended later
+f.fell, f.hot = 400, 0
+f.heat(30, "Old Drake has fallen", 400, True)
+f.heat(60, "9 of them have fallen", 402)
+assert f.why == "Old Drake has fallen"
+f.fell, f.hot = 0, 0
+# Two bosses in sight, and the other one is named: he who is fought counts all the same, once anybody has named him.
+two = [dict(raid[0], in_combat="yes", dead="no", health=100, target=MOB(98, 1), boss=97), dict(raid[1], boss=98)]
+sd.BOSSES.clear()
+assert not sd.on_boss(two[0])
+sd.bosses_seen(two)
+assert sd.on_boss(two[0]) == 98 and not sd.on_boss(dict(two[0], target=MOB(96, 1)))
+assert not sd.on_boss(dict(two[0], boss=0))                       # no living boss in sight: a target kept after his death
+sd.BOSSES.add(99)
+# After a lost try some keep him as their target while they fight others: that is no pull. After his fall he is no boss any more.
+sd.FALLEN.clear()
+g = sd.Focus("The Lair", dict(who=["R%d" % i for i in range(5)]))
+kept = [one("R%d" % i, 20 + i, target=MOB(99, 1) if i < 2 else MOB(5, 1), boss=99) for i in range(5)]
+g.learn(kept, None, 500)
+assert not g.boss
+g.open = True                                                     # but the log says that he is fought
+g.learn(kept, None, 501)
+assert g.boss == 99
+g.boss, g.open = 0, False
+for r in kept:
+    r["target"] = MOB(99, 1)
+kept[0]["boss_name"] = "Old Drake"
+g.learn(kept, None, 502)
+del kept[0]["boss_name"]                                          # one look without an answer: his name is known
+g.learn(kept, None, 504)
+assert g.boss == 99 and g.name == "Old Drake" and g.why == "Old Drake is pulled"
+g.fall(506)
+assert not sd.on_boss(kept[1])
+sd.FALLEN.clear()
+f.boss, f.name = 7, "Old Drake"
+for low, says in ((None, "against Old Drake"), (0.9, "against Old Drake"), (0.6, "Old Drake is below three quarters"), (0.4, "Old Drake is below half"), (0.22, "Old Drake is below a quarter")):
+    f.low = low
+    assert f.news(400) == says
+# The title follows while the picture stands, once for each change, and not when the other one is back.
+class Told(sd.Stage):
+    def data(self, **what):
+        self.sent.append(what)
+f.members = {"R1"}
+d = sd.Director(sd.Places("/nowhere"))
+d.fights, d.now, d.rows, d.visit = {}, 400, {"R1": dict(one("R1", 9), character="R1")}, f
+d.on = sd.View("one", ["R1"], 0, "", {}, [], "Raids", "one", 0)
+stage = Told(None, "", None)
+stage.sent = []
+stage.renew(d); stage.renew(d)
+f.low = 0.1
+f.heat(30, "Old Drake has fallen", 400, True)
+stage.renew(d)
+assert [x["mode"] for x in stage.sent] == ["THE LAIR: OLD DRAKE IS BELOW A QUARTER", "THE LAIR: OLD DRAKE HAS FALLEN"], stage.sent
 print("focus passes")
 
 # The stage: the switcher's own layouts, words and frames for the page, a roll call in one order; against made-up sockets.

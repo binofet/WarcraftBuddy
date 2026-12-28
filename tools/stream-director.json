@@ -76,10 +76,12 @@
   "_big": "Seconds something counts as big: before a pull whose time is known (`pulls` in the entry, unix seconds), after a pull, a death, a fall. low: health of the one who holds; near_fall: health of the boss (parts of 1); again: seconds these two count from each look.",
   "signs": [
    {"match": "RAID \\S+ at (.+)'s door: healers' mana", "means": "they make ready for \\1", "for": 60},
-   {"match": "RAID \\S+ pulling (.+?) from his door", "means": "\\1 is pulled", "for": 40},
-   {"match": "RAID \\S+ boss down (.+)", "means": "\\1 has fallen", "for": 30, "fell": true}
+   {"match": "RAID \\S+ pulling (.+?) from his door", "means": "\\1 is waited for", "for": 40, "urgent": false},
+   {"match": "FIGHT BEGINS on (.+) at \\d+ yards", "means": "\\1 is pulled", "for": 40, "pull": true},
+   {"match": "RAID \\S+ run \\d+ end .+: wipe", "means": "the whole raid has fallen", "for": 30, "urgent": false, "over": true},
+   {"match": "RAID \\S+ boss down (.+)", "means": "\\1 has fallen", "for": 30, "fell": true, "over": true}
   ],
-  "_signs": "Lines of the log an entry names (log: a path), and what they tell."
+  "_signs": "Lines of the log an entry names (log: a path), and what they tell. urgent: false: worth saying, no reason to come back early; pull: the boss is fought from here on; over: no longer; fell: he is dead. (27 December: the line of the door came 527 s before the fight it speaks of.)"
  },
  "segments": {
   "every": 1200, "first": 300, "for": 90, "together": [12, 30], "alone": [6, 20], "before": 3, "again": 1,

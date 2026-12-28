@@ -112,10 +112,20 @@ def fighting(r):
     return r.get("in_combat") == "yes" and r.get("dead") != "yes" and r.get("ghost") != "yes" and r["health"] > 1
 
 
+BOSSES, FALLEN = set(), set()    # kinds of creature that are bosses; those of them (guid) that are dead
+
+
+def bosses_seen(rows):
+    """`boss` names one boss in sight (rank 3 in the game's creature data), and where several stand not always the one
+    who is fought: on 27 December Chromaggus, while Firemaw fell. So every one ever named stays known."""
+    BOSSES.update(b for b in (int(cr.number(r, "boss")) for r in rows) if b > 0)
+
+
 def on_boss(r):
-    """The boss it fights: `boss` is one in sight, a practice dummy or a king in his hall too, so it must be the target."""
+    """The boss it fights: one only in sight, a practice dummy or a king in his hall too, is none, so it must be the target. A
+    target stays after his death, so there must be a living boss in sight, and he not be known as fallen."""
     t = int(cr.number(r, "target"))
-    return (t >> 24) & 0xFFFFFF if t >> 48 and (t >> 24) & 0xFFFFFF == cr.number(r, "boss") and cr.number(r, "boss") > 0 else 0
+    return (t >> 24) & 0xFFFFFF if t >> 48 and (t >> 24) & 0xFFFFFF in BOSSES and cr.number(r, "boss") > 0 and t not in FALLEN else 0
 
 
 class Fight:
@@ -173,6 +183,8 @@ class Focus:
         self.hot, self.why = 0.0, ""                               # until when something big goes on there, and what
         self.boss, self.fell, self.low, self.down, self.quiet = 0, 0.0, None, None, 0
         self.log_at, self.told = None, set()
+        self.name, self.names, self.foe = "the boss", {}, 0        # his name, all names learnt, and which one he is (guid)
+        self.open = False                                          # the log says that he is being fought
 
     def set(self, key):
         """Its own number, or the one all have."""
@@ -194,7 +206,10 @@ class Focus:
         return out if {"who", "with", "map", "place"} & set(e) else []
 
     def heat(self, seconds, why, now, urgent=False):
-        """Something big, for so long. urgent: a pull or a fall, which waits for no rest and is named before all else."""
+        """Something big, for so long. urgent: a pull or a fall, which waits for no rest and is named before all else; beside the end of a boss
+        nothing else is told, or the title would jump to and fro with every death."""
+        if not urgent and self.finale(now) and self.hot > now:
+            return
         if urgent or now + seconds >= self.hot:
             self.hot, self.why = max(self.hot, now + seconds), why
         if urgent:
@@ -209,16 +224,20 @@ class Focus:
                 self.told.add(at)
                 self.heat(at - now + big["pull"], "the pull is at hand", now, True)
         boss = next((r for r in here if fighting(r) and on_boss(r)), None)
-        name = boss and boss.get("boss_name") or "the boss"
+        if boss and not self.boss and not self.open:                                 # he is pulled when most go for him: after a lost try some keep him as target in other fights
+            most = collections.Counter(int(cr.number(r, "target")) for r in here if fighting(r) and int(cr.number(r, "target")) >> 48).most_common(1)[0][0]
+            boss = next((r for r in here if fighting(r) and on_boss(r) and int(cr.number(r, "target")) == most), None)
+        self.names.update((on_boss(r), r["boss_name"]) for r in here if r.get("boss_name") and on_boss(r))
+        name = self.names.get(boss and on_boss(boss), "the boss")
         down = sum(r.get("dead") == "yes" or r.get("ghost") == "yes" or r["health"] <= 1 for r in here)
         if boss:
             self.quiet = 0
-            if not self.boss:
+            if not self.boss and not self.open:                    # else the log has said so, with his name
                 self.heat(big["pull"], name + " is pulled", now)
-            self.boss, self.name = on_boss(boss), name
+            self.boss, self.name, self.foe = on_boss(boss), name, int(cr.number(boss, "target"))
             self.low = next((r["boss_left"] for r in here if isinstance(r.get("boss_left"), (int, float)) and on_boss(r)), self.low)
             if self.low is not None and self.low <= big["near_fall"]:
-                self.heat(big["again"], "%s is about to fall, %d%% left" % (name, 100 * self.low), now, True)
+                self.heat(big["again"], name + " is about to fall", now, True)
             h = next((r for r in here if r["character"] == holder), None)
             if h and h["health"] / max(cr.number(h, "max_health"), 1) <= big["low"]:
                 self.heat(big["again"], "%s holds %s and is badly hurt" % (holder, name), now)
@@ -226,12 +245,28 @@ class Focus:
             self.quiet += 1
             if self.quiet > 1:                                     # one look without a target is no end
                 if down < len(here) / 2 and self.low is not None and self.low <= big["near_fall"]:    # else he is only out of sight, or ran home
-                    self.fell = now
+                    self.fall(now)
                     self.heat(big["after"], self.name + " has fallen", now, True)
-                self.boss, self.low = 0, None
+                self.boss, self.low, self.open = 0, None, False
         if self.down is not None and down > self.down and (self.boss or down - self.down > 1):
             self.heat(big["death"], "%d of them have fallen" % down if down > 1 else "one of them has fallen", now)
         self.down = down
+
+    def fall(self, now):
+        self.fell = now
+        if self.foe:
+            FALLEN.add(self.foe)
+
+    def news(self, now):
+        """What there is to say of it now: the big thing, or how the boss stands. In quarters: the page moves with every new title."""
+        if self.hot > now:
+            return self.why
+        if not self.boss:
+            return ""
+        for part, words in ((0.25, "a quarter"), (0.5, "half"), (0.75, "three quarters")):
+            if self.low is not None and self.low < part:
+                return "%s is below %s" % (self.name, words)
+        return "against " + self.name
 
     def read(self, now):
         """New lines of the log its entry names, by the signs in the settings: what the raid says of itself beforehand."""
@@ -251,9 +286,10 @@ class Focus:
             for sign in SETTINGS["focus"].get("signs", ()):
                 m = re.search(sign["match"], line)
                 if m:
-                    self.heat(sign["for"], m.expand(sign["means"]), now, True)
+                    self.heat(sign["for"], m.expand(sign["means"]), now, sign.get("urgent", True))
+                    self.open = bool(sign.get("pull")) or self.open and not sign.get("over")
                     if sign.get("fell"):
-                        self.fell = now
+                        self.fall(now)
 
     def finale(self, now):
         """The end of a boss is near or just past: one large picture, and nobody leaves."""
@@ -294,6 +330,7 @@ class Director:
     # what is there
     def learn(self, rows, now):
         self.now = now
+        bosses_seen(rows)
         self.rank.learn(rows, now)
         self.deeds.learn(rows, now)
         self.told = cr.scenes(rows, getattr(self, "told", None), now)
@@ -392,7 +429,7 @@ class Director:
         a, b, where = v.names[0], v.names[-1], at[0]
         f = self.fights.get(a)
         if self.visit and a in self.visit.members:
-            what = self.visit.why if self.visit.hot > self.now else "against " + self.rows[a].get("boss_name", "a boss") if f and f.boss else ""
+            what = self.visit.news(self.now)
             return ": ".join(filter(None, (self.visit.title, " and ".join([", ".join(v.names[:-1]), b] if len(v.names) > 1 else [a]) + (", " + what if what else ""))))
         if v.kind == "aside" or v.kind == "swap":
             return "%s in %s, and meanwhile %s in %s" % (a, where, b, at[1])
@@ -416,7 +453,8 @@ class Director:
         a, r = v.names[0], self.rows[v.names[0]]
         where, f = re.sub("(?<=[a-z])(?=[A-Z])", " ", self.places.name(r)), self.fights.get(a)
         if self.visit and set(v.names) & self.visit.members:
-            text = self.visit.title + (": " + self.visit.why if self.visit.hot > self.now else "")
+            news = self.visit.news(self.now)
+            text = self.visit.title + (": " + news if news else "")
         elif v.kind == "segment" and len(v.names) > 1 or v.kind == "roll":
             text = v.why
         elif v.kind == "sides":
@@ -975,6 +1013,7 @@ class Stage:
     def __init__(self, switcher, pages, seat=None):
         self.switcher, self.pages, self.at, self.cut_now, self.seat = switcher, pages, None, None, seat
         self.kept = self.asked = 0.0
+        self.title = None                                  # what the page says over the picture
         self.line = self.said = None                       # the running line, and the one the page has
 
     def keep(self):
@@ -1005,6 +1044,16 @@ class Stage:
         name = SETTINGS.get("stage", {}).get("page")
         if self.pages and name:
             return self.tell(do="data", name=name, json=what)
+
+    def renew(self, d):
+        """What a focus has to say changes while its picture stands: the boss falls, and the title says so at once."""
+        v = d.on
+        if not v or not d.visit or not set(v.names) & d.visit.members or v.names[0] not in d.rows or v.kind == "other":
+            return
+        title = d.title(v)
+        if title != self.title and not (self.seat and self.seat.pause and self.seat.taken()):
+            self.title = title
+            self.data(mode=title)
 
     def tell(self, **order):
         for _ in range(2):
@@ -1052,7 +1101,8 @@ class Stage:
                 break
             time.sleep(0.05)
         boxes = (sw.state.get("layouts") or {}).get(layout, []) if names else []
-        self.data(mode=d.title(v), vs=d.against(v) and len(v.names) == 2, frames=[b for b in boxes if b[2] < 1 and b[3] < 1] if g.get("frames") else [], big="", header=True,
+        self.title = d.title(v)
+        self.data(mode=self.title, vs=d.against(v) and len(v.names) == 2, frames=[b for b in boxes if b[2] < 1 and b[3] < 1] if g.get("frames") else [], big="", header=True,
                   **({"by": g["by"]} if g.get("by") else {}))
         return True
 
@@ -1080,6 +1130,7 @@ def walks(rows, names, wb):
 
 def bosses(rows, focuses, wb):
     """How much health the boss a focus fights has left (`wb ctl <name> near`), asked of one who fights it."""
+    bosses_seen(rows)
     for f in focuses:
         r = next((r for r in rows if r["character"] in f.members and fighting(r) and on_boss(r)), None)
         try:
@@ -1177,7 +1228,10 @@ def main():
                         if does and does[0] == "prepare":
                             if not seat or not seat.pause or not seat.taken():
                                 say("prepare " + " ".join(does[1].names))
-                        elif does:
+                        elif not does:
+                            if stage:
+                                stage.renew(d)
+                        else:
                             old, v = d.on, does[1]
                             others = [dict(layout=o.layout, names=o.names, value=o.value, kind=o.kind) for o in d.views()[:4] if o.names != v.names]
                             line = json.dumps(dict(
