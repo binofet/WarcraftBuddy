@@ -1494,7 +1494,7 @@ function M.input(text)
 end
 
 -- Whether every town of ours on this map is for lower levels than ours (the Draenei's isles past 20).
-local function outgrown(obs, side)
+local function towns_outgrown(obs, side)
   local any = false
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map then
@@ -1529,7 +1529,7 @@ local function worked_out(obs, side, stalled)
   -- Where every town of the map is for lower levels than ours, nothing is to be had by staying: then a seen one comes last
   -- too, not never. Bexgor and Puxgor (33, 32) came to the Draenei's isles for their riding lesson at 07:23 and
   -- 06:31 on 27 Dec, and were still there at 05:30 the next day: Nijel's Point was refused them every hour as seen.
-  local last = memory.life.seen_last == true or outgrown(obs, side)
+  local last = memory.life.seen_last == true or towns_outgrown(obs, side)
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) + (last and M.sighted(obs, hub) and LAST_OF_ALL or 0) end
   local here_best, there_best, there_hub
   for _, hub in ipairs(side.hubs or {}) do
@@ -1583,7 +1583,7 @@ function M.by_two_rides(obs, side)
         local first = ride.route(obs, far)
         for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
           if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
-             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub) or outgrown(obs, side)) then
+             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub) or towns_outgrown(obs, side)) then
             local off = math.abs((hub.from + hub.to) / 2 - obs.level) + (M.sighted(obs, hub) and LAST_OF_ALL or 0)
             if not best or off < least then
               best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off
