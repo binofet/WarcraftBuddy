@@ -2840,9 +2840,18 @@ local function settle(obs, q)
     q.done = q.done + 1
     q.finished = q.finished or {}
     q.finished[q.handing.id] = true
-    q.handing = nil
     q.rounds = 0
     q.skip = {}                  -- The next in the chain may be on offer where nothing was before.
+    local facts = wb.quest(q.handing.id)
+    q.handing = nil
+    if facts and (facts.next or 0) > 0 then
+      for _, who in ipairs(wb.quest_givers and wb.quest_givers(facts.next) or {}) do
+        if not who.ender and type(q.offer_none) == "table" and q.offer_none[who.entry] then
+          q.offer_none[who.entry] = nil
+          if q.called then q.called[who.entry] = nil end
+        end
+      end
+    end
   end
 end
 
@@ -2867,6 +2876,24 @@ local function offer_vain(obs, q, entry)
   if not v or v.level ~= obs.level then v = { n = 0, level = obs.level } q.offer_vain[entry] = v end
   v.n = math.min(v.n + 1, #OFFER_REST)
   q.called[entry], q.offer_pin, q.offer_out = obs.tick + OFFER_REST[v.n], nil, nil
+end
+
+-- One we came to who still shows an offer has nothing we take: talk goes first each tick, and took what there was.
+-- With five minutes' rest the givers of a town were a tour without end: nine newcomers of 26 to 31 went round Stormwind
+-- from 04:30 to 05:15 without a point of experience, from Clavicus Knavingham (silk for level 60, shown from 26) to
+-- Mathias Shaw, Collin Mauren and Shoni, and each way out led by the next within 500 yd (28 Dec). So the same rests as
+-- above. A list of its own: quest_places.lua reads offer_vain as "never got there". Not in sight, it refused nothing:
+-- five minutes as ever. (With six open quests a giver come to is still asked: talk takes until the log is full.)
+local function offer_none(obs, q, entry)
+  local seen = false
+  for _, u in ipairs(obs.units) do if u.entry == entry then seen = true end end
+  for _, o in ipairs(obs.objects) do if "o" .. tostring(o.entry) == entry then seen = true end end      -- (quest_places.lua's key for a thing)
+  if not seen then return 1200 end
+  q.offer_none = type(q.offer_none) == "table" and q.offer_none or {}
+  local v = q.offer_none[entry]
+  if not v or v.level ~= obs.level then v = { n = 0, level = obs.level } q.offer_none[entry] = v end
+  v.n = math.min(v.n + 1, #OFFER_REST)
+  return OFFER_REST[v.n]
 end
 
 -- Whether the way to a giver close by ends short of it: how many yards, or nil
@@ -2947,7 +2974,7 @@ local function offered(obs, go)
   else pin.seen = obs.tick end
   if state == "going" then return true end
   if state == "stuck" then offer_vain(obs, q, best) return true end
-  q.called[best], q.offer_out = obs.tick + 1200, nil
+  q.called[best], q.offer_out = obs.tick + offer_none(obs, q, best), nil
   if q.offer_vain then q.offer_vain[best] = nil end
   return true
 end
@@ -3034,7 +3061,7 @@ end
 -- What became of the grounds we chose, for the log once an hour: 86 of 100 are left without experience (all newcomers,
 -- 28 Dec, 01:00 to 03:00), and nothing said why. For each reason how many, the minutes spent walking to them, and the
 -- minutes until the next was chosen. A ground is judged when the next one is chosen: experience may come after the arrival.
-local function settle(obs, q)
+local function ground_left(obs, q)      -- (not "settle": that name is taken above, and hid it: no hand-in was noted, 28 Dec)
   local last = q.graze_open
   q.graze_open = nil
   if type(last) ~= "table" or type(last.since) ~= "number" or obs.tick < last.since then return end
@@ -3052,7 +3079,7 @@ local function settle(obs, q)
   q.grounds = nil
 end
 local function open_ground(obs, q)
-  settle(obs, q)
+  ground_left(obs, q)
   local stats = memory.stats or {}
   q.graze_open = { since = obs.tick, spent = 0, xp = stats.xp or 0, deaths = stats.deaths or 0 }
 end
