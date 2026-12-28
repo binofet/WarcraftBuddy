@@ -1,0 +1,43 @@
+{
+ "_": "Read again whenever it changes, while tools/stream_director.py runs. All are FIRST VALUES, set by eye on 27 December 2026 and to be replaced by what the log shows (each choice with its length and the viewers beside it).",
+ "clients": 5,
+ "lead": 5,
+ "_lead": "Seconds before a cut at which the next people are named, so that their clients are loaded: SWITCHER.md, five clients in turn have 5 s each.",
+ "again": 4,
+ "_again": "Seconds between two looks at everybody; the ranking's own rhythm (camera_rank.py --every).",
+
+ "see": 8,
+ "_see": "Seconds a picture stays at least, even when somebody in it falls: the fall is the thing to see.",
+
+ "places": {"one": 1, "split": 2, "four": 4, "five": 5, "pip": 2},
+ "seconds": {"one": [16, 45], "split": [14, 30], "four": [12, 26], "five": [12, 24], "pip": [14, 30]},
+ "_seconds": "At least, at most. Between the two it stays while nothing else is better. Four or five need time to be found by the eye.",
+
+ "weights": {
+  "sides": 34, "team": 30, "around": 26, "aside": 30,
+  "into": 26, "closer": 22, "breath": 60,
+  "same_layout": 30, "same_scene": 55, "share": 110, "tired": 1.5, "boss": 15, "keep": 25
+ },
+ "_weights": {
+  "sides": "two who fight each other, one from each side: split",
+  "team": "one fight, several of its people: four, or split",
+  "around": "good things in several places at once: four or five",
+  "aside": "something begins elsewhere while a main thing runs: the small picture",
+  "into": "after several at once, the best of them alone",
+  "closer": "from one of a fight to all of it, or from all to one",
+  "breath": "after a big moment, one quiet picture",
+  "same_layout": "against the layout just used, fading over fade seconds",
+  "same_scene": "against a place just seen, fading over fade seconds",
+  "share": "for a share of the ranking (Raids, Dungeons, ...) that has had less air than its weight there",
+  "tired": "a second, for what is on once its least time is over",
+  "keep": "so much better must another be before it takes the place of those already loaded",
+  "boss": "for a fight whose target is a boss"
+ },
+ "fade": 240,
+ "memory": 900,
+ "_memory": "Seconds of airtime the shares are counted over; half as much counts after half of it.",
+ "new": 30,
+ "_new": "Seconds for which a thing elsewhere has just begun and may come in as the small picture.",
+ "running": 14,
+ "_running": "Seconds a main thing has been on before anything comes in beside it."
+}
