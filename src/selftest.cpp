@@ -1,4 +1,8 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <signal.h>
+#include <sys/wait.h>
+#include <sys/un.h>
+#include <sys/socket.h>
 #include <fstream>
 #include <ctime>
 #include <filesystem>
@@ -23,6 +27,7 @@ extern "C" {
 #include <cstring>
 
 #include "bus/bus.h"
+#include "bus/relay.h"
 #include <zlib.h>
 
 #include "crypto/crypto.h"
@@ -3509,7 +3514,79 @@ static void test_deck_walk() {
   }
 }
 
-static void test_lua_pool() {
+static // Two machines in one: two folders, a relay for each, a pipe between them.
+void test_relay() {
+  const std::string base = strf("/tmp/wb-selftest-relay-%d", getpid()), a = base + "a", b = base + "b";
+  mkdir(a.c_str(), 0700), mkdir(b.c_str(), 0700);
+  int line[2];
+  CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, line) == 0);
+  pid_t kids[2];
+  for (int k = 0; k < 2; ++k)
+    if ((kids[k] = fork()) == 0) {
+      dup2(line[k], 0), dup2(line[k], 1);
+      close(line[0]), close(line[1]);
+      if (!freopen("/dev/null", "w", stderr)) _exit(1);
+      _exit(relay(k ? b : a));
+    }
+  close(line[0]), close(line[1]);
+  auto bound = [](const std::string& path) {
+    const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    sockaddr_un at{};
+    at.sun_family = AF_UNIX;
+    strcpy(at.sun_path, path.c_str());
+    timeval wait{3, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+    CHECK(bind(fd, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+    return fd;
+  };
+  auto say = [](int fd, const std::string& to, const std::string& what) {
+    sockaddr_un at{};
+    at.sun_family = AF_UNIX;
+    strcpy(at.sun_path, to.c_str());
+    return sendto(fd, what.data(), what.size(), 0, reinterpret_cast<sockaddr*>(&at), sizeof at) == static_cast<ssize_t>(what.size());
+  };
+  auto hear = [](int fd, std::string* from) {
+    char text[256];
+    sockaddr_un at{};
+    socklen_t len = sizeof at;
+    const ssize_t n = recvfrom(fd, text, sizeof text, 0, reinterpret_cast<sockaddr*>(&at), &len);
+    *from = at.sun_path;
+    return std::string(text, n > 0 ? static_cast<size_t>(n) : 0);
+  };
+  const int anna = bound(a + "/anna.sock"), bob = bound(b + "/bob.sock");
+  auto there = [](const std::string& path, bool yes) {
+    for (int i = 0; i < 60 && (access(path.c_str(), F_OK) == 0) != yes; ++i) usleep(100000);
+    return (access(path.c_str(), F_OK) == 0) == yes;
+  };
+  CHECK(there(a + "/bob.sock", true) && there(b + "/anna.sock", true));
+  std::string from;
+  CHECK(say(anna, a + "/bob.sock", "hello") && hear(bob, &from) == "hello" && from == b + "/anna.sock");
+  CHECK(say(bob, from, "you too") && hear(anna, &from) == "you too" && from == a + "/bob.sock");
+  // A program with no name of its own (wb ctl, a camera) asks one of the others and is answered, big as it may be.
+  std::string got, error;
+  std::thread answer([&] {
+    uint8_t in[256];
+    sockaddr_un at{};
+    socklen_t len = sizeof at;
+    const ssize_t n = recvfrom(bob, in, sizeof in, 0, reinterpret_cast<sockaddr*>(&at), &len);
+    if (n < 20) return;
+    std::vector<uint8_t> out(in, in + 20);
+    out[4] = bus::kCtlReply, out[5] = 0, out.resize(50020, 'x');
+    sendto(bob, out.data(), out.size(), 0, reinterpret_cast<sockaddr*>(&at), len);
+  });
+  CHECK(bus_ctl(a + "/bob.sock", "status", 3000, &got, &error) && got == std::string(50000, 'x'));
+  answer.join();
+  // Who ends there is gone here; and nobody's own name is taken.
+  close(bob), unlink((b + "/bob.sock").c_str());
+  CHECK(there(a + "/bob.sock", false) && access((a + "/anna.sock").c_str(), F_OK) == 0);
+  kill(kids[0], SIGTERM);   // One ends: so does the other, and takes the names away.
+  for (pid_t k : kids) waitpid(k, nullptr, 0);
+  CHECK(access((b + "/anna.sock").c_str(), F_OK) != 0);
+  close(anna), unlink((a + "/anna.sock").c_str());
+  CHECK(rmdir(a.c_str()) == 0 && rmdir(b.c_str()) == 0);
+}
+
+void test_lua_pool() {
   LuaPool pool;
   struct Block { unsigned char* at; size_t size; unsigned char mark; };
   std::vector<Block> held;
@@ -4724,6 +4801,7 @@ int main() {
   test_deck_walk();
   test_step_check();
   test_lua_pool();
+  test_relay();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();

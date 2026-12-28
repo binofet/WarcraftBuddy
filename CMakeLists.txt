@@ -37,6 +37,7 @@ add_library(wbcore STATIC
   src/net/world_socket.cpp
   src/net/warden.cpp
   src/bus/bus.cpp
+  src/bus/relay.cpp
   src/game/config.cpp
   src/game/character.cpp
   src/game/world.cpp

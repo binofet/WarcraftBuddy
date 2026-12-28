@@ -567,14 +567,15 @@ class Collector:
 
     def others(self, now, path=None):
         """The other machines that play characters or do other work for the realm: local/machines/<any>.json, written by
-        whoever watches that machine, each {name, at, threads, busy, cpu, mem_mb, does, rows}, with `rows` as in `wb discover`.
+        whoever watches that machine, each {name, at, threads, busy, cpu, mem_mb, does, rows, names}: `rows` as in `wb discover` for characters who cannot be
+        seen from here, `names` (lower case) for those who can, through a relay.
         A file older than three minutes is a machine that cannot be seen: named, without numbers and without characters."""
         out = []
         for f in sorted(glob.glob(path or ROOT + 'local/machines/*.json')):
             try:
                 m = json.load(open(f)); seen = 0 <= now - m['at'] < 180
                 out.append({'name': str(m['name']), 'does': str(m.get('does', '')), 'seen': seen, 'threads': m.get('threads'), 'busy': m.get('busy') if seen else None,
-                            'cpu': m.get('cpu') if seen else None, 'mem_mb': m.get('mem_mb') if seen else None, 'rows': [r for r in m.get('rows', []) if isinstance(r, dict) and r.get('character')] if seen else []})
+                            'cpu': m.get('cpu') if seen else None, 'mem_mb': m.get('mem_mb') if seen else None, 'names': [str(n) for n in m.get('names', [])] if seen else [], 'rows': [r for r in m.get('rows', []) if isinstance(r, dict) and r.get('character')] if seen else []})
             except (OSError, ValueError, KeyError, TypeError): pass
         return out
 
@@ -598,9 +599,11 @@ class Collector:
         rows = [r for r in rows if r.get('state') == 'in_world']
         if not rows: return None
         now = int(time.time()); machines = self.others(now); here = {r['character'] for r in rows}; own = len(rows)
+        ours = {n.lower() for n in here}
         for m in machines:
+            joined = len(ours & set(m.pop('names'))); own -= joined   # Seen from here through a relay, played there.
             more = [r for r in m.pop('rows') if r.get('state') == 'in_world' and r['character'] not in here]
-            here |= {r['character'] for r in more}; rows += more; m['chars'] = len(more)
+            here |= {r['character'] for r in more}; rows += more; m['chars'] = len(more) + joined
         cpu, rss, procs, at = self.load(); used = None
         if self.prev_cpu: used = cores(round(ticks_between(self.prev_cpu[0], cpu) / os.sysconf('SC_CLK_TCK') / max(1e-6, at - self.prev_cpu[1]), 2))
         self.prev_cpu = (cpu, at)
