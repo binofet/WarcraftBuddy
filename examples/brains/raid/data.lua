@@ -285,6 +285,13 @@ M.instances = {
     -- Fifty yards behind the ramp, round the corner: a Hatcher walks down to its
     -- top, and four times it found us there drinking (00:50, 01:07, 01:29, 01:31).
     arrive_too = { x = -7540.0, y = -953.0, z = 428.2 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    -- The hall above the stairs beyond Firemaw: six packs, their casters at the top and in sight of each other. We ran
+    -- up to them, a second pack joined, and 23 of them had all forty dead in 38 seconds; of the damage a third each was
+    -- the Technicians' bombs and the Warlocks' Rain of Fire (27 Dec 21:49). Fought at the west side of the room below,
+    -- where nothing of that hall is in sight (`wb sights` to eight places in it): who casts has to come down to us.
+    -- `low`: the whelps' hall lies at 440 and the ramp at 428, this room at 449. `hidden`: all but the leader stay there
+    -- while he fetches, and nobody goes up (ruins.lua).
+    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, hidden = true, anchor = { x = -7512.0, y = -980.0, z = 449.2 } } },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.
@@ -368,7 +375,27 @@ M.instances = {
       { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7571.0, y = -1025.0, z = 449.3 }, stand = { x = -7571.0, y = -1025.0, z = 449.3 },
-        turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 } },
+        turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 },
+        -- Not seen from where he stands (wb.sight from -7574 -1029 over a grid of four yards, 27 Dec 21:22): 56 yards from
+        -- him, 32 from `wait`. At twelve: the first of us died at the fifteenth (21:15:00), and the way there takes one more.
+        hide = { x = -7586.0, y = -1082.0, z = 449.2, spell = 23341, at = 12 } },
+      -- On to the drakes above: three places on the way there (`wb route` from his corner to Ebonroc, 310 yards),
+      -- so that what stands beside it is fought from a known place. Who is there: the public spawn list.
+      { boss = -3, name = "the laboratories", x = -7509.3, y = -1002.7, z = 449.1 },
+      { boss = -4, name = "the stairs", x = -7481.6, y = -929.1, z = 458.7 },
+      -- The middle of the hall, 60 yards from where Ebonroc turns.
+      { boss = -5, name = "the hall below the drakes", x = -7446.0, y = -912.0, z = 465.5 },
+      -- Ebonroc walks from -7358 -994 down into this hall and turns at -7414 -963 (public waypoints). His tank stands
+      -- in the hall's east corner, 30 yards from that turn: of a throw in any direction from 330 to 90 degrees nothing
+      -- is left within 2 to 4 yards (`wb sights`, 27 Dec), and he comes along 41 to 53. near_us 45: at -7418 -977, the
+      -- point before his turn, he is 43 from the tank. `wait` is 114 degrees off him once he stands, 34 yards from the
+      -- tank. `flank`: the other tanks in the same pocket. At Firemaw they stood behind him, on our side: one took him
+      -- over there, was thrown 36 yards into us, he turned after it, and twelve died of one breath (27 Dec 21:30:31).
+      { boss = 14601, name = "Ebonroc", breath = 22539, flame = 22682, careful = true, passer = 14601, near_us = 45, shot = true, x = -7436.0, y = -924.0, z = 465.5,
+        before = { x = -7391.0, y = -943.0, z = 465.5 }, stand = { x = -7391.0, y = -943.0, z = 465.5 },
+        flank = { x = -7390.0, y = -944.5, z = 465.5 }, wait = { x = -7424.0, y = -936.0, z = 465.5 },
+        -- Until he is fetched we wait 45 yards from his turn; three Wyrmguards live beside the corner and come first.
+        turn = { x = -7414.0, y = -963.0 }, aside = { x = -7436.0, y = -924.0, z = 465.5 } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from
