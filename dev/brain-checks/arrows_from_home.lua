@@ -36,9 +36,8 @@ local function round(opt)
   wb.home = function() local h = opt.home or HOME return h[1], h[2], h[3] end
   wb.cooldown = function(id) return id == 8690 and (opt.cd or 0) or 0 end
   wb.sellers = function(item)
-    if item ~= 2512 then return {} end
     local out = {}
-    for _, p in ipairs(opt.arrows or {}) do out[#out + 1] = { x = p[1], y = p[2], z = 20, entry = 2 } end
+    for _, p in ipairs(item == 2512 and opt.arrows or item == 2516 and opt.shot or {}) do out[#out + 1] = { x = p[1], y = p[2], z = 20, entry = 2 } end
     return out
   end
   wb.items = function() return opt.no_stone and {} or { { entry = 6948, guid = "s", count = 1 } } end
@@ -58,6 +57,7 @@ local function round(opt)
                                         short = i == 3 and (opt.lack or "a") or "-", start = "-", close = true }
     end
     if opt.each then opt.each(tick) end
+    if opt.word and tick % 4 == 1 then memory.now = o.time on_message("Ragsyn", opt.word) end
     decide(o)
   end
 end
@@ -70,6 +70,14 @@ round({ arrows = { { -1009, -3652 }, { -4600, -2300 } } })
 expect(not has(WORD) and has("off to the smith") and not has("brings none"), "the smith's town sells them: there", all())
 round({ arrows = { { -1009, -3652 }, { -5200, -1705 } } })
 expect(not has(WORD) and not has("brings none"), "a seller 725 yards from us: there", all())
+round({ arrows = { { -1009, -3652 } }, shot = { { -4600, -2300 } }, word = "ammo 2" })
+expect(has(WORD), "arrows lacked, bullets sold by the smith: home for the arrows", all())
+round({ arrows = { { -4600, -2300 } }, shot = { { -1009, -3652 } }, word = "ammo 2" })
+expect(not has(WORD) and has("off to the smith"), "arrows lacked and sold by the smith: there", all())
+round({ arrows = { { -4600, -2300 } }, shot = { { -1009, -3652 } }, word = "ammo 3" })
+expect(has(WORD), "bullets lacked, arrows sold by the smith: home for the bullets", all())
+round({ shot = { { -1009, -3652 } }, word = "ammo 2" })
+expect(not has(WORD) and has("off to the smith"), "arrows lacked, our home sells bullets only: to the smith", all())
 round({ arrows = { { -1009, -3652 } }, lack = "b" })
 expect(not has(WORD) and has("off to the smith"), "a broken piece only: to the smith, as before", all())
 round({ arrows = {} })
@@ -84,4 +92,23 @@ round({ arrows = { { -1009, -3652 } }, each = function() if type(memory.home_by)
 expect(has(WORD) and has("off to the smith"), "the stone does not take us: to the smith after all", all())
 round({ arrows = { { -1009, -3652 } }, memory = function() memory.home_by, memory.shop_far = { failed = true, since = "x" }, "x" end })
 expect(has(WORD), "memory of another shape: no error", all())
+-- The hunter's own word, and what is bought: two runs' worth.
+local camp, sent
+local function hunter(sub, left)
+  sent = {}
+  base("Ragdan", nil)
+  wb.item = function(e) return ({ [1] = { class = 2, subclass = sub }, [2] = { class = 6, subclass = sub == 3 and 3 or 2 } })[e] end
+  wb.items = function() return { { entry = 1, worn = true, slot = 17, count = 1 }, { entry = 2, count = left } } end
+  camp = include("camp")
+  local o = { tick = 40, time = 10, class = 3, level = 33, money = 100000, power_type = 0, free_slots = 10, items = wb.items(), x = 0, y = 0, z = 0, map = 1, presses = {}, auras = {}, party = {} }
+  include("ammo_home").tell(o, "ragdan", function(to, t) sent[#sent + 1] = to .. ":" .. t end)
+  o.tick = 41 include("ammo_home").tell(o, "ragdan", function(to, t) sent[#sent + 1] = to .. ":" .. t end)
+  for _, n in ipairs(camp.short(o)) do if n.kind == "a" then return n.want end end
+end
+local want = hunter(2, 0)
+expect(#sent == 1 and sent[1] == "ragdan:ammo 2" and want == 3400, "a bow and no arrow: told once a second, 3,400 wanted", table.concat(sent, ",") .. " " .. tostring(want))
+hunter(3, 0)
+expect(sent[1] == "ragdan:ammo 3", "a gun: bullets", table.concat(sent, ","))
+want = hunter(2, 2500)
+expect(#sent == 0 and want == nil, "2,500 arrows: nothing said, nothing bought", table.concat(sent, ",") .. " " .. tostring(want))
 if bad > 0 then error("failed: " .. bad) end
