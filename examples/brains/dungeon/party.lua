@@ -4541,7 +4541,7 @@ local function finish_run(obs)
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
                          100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
                          r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0,
-                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r))
+                         r.callers_learned or 0, r.caller_goes or 0, r.caller_stops or 0) .. include("hold").run_word(r) .. (r.outruns and string.format(" outruns=%d", r.outruns) or ""))
   local build = talents.line(obs, true)
   if build then wb.log(string.format("TALENTS run %d %s: %s", r.n or 0, party.instance, build)) end
   include("events").out("run_end", obs.time, { run = r.n or 0, instance = party.instance, seconds = math.floor(obs.time - (r.at or obs.time) + 0.5), pulls = r.pulls or 0,
@@ -9582,6 +9582,15 @@ function decide(obs)
     end
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
+  -- A pack on another floor awake, its way to us through all the rest: out before they come (outrun.lua).
+  if here and party and not party.escort and not party.once and
+     include("outrun").step(obs, here, foes, leading, say, function(text)
+       for i = 2, #party do wb.tell(party[i], text) end
+     end, function() through(obs, here.exit, here.stops[1], "out before they come") end) then
+    memory.waited = obs.tick
+    memory.branch = "out before they come"
+    return
+  end
   if party and not party.escort then
     class.spared = function(guid, f)
       return include("held_back").bars(guid, f) or type(f) == "table" and include("taunts").names[f.name] and include("taunts").vain(obs, guid) or false
@@ -9666,6 +9675,7 @@ function on_message(peer, text)
   if camp.heard(peer, text) then return end
   if party and party.single and include("chance").heard(peer, text, party, leading) then return end
   if include("summon").heard(peer, text, party) then return end   -- words about a summons
+  if text == "outrun" then if party and not leading then include("outrun").heard(peer, party[1]) end return end   -- out by the portal, all of us
   if string.sub(text, 1, 5) == "ammo " and include("ammo_home").heard(peer, text) then return end   -- arrows or bullets
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
