@@ -834,4 +834,14 @@ function M.run(obs, foes, boss, stop, how)
   return false
 end
 
+-- The open ground (`open` in data.lua) of this instance that counts where we stand: not that of a floor above us
+-- (`low`: we stand higher than this). The ramp in Blackwing Lair lies in the same circle as the hall two floors up.
+function M.open(here, obs)
+  local list = {}
+  for _, f in ipairs(here.open or {}) do
+    if not f.low or (obs.z or f.low) >= f.low then list[#list + 1] = f end
+  end
+  return list
+end
+
 return M

@@ -285,6 +285,12 @@ M.instances = {
     -- Fifty yards behind the ramp, round the corner: a Hatcher walks down to its
     -- top, and four times it found us there drinking (00:50, 01:07, 01:29, 01:31).
     arrive_too = { x = -7540.0, y = -953.0, z = 428.2 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    -- The hall above the stairs beyond Firemaw: six packs, their casters at the top and in sight of each other. We ran
+    -- up to them, a second pack joined, and 23 of them had all forty dead in 38 seconds; of the damage a third each was
+    -- the Technicians' bombs and the Warlocks' Rain of Fire (27 Dec 21:49). Fought at the west side of the room below,
+    -- where nothing of that hall is in sight (`wb sights` to eight places in it): who casts has to come down to us.
+    -- `low`: the whelps' hall lies at 440 and the ramp at 428, this room at 449.
+    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, anchor = { x = -7512.0, y = -980.0, z = 449.2 } } },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.
