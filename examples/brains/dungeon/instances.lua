@@ -911,15 +911,17 @@ M.parties = {
   { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", rest_at_once = true, one_wait_trial = true, instance = "ramps", cleared = { "ramps" } },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
-  -- name, where the class table says damage.
-  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd", raid = true },
-  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "strat", raid = true },
-  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd", raid = true },
-  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", raid = true, healer = "garmir" },
-  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "strat", raid = true },
-  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd", raid = true },
-  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat", raid = true },
-  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "strat", raid = true, healer = "paxmir" },
+  -- name, where the class table says damage. `one_wait_trial` since 28 Dec 2026 (one_wait.lua):
+  -- in 93 of their 99 standstills of ninety seconds and more from 27 Dec, 15:00, to 28 Dec,
+  -- 02:20, a patrol was waited for, in 77 by two or more of the rules, one after another.
+  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd", raid = true, one_wait_trial = true },
+  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "strat", raid = true, one_wait_trial = true },
+  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd", raid = true, one_wait_trial = true },
+  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", raid = true, one_wait_trial = true, healer = "garmir" },
+  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "strat", raid = true, one_wait_trial = true },
+  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd", raid = true, one_wait_trial = true },
+  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat", raid = true, one_wait_trial = true },
+  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "strat", raid = true, one_wait_trial = true, healer = "paxmir" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

@@ -61,12 +61,15 @@ expect(rounds(20, function() return false end) == true, "asked and allowed: wait
 asked = 0
 expect(rounds(80, function() asked = asked + 1 return true end) == false and asked == 0, "no round due: not even asked", asked)
 
--- The five in the trial, and no others.
+-- One wait for a patrol: the five watched parties and the raid team's eight. Without the twenty
+-- seconds after a rest: the five alone.
 function include(n) return assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua"))() end
-local who = {}
+local waits, rests = {}, {}
 for _, p in ipairs(include("instances").parties) do
-  if p.one_wait_trial or p.rest_at_once then who[#who + 1] = p[1] .. (p.one_wait_trial and p.rest_at_once and not p.raid and "" or "?") end
+  if p.one_wait_trial then waits[#waits + 1] = p[1] end
+  if p.rest_at_once then rests[#rests + 1] = p[1] end
 end
-table.sort(who)
-expect(table.concat(who, " ") == "degdan guxdan ouldan ourdan ragdan", "the five watched parties and no others", table.concat(who, " "))
+table.sort(waits) table.sort(rests)
+expect(table.concat(rests, " ") == "degdan guxdan ouldan ourdan ragdan", "no twenty seconds after a rest: five parties and no others", table.concat(rests, " "))
+expect(table.concat(waits, " ") == "degdan gardan guxdan hoxdan maldan nordan ouldan ourdan paxdan ragdan sevdan tibdan vendan", "one wait: those and the raid's eight", table.concat(waits, " "))
 if bad > 0 then error("failed: " .. bad) end
