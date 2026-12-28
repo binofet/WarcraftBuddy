@@ -348,7 +348,7 @@ end
 
 -- The winner asks the runner-up into the group; the runner-up comes down and takes the seat. Only where the client can (28 Dec 2026).
 local function ask(obs, m, n)
-  if not n.second or not wb.ride_with or m.show.asked then return end
+  if not n.second or not wb.board_player or m.show.asked then return end
   for _, u in ipairs(obs.units or {}) do
     if u.is_player and not u.dead and not u.in_party and name_of(u.guid) == n.second then
       m.show.asked = true
@@ -357,8 +357,14 @@ local function ask(obs, m, n)
   end
 end
 
+-- The seat was given: we sit on somebody else's vehicle. From then on not a step, a turn or a gait of ours.
+local function seated(obs)
+  local driver = wb.vehicle and wb.vehicle()
+  return driver ~= nil and driver ~= false and driver ~= obs.guid
+end
+
 local function sidecar(obs, n)
-  if wb.riding_with and wb.riding_with() then return true end
+  if seated(obs) then return true end
   local driver
   for _, u in ipairs(obs.units or {}) do if u.is_player and name_of(u.guid) == low(n.winner) then driver = u end end
   if not driver or not driver.in_party then
@@ -369,9 +375,9 @@ local function sidecar(obs, n)
   end
   if flat(obs, PIT) > 8 then
     if not obs.moving then wb.move_to(PIT.x, PIT.y + 5, PIT.z) end
-  elseif driver.distance <= 4 and obs.tick % 8 == 0 then  -- the server wants 5 yards (INTERACTION_DISTANCE is 5.5)
+  elseif driver.distance <= 4 and obs.tick % 8 == 0 and not obs.in_combat then  -- the server wants 5 yards (INTERACTION_DISTANCE is 5.5)
     if obs.moving then wb.stop() end
-    wb.ride_with(driver.guid)
+    wb.board_player(driver.guid)
   elseif driver.distance > 4 and flat(driver, PIT) <= 4 and obs.tick % 4 == 0 then wb.move_to(driver.x, driver.y, driver.z) end
   return true
 end
@@ -575,7 +581,7 @@ function M.step(obs)
   local up = n and n.winner and low(n.winner) == my_name and (n.stage == "won" or n.stage == "crown")
   local sh = up and type(m.show) == "table" and m.show.since == n.since and m.show or {}
   if obs.tick % 4 == 0 then wb.post("guests", { class = obs.class, as = m.as, there = there, side = ALLIANCE[obs.race] and "alliance" or "horde", prize = prize,
-                                                 seated = wb.riding_with and wb.riding_with() and true or nil, wears = sh.on and sh.since or nil, shown = sh.done and sh.since or nil }) end
+                                                 seated = seated(obs) or nil, wears = sh.on and sh.since or nil, shown = sh.done and sh.since or nil }) end
   if not n then m.feast, m.finale, m.left, m.salute, m.called = nil, nil, nil, nil, nil end
   local among = {}
   for _, g in ipairs(guests()) do among[g.name] = true end
@@ -590,7 +596,7 @@ function M.step(obs)
     if n.stage == "crown" then ask(obs, m, n) end
     return
   end
-  if n and n.stage == "crown" and n.second == my_name and wb.ride_with then sidecar(obs, n) return end
+  if n and n.stage == "crown" and n.second == my_name and wb.board_player then sidecar(obs, n) return end
   if type(m.show) == "table" then
     if m.show.corner and wb.mounted and wb.mounted() then wb.dismount() return end
     m.show = nil

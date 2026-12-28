@@ -280,8 +280,8 @@ run(60)
 
 -- A client that knows the sidecar: the runner-up is asked into the group, takes the seat, and is driven round.
 for _, c in ipairs(all) do for k = #c.bag, 1, -1 do if c.bag[k].entry > 41000 then table.remove(c.bag, k) end end c.knows, c.with = nil, nil end
-wb.ride_with = function(g) local d = by_guid(g) if d.rides and d.with == me and dist(d, me) <= 5.5 then me.seat = d end end
-wb.riding_with = function() if me.seat and not me.seat.rides then me.seat = nil end return me.seat and me.seat.guid end
+wb.board_player = function(g) local d = by_guid(g) if d.rides and d.with == me and dist(d, me) <= 5.5 then me.seat = d end end
+wb.vehicle = function() if me.seat and not me.seat.rides then me.seat = nil end if me.seat then return me.seat.guid, 1 end end
 lines = {}
 tell(anna, "begin all")
 local both, sat_at
@@ -295,9 +295,9 @@ for _, l in ipairs(lines) do local who = string.match(l.text, "referee: all%d+: 
 both = said("party: lap of honour with ")
 expect(both and string.lower(string.match(both.text, "with (%a+)")) == string.lower(last_out or "") and sat_at and sat_at <= both.at + 1, "where the client can, the runner-up rides along on a second lap", both and both.text)
 local seated = 0
-for _, c in ipairs(all) do if wb.riding_with and c.seat and c.seat.rides then seated = seated + 1 end end
+for _, c in ipairs(all) do if wb.vehicle and c.seat and c.seat.rides then seated = seated + 1 end end
 expect(seated == 0, "and nobody is left in the sidecar", seated)
-wb.ride_with, wb.riding_with = nil, nil
+wb.board_player, wb.vehicle = nil, nil
 for _, c in ipairs(all) do c.with, c.seat = nil, nil end
 run(30)
 
