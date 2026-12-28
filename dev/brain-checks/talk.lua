@@ -269,7 +269,7 @@ do
   for tick = 1, 60 do
     local t = tick + 4000
     if ERR and not since then since = tick end
-    if since and tick - since >= 6 and not answered then
+    if since and tick - since >= 20 and not answered then
       answered, ERR.stage = true, "done"
       dialog = { npc = ADAMANT, options = { { index = 3, text = "Please unlock the courtyard door." } } }
     end

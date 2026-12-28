@@ -19,6 +19,7 @@ end
 
 -- An anchor may carry no height; then the flat distance is the answer.
 function M.gap(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" or not a.x or not b.x then error("field.gap without a place", 2) end   -- the line that asked, not this one
   local dx, dy, dz = a.x - b.x, a.y - b.y, a.z and b.z and a.z - b.z or 0
   return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
