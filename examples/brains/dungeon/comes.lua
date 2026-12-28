@@ -28,4 +28,26 @@ function M.hold(obs, stop, run, say)
   return false
 end
 
+-- The place held, while he is still to come and we are about it: each wave is fought there and rested from there.
+-- A wave's casters hang back, the tank goes to them, and ends the first one 34 to 43 yards nearer the way they come
+-- by (28 December 2026: Paxdan, Sevdan, Vendan, Hoxdan, Maldan). The next was then fought where he stood: Paxdan's
+-- fighting places 150, 185 and on to 213 -415, among the eggs of the hall beside it, 23 on them at once, all five
+-- dead at 12:07:48; Sevdan's 150, 187, 205, dead at 07:58:59. Going back to rest hung on three others in view: Maldan's
+-- had them after most waves, fought at 149 to 159 and lost nobody.
+-- Farther than sixty yards we are somewhere else (party.lua, settle): beaten and on our way in again.
+local NEAR, ABOUT = 9, 60   -- yards; within nine of it the leader holds (party.lua)
+local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+function M.place(obs, stop, run)
+  if type(stop) ~= "table" or not stop.comes or type(run) ~= "table" or type(run.down) == "table" and run.down[stop.boss] then return nil end
+  local h = run.comes
+  if type(h) ~= "table" or h.boss ~= stop.boss or h.over or gap(obs, stop) > ABOUT or math.abs((stop.z or obs.z) - obs.z) >= 12 then return nil end
+  return { x = stop.x, y = stop.y, z = stop.z }
+end
+
+-- That place, when `at` is not at it already.
+function M.off(obs, stop, run, at)
+  local place = M.place(obs, stop, run)
+  return place and (type(at) ~= "table" or type(at.x) ~= "number" or gap(at, place) > NEAR) and place or nil
+end
+
 return M

@@ -4831,6 +4831,14 @@ function lead_fight(obs, foes)
       end
       say(obs, string.format("retreat fight: the healer at %.0f%%%s", hm * 100, back and string.format("; back to %.0f %.0f", back.x, back.y) or ""))
     end
+    -- Where a boss comes to us after his waves, each is fought at that place (comes.lua).
+    local held = obs.map == here.map and include("comes").off(obs, here.stops[memory.stop], r, memory.anchor)
+    if held then
+      say(obs, string.format("fought at %.0f %.0f, where we hold, not at %.0f %.0f", held.x, held.y, memory.anchor.x, memory.anchor.y))
+      memory.anchor, memory.plan, memory.expect = held, "far", math.max(#foes, tonumber(memory.expect) or 0)
+      memory.phase = "ready"
+      set_phase(obs, "pull")
+    end
     memory.pull_spot = memory.pull_spot or field.spot(obs.map, foes[1])
     count("pulls")
     memory.short_fight = memory.rest_cut
@@ -6337,8 +6345,12 @@ local function clear(obs, foes, goal)
     -- Where we stood is cleared ground; with more about, we go back there to
     -- rest, not on the floor of the pack we killed, where the others walk.
     local at = memory.anchor and { x = memory.anchor.x, y = memory.anchor.y, z = memory.anchor.z }
+    local held = obs.map == here.map and not goal and (include("comes").off(obs, here.stops[memory.stop], memory.run, at) or
+                                                       include("comes").off(obs, here.stops[memory.stop], memory.run, obs))
+    at = held or at
     if at then memory.cleared = at end
-    if obs.map == here.map and field.crowd(obs, 45) - include("let_go").count(obs, 45) >= 3 then
+    if held then memory.settle = { at = at, since = obs.tick }      -- back to it, whoever is or is not in view
+    elseif obs.map == here.map and field.crowd(obs, 45) - include("let_go").count(obs, 45) >= 3 then
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
