@@ -17,7 +17,7 @@ local function run(ticks, longer)
   inc, memory, said, t, x, y, left = {}, {}, {}, 1000, 0, 0, 0
   quest = include("quest")
   quest.contest(obs(), 9e5, 9e5, 1, 1)
-  memory.quest.spots = { [77] = { level = 38 } }
+  memory.quest.spots = { [77] = { level = 38, wild = true } }
   local on, there = nil, {}
   local function go(_, g)
     if on ~= g.key then on, left = g.key, math.sqrt((g.x - x) ^ 2 + (g.y - y) ^ 2) + longer(g) end

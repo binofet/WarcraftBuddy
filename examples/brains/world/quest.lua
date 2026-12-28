@@ -438,7 +438,11 @@ function M.see(obs)
   for _, object in ipairs(obs.objects) do q.things[object.entry] = true end
   q.corpses = {}
   for _, unit in ipairs(obs.units) do
-    if not unit.is_player and unit.entry ~= 0 then
+    -- A player's pet or guardian (unit flag 0x8, or a pet's guid) says nothing of where its kind lives, nor how strong it is
+    -- there. From an enemy's boar Valmir (54) took the boars of level 1 in the Valley of Trials for its hunting ground, and
+    -- flew for them from Gadgetzan to Ratchet and back twenty times (28 Dec, 01:39 to 03:05). Of 1,799 kept files 1,702
+    -- held such kinds, 25,147 of 274,354 (03:08).
+    if not unit.is_player and unit.entry ~= 0 and math.floor((unit.unit_flags or 0) / 8) % 2 == 0 and string.sub(tostring(unit.guid), 1, 4) ~= "f140" then
       if unit.dead then
         q.corpses[unit.guid] = unit.entry
       else
@@ -448,7 +452,7 @@ function M.see(obs)
           q.spots[unit.entry] = spots
         end
         spots.name = spots.name or unit.name
-        if unit.hostile then spots.level = unit.level end
+        if unit.hostile then spots.level, spots.wild = unit.level, true end
         remember(spots, { map = obs.map, x = unit.x, y = unit.y, z = unit.z }, 12, 30)
       end
       if unit.quest_giver then
@@ -3061,7 +3065,7 @@ function M.graze(obs, go, easy)
              not deadly(obs, p) and not crowded(obs, p) and not (side and include("guarded").at(obs.map, p.x, p.y, side)) then
             far = far + put_last(obs, p.x, p.y, LAST_GROUND)
             if not least or far < least then
-              goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false, fx = obs.x, fy = obs.y }, far
+              goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, kind = entry, since = obs.tick, easy = easy or false, fx = obs.x, fy = obs.y }, far
             end
           end
         end
@@ -3094,6 +3098,13 @@ function M.graze(obs, go, easy)
   if goal.fx and goal.fy then time = time + math.max(goal.way or 0, math.sqrt((goal.x - goal.fx) ^ 2 + (goal.y - goal.fy) ^ 2)) * 8 / 7 end
   if state == "going" and obs.tick - goal.since < time then return true end
   if state == "crowd" or state == "far" then wb.stop() end
+  -- A level from before 28 Dec may be a pet's: with no ground reached, or none of the kind met there, it is forgotten until
+  -- one of the kind is seen in the wild.
+  local kind = state ~= "crowd" and goal.kind and q.spots[goal.kind]
+  if kind and not kind.wild and kind.level then
+    wb.log(string.format("level %d of %s not proven in the wild: no hunting ground until one is seen", kind.level, tostring(kind.name)))
+    kind.level = nil
+  end
   q.been[goal.key], q.graze, q.graze_ways = obs.tick + 960, nil, nil
   -- Refused at once, again and again: no way to any of them from here. Two minutes without.
   -- Refused too: given up where it was chosen, however long the asking took.
@@ -3166,7 +3177,7 @@ function M.save(obs)
     -- Not what has gone grey for us: it is worth nothing now (the spots were
     -- most of each kept file).
     if (list.level or 0) > obs.level - 5 - math.floor(obs.level / 10) then
-    local few = { name = list.name, level = list.level }
+    local few = { name = list.name, level = list.level, wild = list.wild }
     for i = 1, math.min(4, #list) do
       local p = list[i]
       few[i] = { map = p.map, x = math.floor(p.x), y = math.floor(p.y), z = math.floor(p.z or 0) }
