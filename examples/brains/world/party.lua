@@ -1,6 +1,6 @@
 -- The party at the Gurubashi Arena: guests of both sides come in, swear peace, eat, dress up, fight two short rounds in the
 -- pit (world/pit.lua) and one with everybody, fire a rocket for each who falls, and crown the last one. Every round has its
--- prize (world/prizes.lua): called out before the bell, and worn and shown in the pit before the next round is called.
+-- prize (world/prize_list.lua): called out before the bell, and worn and shown in the pit before the next round is called.
 --
 --   wb ctl <name> brain use lua:/path/to/world/party.lua        -- every guest; whoever is told nothing else is a fighter
 --   wb ctl <name> brain input as host                           -- fights in no round; sets up the launchers, calls out
@@ -9,7 +9,8 @@
 --   wb ctl <name> brain input begin feast                       -- ... from there on: arrive feast steel fire all crown
 --
 -- For the screen and for whoever hands the prizes over, lines of the leading host: "party: prize: show all rounds" as the feast
--- begins, "show steel" with the call, "won steel <Name> <item>" the moment it is won, "worn steel <Name> <item>" once it is in hand.
+-- begins, "show steel" with the call, "won steel <Name> <item> <item>" the moment it is won,
+-- "worn steel <Name> <item> <item>" once it is on.
 --
 --   wb ctl <name> brain input stop                              -- to the same one: over for everybody, blows as well
 --
@@ -29,14 +30,10 @@ local emotes = include("emotes")
 -- minutes and nobody saw anything happen: two at the most is the owner's word.
 local PROGRAMME = {
   { stage = "arrive", minutes = 5, line = "Welcome to the arena! Whoever came to fight, wait for the pit. Until then: peace!" },
-  { stage = "feast", minutes = 2, line = "Drinks are open! Put on what you brought, and show yourselves!",
-    prize = "What it is all for: Glorenzelg or Lungbreaker for steel, Nibelung for fire, and for the last one standing Shadowmourne or another weapon out of Icecrown, Invincible, and the crown!" },
-  { stage = "steel", minutes = 6, classes = { [1] = true, [4] = true }, line = "Steel! Warriors and rogues, into the pit!",
-    prize = "They fight for Glorenzelg, the Lich King's own sword, or for Lungbreaker, a dagger out of Icecrown!" },
-  { stage = "fire", minutes = 5, classes = { [8] = true, [9] = true }, line = "Fire! Mages and warlocks, into the pit!",
-    prize = "They fight for Nibelung, the staff that calls a Val'kyr to its side!" },
-  { stage = "all", minutes = 16, classes = true, line = "Now all of you! Everybody against everybody, and the last one standing wears the crown!",
-    prize = "They fight for Shadowmourne, for Archus, for the Lich King's own arms, and for Invincible, his horse!" },
+  { stage = "feast", minutes = 2, line = "Drinks are open! Put on what you brought, and show yourselves!" },
+  { stage = "steel", minutes = 6, classes = { [1] = true, [4] = true }, line = "Steel! Warriors and rogues, into the pit!" },
+  { stage = "fire", minutes = 5, classes = { [8] = true, [9] = true }, line = "Fire! Mages and warlocks, into the pit!" },
+  { stage = "all", minutes = 16, classes = true, line = "Now all of you! Everybody against everybody, and the last one standing wears the crown!" },
   { stage = "crown", minutes = 4, line = "%s! %s is the last one standing! Every rocket you have left, into the sky!" },
 }
 local BELL = { steel = 3, fire = 3, all = 5 }             -- minutes: the latest bell after the call, by the same programme
@@ -57,7 +54,7 @@ local PIT = { x = -13210.4, y = 276, z = 21.9 }
 local COSTUMES = { 49704, 43499, 44719, 33079 }      -- the first one held is worn: the murloc, which eight have from the trial, last
 local DRINKS = { 6657, 8529, 19221 }
 local ROCKETS = { 21718, 21714, 21716, 21576, 21571, 21574 }
-local LUCKY, LAUNCHER, CROWN = 21744, 21570, 23323
+local LUCKY, LAUNCHER = 21744, 21570
 local LAUNCHER_LASTS = 1800                               -- seconds, by the item's own text
 local APART = 3                                            -- seconds from one use to the next: the longest shared cooldown among these things
                                                           -- (Noggenfogger's 3; rockets have 2, by the published item data). In the
@@ -108,7 +105,7 @@ end
 local function enter(obs, m, i)
   local s = PROGRAMME[i]
   if not s then wb.log("party: the evening is over") m.lead = nil referee.stop() wb.post("party", nil) return end
-  m.lead = { at = i, since = obs.time, prize = s.stage == "crown" and m.winner and m.prize and { stage = "all", winner = m.winner, item = m.prize } or nil }
+  m.lead = { at = i, since = obs.time, prize = s.stage == "crown" and m.winner and m.prize and { stage = "all", winner = m.winner, items = table.concat(m.prize, " "), since = obs.time } or nil }
   local names = {}
   if s.classes then
     for _, g in ipairs(guests()) do
@@ -121,7 +118,7 @@ local function enter(obs, m, i)
   wb.post("party", { stage = s.stage, since = obs.time, ends = ends, winner = m.winner, prize = s.stage == "crown" and m.prize or nil })
   m.lead.ends = ends
   wb.log(string.format("party: %s, %d guests, %d to fight", s.stage, #guests(), #names))
-  if s.prize then wb.log("party: prize: show " .. (s.classes and s.stage or "all rounds")) end
+  if prizes.said(s.stage) then wb.log("party: prize: show " .. (s.classes and s.stage or "all rounds")) end
 end
 
 -- A steward does not count: it stands where the one it looks after stands.
@@ -138,23 +135,23 @@ end
 local function won(obs, m, stage)
   local g = m.winner and guest(m.winner)
   m.prize = g and g.prize[stage] or nil
-  m.lead.prize = m.prize and { stage = stage, winner = m.winner, item = m.prize } or nil
-  if m.prize then wb.log(string.format("party: prize: won %s %s %d", stage, title(m.winner), m.prize)) end
+  m.lead.prize = m.prize and { stage = stage, winner = m.winner, items = table.concat(m.prize, " "), since = obs.time } or nil
+  if m.prize then wb.log(string.format("party: prize: won %s %s %s", stage, title(m.winner), m.lead.prize.items)) end
 end
 
 -- Between a round and the next call: the winner puts the prize on and shows it, alone in the pit. Over when it has been shown;
 -- or, if it never comes, when all the others are back on the stand.
 local function shown(obs, m)
   local p = m.lead.prize
-  if type(p) ~= "table" then return true end
+  if type(p) ~= "table" or type(p.items) ~= "string" then return true end
   local g = guest(p.winner)
-  if g and g.wears == p.item and not p.worn then
+  if g and g.wears == p.since and not p.worn then
     p.worn = true
-    wb.log(string.format("party: prize: worn %s %s %d", p.stage, title(p.winner), p.item))
+    wb.log(string.format("party: prize: worn %s %s %s", p.stage, title(p.winner), p.items))
   end
-  if g and p.worn then return g.shown == p.item end
+  if g and p.worn then return g.shown == p.since end
   if not g or everybody_there(g.name) then
-    wb.log(string.format("party: prize: %s has not got %d, on without it", title(p.winner), p.item))
+    wb.log(string.format("party: prize: %s has not got %s, on without it", title(p.winner), p.items))
     return true
   end
   return false
@@ -261,58 +258,67 @@ local function salute(obs, m)
   return false
 end
 
--- The horse of the last winner: the reins are learned, then it is called, and goes round the pit three times, halfway between the
--- middle and the rim.
+-- The machine of the last winner: its spell is learned from the thing itself, then it is called, and goes round the pit three times,
+-- halfway between the middle and the rim.
 local ROUND, LAPS, CORNERS = 18, 3, 8
 local function ride(obs, sh)
   if wb.mounted and wb.mounted() then
-    if not sh.horse then sh.horse = 0 wb.log("party: on the horse") end
-    if sh.horse > LAPS * CORNERS then return false end
-    local a = math.pi / 2 + 2 * math.pi * sh.horse / CORNERS
+    if not sh.corner then sh.corner = 0 wb.log("party: lap of honour") end
+    if sh.corner > LAPS * CORNERS then return false end
+    local a = math.pi / 2 + 2 * math.pi * sh.corner / CORNERS
     local at = { x = PIT.x + ROUND * math.cos(a), y = PIT.y + ROUND * math.sin(a) }
-    if flat(obs, at) < 7 then sh.horse = sh.horse + 1       -- half the way it goes in a second: on without a halt
-    elseif not obs.moving or sh.to ~= sh.horse then sh.to = sh.horse wb.move_to(at.x, at.y, PIT.z) end
+    if flat(obs, at) < 7 then sh.corner = sh.corner + 1     -- half the way it goes in a second: on without a halt
+    elseif not obs.moving or sh.to ~= sh.corner then sh.to = sh.corner wb.move_to(at.x, at.y, PIT.z) end
     return true
   end
-  if sh.horse and sh.horse > LAPS * CORNERS then return false end
+  if sh.corner and sh.corner > LAPS * CORNERS then return false end
   if obs.in_combat or obs.casting_spell or obs.tick % 8 ~= 0 then return false end
-  local knows = false
-  for _, s in ipairs(wb.spellbook() or {}) do knows = knows or s.id == prizes.INVINCIBLE.spell end
-  local _, reins = held({ prizes.INVINCIBLE.item })
-  if not knows and not reins then return false end
+  local horse, knows = prizes.horse(obs.race), false
+  for _, s in ipairs(wb.spellbook() or {}) do knows = knows or s.id == horse.spell end
+  local _, thing = held({ horse.item })
+  if not knows and not thing then return false end
   if obs.moving then wb.stop() return true end
-  if knows then wb.cast(prizes.INVINCIBLE.spell) else wb.use_item(reins.guid) end
+  if knows then wb.cast(horse.spell) else wb.use_item(thing.guid) end
   return true
 end
 
--- The winner, alone in the middle of the pit: takes the prize in hand, holds it up before the stand, and after the last round puts
--- the crown on and mounts. Until the stage is over it stays there.
+-- The winner, alone in the middle of the pit: puts the prize on, shows it before the stand, and after the last round mounts as well.
+-- Until the stage is over it stays there. Armor goes on only out of a fight; a weapon does at any time (the server's rule).
 local FEATS = { "victory", "roar", "flex", "cheer" }
+local MAIN_HAND = { [13] = true, [17] = true, [21] = true }
 local function show(obs, m, n)
   if type(m.show) ~= "table" or m.show.since ~= n.since then m.show = { since = n.since, feats = 0 } end
   local sh = m.show
-  local _, item = held({ n.prize })
-  if item and not item.worn and obs.tick % 4 == 0 and not obs.casting_spell then wb.equip(item.guid, prizes.place(n.prize)) return end
-  if item and item.worn and not sh.wears then sh.wears = n.prize wb.log("party: in hand: " .. n.prize) end
+  local wear = prizes.wear(n.prize)
   if n.stage == "crown" then
-    local _, crown = held({ CROWN })
-    if crown then
-      m.crowned = true
-      if not crown.worn and obs.tick % 4 == 2 then wb.equip(crown.guid) return end
+    m.crowned = true                                      -- nothing of the old goes back on over it
+    if #wear == 0 or wear[#wear] ~= prizes.CROWN and held({ prizes.CROWN }) > 0 then wear[#wear + 1] = prizes.CROWN end
+  end
+  local all_on = true
+  for _, entry in ipairs(wear) do
+    local _, item = held({ entry })
+    if not item or not item.worn then
+      all_on = false
+      if item and obs.tick % 4 == 0 and not obs.casting_spell and (not obs.in_combat or MAIN_HAND[item.inventory_type or 0]) then
+        wb.equip(item.guid)
+        return
+      end
     end
   end
-  if sh.done and n.stage == "crown" and ride(obs, sh) then return end
+  if all_on and not sh.on then sh.on = true wb.log("party: the prize is on") end
+  -- If a piece is missing after a third of the crowning, the machine does not wait for it.
+  if n.stage == "crown" and (sh.done or obs.time - n.since > (n.ends - n.since) / 3) and ride(obs, sh) then return end
   if flat(obs, PIT) > 3 then
     if not sh.sent or not obs.moving then sh.sent = true wb.move_to(PIT.x, PIT.y, PIT.z) end
     return
   end
   if obs.moving or obs.casting_spell then return end
-  if not sh.faced or sh.horse and not sh.faced_again then
-    sh.faced, sh.faced_again = true, sh.horse ~= nil
+  if not sh.faced or sh.corner and not sh.faced_again then
+    sh.faced, sh.faced_again = true, sh.corner ~= nil
     wb.face(math.atan2(STAND.y - obs.y, STAND.x - obs.x))
     return
   end
-  if n.prize and not sh.wears then return end
+  if not sh.on then return end
   sh.at = sh.at or obs.time
   if obs.time - sh.at >= SHOW then sh.done = true
   elseif obs.time - sh.at >= sh.feats * SHOW / #FEATS then
@@ -475,17 +481,18 @@ local function host(obs, m, n)
   end
   if n.stage == "won" and m.called ~= n.since then
     m.called = n.since
-    cry(title(n.winner) .. " wins! And wins " .. prizes.name(n.prize) .. "!")
+    cry(title(n.winner) .. " wins! And wins " .. (prizes.names(n.prize) or "the prize") .. "!")
     return true
   end
   -- What it is for, right after the call; and the prize itself, once the winner holds it.
   local r = pit.round()
-  if s and s.prize and m.priced ~= n.since and not (r and r.bell - obs.time <= COUNTDOWN) then m.priced = n.since cry(s.prize) return true end
+  local said = s and prizes.said(s.stage)
+  if said and m.priced ~= n.since and not (r and r.bell - obs.time <= COUNTDOWN) then m.priced = n.since cry(said) return true end
   if (n.stage == "won" or n.stage == "crown") and n.winner and n.prize and m.priced ~= n.since then
     local g = guest(n.winner)
-    if g and g.wears == n.prize then
+    if g and g.wears == n.since then
       m.priced = n.since
-      cry("Look into the pit! " .. title(n.winner) .. " holds " .. prizes.name(n.prize) .. (n.stage == "crown" and ", and Invincible is waiting!" or "!"))
+      cry("Look into the pit! " .. title(n.winner) .. " wears " .. (prizes.names(n.prize) or "it all") .. (n.stage == "crown" and ", and the engine is running!" or "!"))
       return true
     end
   end
@@ -521,10 +528,10 @@ function M.step(obs)
   local at = place(obs, m)
   local there = flat(obs, at) <= 3
   -- What we can hold is looked at anew now and then: a skill may be taught during the evening.
-  if not prize or obs.tick % 40 == 0 then prize = prizes.mine(obs.class) end
+  if not prize or obs.tick % 40 == 0 then prize = prizes.mine(obs, function(item) return held({ item }) > 0 end) end
   local up = n and n.winner and low(n.winner) == my_name and (n.stage == "won" or n.stage == "crown")
   local sh = up and type(m.show) == "table" and m.show.since == n.since and m.show or {}
-  if obs.tick % 4 == 0 then wb.post("guests", { class = obs.class, as = m.as, there = there, prize = prize, wears = sh.wears, shown = sh.done and sh.wears or nil }) end
+  if obs.tick % 4 == 0 then wb.post("guests", { class = obs.class, as = m.as, there = there, prize = prize, wears = sh.on and sh.since or nil, shown = sh.done and sh.since or nil }) end
   if not n then m.feast, m.finale, m.left, m.salute, m.called = nil, nil, nil, nil, nil end
   local among = {}
   for _, g in ipairs(guests()) do among[g.name] = true end
@@ -536,7 +543,7 @@ function M.step(obs)
   if trouble(obs, among) then return end
   if up then show(obs, m, n) return end
   if type(m.show) == "table" then
-    if m.show.horse and wb.mounted and wb.mounted() then wb.dismount() return end
+    if m.show.corner and wb.mounted and wb.mounted() then wb.dismount() return end
     m.show = nil
   end
   if m.as == "steward" and steward(obs, m) then return end
