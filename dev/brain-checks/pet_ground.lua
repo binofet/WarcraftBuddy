@@ -21,8 +21,16 @@ expect(s and s.level == 54 and s.wild == true, "a wild one is, with its level", 
 -- Kept from before: the boar with a pet's level, and a kind whose ground is refused although it was seen in the wild.
 memory.quest.spots = { [3098] = { name = "Mottled Boar", level = 54 }, [5000] = { name = "k5000", level = 54, wild = true } }
 local went = {}
-for _ = 1, 40 do t = t + 1 quest.graze(obs(), function(_, g) went[#went + 1] = g.x return "stuck" end) end
-expect(went[1] == 5000 and memory.quest.spots[3098].level == nil, "a pet's level from before: forgotten with the first refusal", memory.quest.spots[3098].level)
+for _ = 1, 40 do t = t + 1 quest.graze(obs(), function() return "stuck" end) end
+expect(memory.quest.spots[3098].level == 54, "no way to it from where we stand: nothing forgotten", memory.quest.spots[3098].level)
+t = t + 14400
+for _ = 1, 40 do t = t + 1 quest.graze(obs(), function(_, g)
+  went[#went + 1] = g.x
+  memory.travel = { too_hot = { map = 1, x = g.x, y = g.y, at = t } }
+  return "stuck"
+end) end
+memory.travel = nil
+expect(went[1] == 5000 and memory.quest.spots[3098].level == nil, "a pet's level from before: the way among such as are over us: forgotten", memory.quest.spots[3098].level)
 expect(memory.quest.spots[5000].level == 54, "a kind seen in the wild keeps its level")
 t = t + 14400
 went = {}

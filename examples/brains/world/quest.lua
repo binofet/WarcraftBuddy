@@ -3140,10 +3140,12 @@ function M.graze(obs, go, easy)
   if goal.fx and goal.fy then time = time + math.max(goal.way or 0, math.sqrt((goal.x - goal.fx) ^ 2 + (goal.y - goal.fy) ^ 2)) * 8 / 7 end
   if state == "going" and obs.tick - goal.since < time then return true end
   if state == "crowd" or state == "far" then wb.stop() end
-  if type(q.graze_open) == "table" then q.graze_open.why = why_left(obs, goal, state, goal.still > 8) end
-  -- A level from before 28 Dec may be a pet's: with no ground reached, or none of the kind met there, it is forgotten until
-  -- one of the kind is seen in the wild.
-  local kind = state ~= "crowd" and goal.kind and q.spots[goal.kind]
+  local why = why_left(obs, goal, state, goal.still > 8)
+  if type(q.graze_open) == "table" then q.graze_open.why = why end
+  -- A level from before 28 Dec may be a pet's: with none of the kind met there, the way too long or among such as are over
+  -- us, it is forgotten until one of the kind is seen in the wild. Not where there was no way at all: that says something
+  -- of the place we stand on. Naxfay, on a ship's deck (28 Dec, 04:59), forgot the bears and owls of Ashenvale one by one.
+  local kind = why ~= "crowd" and why ~= "no way" and why ~= "no step made" and goal.kind and q.spots[goal.kind]
   if kind and not kind.wild and kind.level then
     wb.log(string.format("level %d of %s not proven in the wild: no hunting ground until one is seen", kind.level, tostring(kind.name)))
     kind.level = nil
