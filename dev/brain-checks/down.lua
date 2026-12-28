@@ -20,6 +20,7 @@ local function fresh(w)
     walkable = function(x, y, z, r)
       r = r or 8
       if on_cap(x, y) and math.abs(z - 30) <= r then return x, y, 30 end
+      if W.arch and math.abs(z - W.arch) <= r then return x, y, W.arch end
       if W.floor and math.abs(z) <= r then return x, y, 0 end
       return nil
     end,
@@ -33,7 +34,7 @@ local function fresh(w)
       return not on_cap(a + (x - a) * f, b + (y - b) * f)
     end,
     path = function(x, y, z) if W.hole then return { partial = z < 15, points = {} } end W.asked = (W.asked or 0) + 1 if W.asked % 2 == 1 then return nil, "planning" end return { partial = level(z) ~= level(W.z), points = {} } end,
-    path_from = function(fx, fy, fz, x, y, z) if W.hole then return { partial = true, points = {} } end return { partial = W.cut or level(fz) ~= level(z) or W.others == z, points = {} } end,
+    path_from = function(fx, fy, fz, x, y, z) if W.arch then return { partial = false, points = {} } end if W.hole then return { partial = true, points = {} } end return { partial = W.cut or level(fz) ~= level(z) or W.others == z, points = {} } end,
     auras = function() return W.hover and { { spell = 31719 } } or {} end,
     spell = function(i) return { auras = { i == 31719 and 201 or 0, 0, 0 } } end,
     step = function(x, y, z) W.steps = (W.steps or 0) + 1 W.sink = { x = x, y = y, z = z } return true end,
@@ -126,4 +127,11 @@ fresh() memory.perched = { goal = 3 } memory.height = "x" tick(8)
 expect(memory.perched == nil, "kept of another shape: no error", "")
 fresh() tick(8) W.z = 30 tick(8) W.combat, W.z, W.x = false, 0, 40 tick(40)
 expect(W.jumps == 0 and memory.perched == nil, "on the floor by other means: forgotten", lines())
+-- Razorfen Kraul's bridge, 2026-12-28 04:05:31: 34 yards over the floor, the bridge's crown 3.7 over the feet; from below a way leads up again (958 yards).
+fresh({ x = 30, z = 38, arch = 37.7 }) tick(8) W.z = 34 tick(40)
+expect(W.z == 34 and not W.steps and W.jumps == 0 and not W.held and lines():find("on an arch, we stand", 1, true) and #W.said == 1, "under the crown of an arch: not let down, said once", W.z .. " " .. lines())
+fresh({ x = 30, z = 12, arch = 37.7 }) memory.perched = "thrown" tick(1)
+expect(W.held, "a ledge farther over us than the floor below: in the air, down", lines())
+fresh({ x = 30, z = 38, arch = 37.7, hover = true }) tick(8) W.z = 34 tick(4)
+expect(not lines():find("on an arch", 1, true), "held up by a spell under such a ledge: as before", lines())
 if bad > 0 then error("failed: " .. bad, 0) end
