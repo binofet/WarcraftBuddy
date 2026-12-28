@@ -110,4 +110,60 @@ expect(not scene(60, { barred = true, dead = false, mana = 400 }) and released()
 at = scene(60, { stuck = true })
 expect(at and has("no step on the way out: we stay") and memory.branch ~= "out of a combat with nobody", "no step taken: we stay", all())
 expect(scene(60, { memory = "x" }), "memory of another shape: no error", all())
+-- All of us at the leader's word: the same one waited for twice in vain (Paxdan's five,
+-- Scholomance, 2026-12-28 02:59:53 to 03:21:05). It is in view for four seconds of every 28.
+local function vain(opt)
+  local first, map, words = nil, 289, 0
+  local lead = opt.who == nil
+  base(opt.who or "Degdan", {
+    spell_count = function() return 1 end, uses = function() return {} end, on_mount = function() return false end,
+    path = function(x) if opt.no_way or math.abs(x - 182.3) > 1 then return nil, "no path" end return { points = OUT, length = 90, partial = true } end,
+  })
+  memory.phase, memory.stop, memory.since, memory.on_map, memory.arrived, memory.arrived_time = "ready", 2, 50000, 289, 0, 0
+  memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {}, vain = opt.vain }
+  memory.in_vain, memory.kept_all = opt.memory, opt.memory
+  for t = 1, opt.ticks or 400 do
+    local o = obs_of(50000 + t, lead and ME or "0000000000000402", lead and 1 or 8, { x = 239, y = 184, z = 110, map = map, moving = first ~= nil, power_type = lead and 1 or 0, power = 1000, level = 60,
+                                                                                in_combat = map == 289, free_slots = 5 })
+    local round = t % 112
+    if lead and round >= 20 and round < 36 then
+      local health = opt.hurt and 7000 - t or 6791
+      o.units[1] = { guid = "F1300028ED000140", entry = 10477, name = "Scholomance Necromancer", x = 239, y = 210, z = 110, distance = 26, level = 59, health = health, max_health = 7107, hostile = true,
+                     target = ME, unit_flags = 0x80000, in_view = true, reach = 1.5, facing = 0, moving = false, casting_spell = 0 }
+      if opt.two then o.units[2] = {} for k, v in pairs(o.units[1]) do o.units[2][k] = v end o.units[2].guid = "F1300028ED000141" end
+    end
+    for i, n in ipairs({ "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      if n ~= (opt.who or "Degdan") then
+        o.party[#o.party + 1] = { name = n, guid = n == "Degdan" and ME or string.format("%016X", 0x3FF + i), unit = 100 + i, in_view = true, online = true, distance = 4, x = o.x - 3, y = o.y, z = 110,
+                       health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 60, dead = false }
+      end
+    end
+    memory.now = o.time
+    if lead then for _, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do on_message(n, string.format("hi 289 %s 0 0 0 1 0 0 - 0", n == "Degmir" and "healer" or "damage")) end
+    else
+      on_message("Degdan", "hi 289 tank 0 0 0 1 0 0 - 0")
+      on_message("Degdan", "st ready 289 239.0 184.0 110.0 none 0 0 0 none 0 0 0")
+      if t == 20 then on_message(opt.from or "Degdan", "all out") end
+    end
+    decide(o)
+    if not first and memory.branch == "out of a combat with nobody" then first = t end
+    if first and t > first + 12 then map = 0 end
+  end
+  for _, w in ipairs(told) do if string.find(w, ": all out", 1, true) then words = words + 1 end end
+  return first, words
+end
+local n
+at, n = vain({})
+expect(at and at > 148 and at < 200 and n == 4, "the same one waited for twice in vain: all of us out, the four are told", tostring(at) .. " " .. tostring(n) .. " " .. all())
+expect(has("waited for twice in vain") and has("all of us: out by the portal"), "and said", all())
+expect(has("in combat no more: in again"), "outside: in again", all())
+expect(not vain({ hurt = true }), "it loses health: a fight like any other", all())
+expect(not vain({ two = true }), "two of them: a fight like any other", all())
+expect(not vain({ vain = { ["2"] = true } }), "not twice at one stop of a run", all())
+at, n = vain({ no_way = true })
+expect(not at and n == 0 and has("no free way out, we go on as before"), "no way out: nobody is sent", tostring(n) .. " " .. all())
+at = vain({ who = "Degzan", ticks = 60 })
+expect(at and at < 24, "one of the four goes at the leader's word, full of mana", tostring(at) .. " " .. all())
+expect(not vain({ who = "Degzan", from = "Degbel", ticks = 60 }), "not at another's", all())
+expect(vain({ memory = "x" }), "memory of another shape: no error", all())
 if bad > 0 then error("failed: " .. bad) end

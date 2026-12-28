@@ -10,6 +10,12 @@
 -- Only who needs it: a raiser with one of ours dead, or one who would sit down to drink.
 -- Where others would notice us on the way, or there is none on foot, the dead get the word
 -- to release instead: their way back is as long.
+-- And all of us, at the leader's word, where the same one is fought again and again and
+-- nothing comes of it: it stands out of sight and does not come, we wait for it round the
+-- corner, the fight is over, we go on, see it, and wait again. (Paxdan's five, Scholomance,
+-- 28 Dec 2026, 02:59:53 to 03:21:05: a Necromancer left over from the fight before, every
+-- 28 seconds, 46 fights and not a blow. Out by hand at 03:22:35, combat was over.) Waited for
+-- twice in vain, nothing it has lost, nobody else in either fight: the third is not begun.
 local field = include("field")
 local M = {}
 local DRINK = 0.72    -- of the mana: under it we drink out of a fight (camp.lua, consume)
@@ -23,22 +29,57 @@ local function dead_of(obs)
   return list
 end
 
--- True while we walk out. `raises`: we know a spell that raises; `stays`: the one all wait by
+-- The leader, every tick: fights with one alone that end with its health untouched, in a row.
+local OVER = 16       -- ticks without a foe: the fight is over (party.lua)
+function M.watch(obs, foes)
+  local v = memory.in_vain
+  if type(v) ~= "table" or type(v.n) ~= "number" then v = { n = 0 } memory.in_vain = v end
+  if #foes > 0 then
+    local u = foes[1]
+    if v.guid ~= u.guid or #foes > 1 then v.guid, v.n, v.health, v.spoilt = u.guid, 0, u.health or 0, #foes > 1 or nil end
+    if not v.fights then v.health = u.health or 0 end
+    if (u.health or 0) < (v.health or 0) then v.spoilt = true end
+    v.fights, v.last = true, obs.tick
+  elseif v.fights and (type(v.last) ~= "number" or obs.tick < v.last or obs.tick - v.last >= OVER) then
+    v.n = v.spoilt and 0 or v.n + 1
+    v.fights, v.spoilt = nil, nil
+  end
+  if not obs.in_combat then v.n = 0 end
+end
+
+-- The leader's word: all of us out.
+function M.heard(peer, text, leader)
+  if text ~= "all out" then return false end
+  if peer == leader then memory.kept_all = memory.now or 0 end
+  return true
+end
+
+-- True while we walk out. `tell`: the leader's voice to the others. `raises`: we know a spell that raises; `stays`: the one all wait by
 -- (tank, leader); `out()` takes the next step to the exit.
-function M.step(obs, here, foes, raises, stays, say, out)
+function M.step(obs, here, foes, raises, stays, say, out, tell)
   local k, h = memory.kept_in, memory.held_by
+  local all = type(memory.kept_all) == "number"
+  if all and (not obs.in_combat or obs.map ~= here.map or obs.time < memory.kept_all) then memory.kept_all, all = nil, false end
+  if tell and not all and #foes == 0 and obs.in_combat and type(memory.in_vain) == "table" and (tonumber(memory.in_vain.n) or 0) >= 2 then
+    local run = type(memory.run) == "table" and memory.run or {}
+    if type(run.vain) ~= "table" then run.vain = {} end
+    if not run.vain[tostring(memory.stop or 0)] then all = true end   -- once for a stop in a run (Thrall)
+  end
+  if all and type(h) ~= "table" then h = { since = obs.tick } end
   if type(k) ~= "table" then k = {} end
-  if obs.map ~= here.map or not obs.in_combat or #foes > 0 or obs.dead or obs.ghost or type(h) ~= "table" or type(h.since) ~= "number" or h.said ~= "none" or obs.tick < h.since then
+  if obs.map ~= here.map or not obs.in_combat or #foes > 0 or obs.dead or obs.ghost or type(h) ~= "table" or type(h.since) ~= "number" or not all and h.said ~= "none" or obs.tick < h.since then
     if k.on and obs.map ~= here.map then say(obs, "out by the portal, " .. (obs.in_combat and "still in combat" or "in combat no more") .. ": in again") end
     memory.kept_in = nil
     return false
   end
   memory.kept_in = k
-  if k.over then return false end
+  if k.over and not (all and not k.all) then return false end
+  if all and not k.all then k.all, k.over, k.way = true, nil, nil end
+  if all then stays = false end
   local dead = dead_of(obs)
   local raise = raises and #dead > 0
   if not k.on then
-    if not raise and not (not stays and obs.power_type == 0 and obs.power < obs.max_power * DRINK) then return false end
+    if not raise and not all and not (not stays and obs.power_type == 0 and obs.power < obs.max_power * DRINK) then return false end
     if not here.exit then k.over = true return false end
     -- The way, asked from where we stand until it is answered; again once we stand elsewhere.
     if type(k.from) ~= "table" or field.gap(obs, k.from) > 3 then k.from, k.way = { x = obs.x, y = obs.y }, nil end
@@ -51,13 +92,18 @@ function M.step(obs, here, foes, raises, stays, say, out)
     end
     local yards = k.way and k.way.length or field.gap(obs, here.exit)
     local kept = (obs.tick - h.since) / 4
-    if kept < 2 * yards / ((obs.run_speed or 0) > 0 and obs.run_speed or 7) then return false end
+    if not all and kept < 2 * yards / ((obs.run_speed or 0) > 0 and obs.run_speed or 7) then return false end
     local free = k.way and true or false
     if free then
       local others = field.others(obs, {})
       for i, p in ipairs(k.way.points) do
         if i > 1 and field.to_spare(obs, others, { x = p[1], y = p[2], z = p[3] }) <= 0 then free = false end
       end
+    end
+    if all and tell then
+      memory.run.vain[tostring(memory.stop or 0)] = true
+      say(obs, string.format("waited for twice in vain, and it holds us in combat: %s", free and "all of us out by the portal and in again" or "no free way out, we go on as before"))
+      if free then memory.kept_all = obs.time tell("all out") end
     end
     if not free then
       k.over = true
@@ -68,7 +114,7 @@ function M.step(obs, here, foes, raises, stays, say, out)
     end
     k.on, k.still = true, 0
     say(obs, string.format("kept in combat %.0f s by nobody in view, %s: out by the portal and in again, %.0f yards", kept,
-                           raise and #dead .. " to raise" or string.format("mana at %.0f%%", obs.power / math.max(obs.max_power, 1) * 100), yards))
+                           all and "all of us" or raise and #dead .. " to raise" or string.format("mana at %.0f%%", obs.power / math.max(obs.max_power, 1) * 100), yards))
   end
   local held = obs.rooted or include("class").helpless(obs) or obs.moving or field.gap(obs, here.exit) < 8
   k.still = held and 0 or (tonumber(k.still) or 0) + 1

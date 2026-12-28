@@ -9626,9 +9626,11 @@ function decide(obs)
   if #foes > 0 and here and obs.map == here.map then include("bystander").calm(obs, foes) end   -- those who sit quiet beside it
   if here and obs.map == here.map and
      include("held_by").step(obs, foes, role ~= "healer" and shooter(obs), combat.fight, say, role == "healer") then memory.branch = "what holds us in combat" return end
+  if leading and party and here and obs.map == here.map then include("kept_in").watch(obs, foes) end
   if here and party and not party.escort and not party.once and
      include("kept_in").step(obs, here, foes, raise.can(obs.class) and raise.known(obs.class), leading or role == "tank", say,
-                             function() through(obs, here.exit, here.stops[1], "out of a combat with nobody") end) then
+                             function() through(obs, here.exit, here.stops[1], "out of a combat with nobody") end,
+                             leading and function(text) for i = 2, #party do wb.tell(party[i], text) end end or nil) then
     memory.waited = obs.tick
     memory.branch = "out of a combat with nobody"
     return
@@ -9738,6 +9740,7 @@ function on_message(peer, text)
   if party and include("crossing").heard(peer, text, party[1], data.instances) then return end
   if party and (include("far_body").heard(peer, text) or include("fetch").heard(peer, text, party[1]) or include("sneaks").heard(text) or include("wakeful").heard(text)) then return end
   if party and include("soulstone").heard(peer, text) then return end
+  if party and include("kept_in").heard(peer, text, party[1]) then return end
   if party and include("key_holder").heard(peer, text, party[1]) then return end
   if party and include("boss_body").heard(peer, text, memory.now) then return end
   if words[1] == "by" and party and tonumber(words[2]) then
