@@ -3376,6 +3376,16 @@ function member_fight(obs, foes, role, orders)
       end
       coming = true
     end
+    -- A walk begun up to an enemy ends once one is on us: we strike nothing now, and both
+    -- lines below let a walk go on. (Hoxmir, Scholomance, 28 Dec 2026, 00:40:15 to 00:40:20,
+    -- from the recording: judged a Necrolyte forty yards off, it aimed back, and the class
+    -- file's walk to it ran on for five seconds, 32 yards, twenty-two of them beyond the
+    -- tank; three of the five were dead soon after.)
+    local to = memory.closing_on
+    if lead and on_me and obs.moving and type(to) == "table" and to.asked and memory.walk_ended ~= to.asked and memory.approach_to == to.guid then
+      memory.walk_ended = to.asked   -- once for each walk
+      wb.stop()
+    end
     if lead and not coming and (lead.distance > (aloof and 39 or 28) or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
@@ -3495,7 +3505,11 @@ function member_fight(obs, foes, role, orders)
   -- is his (#510) (Thrall: a boss, or one that will not come, 21 yards out).
   local tank_on = lead and type(lead.x) == "number" and type(target.x) == "number" and
                   (field.gap(target, lead) <= 8 or target.target == lead.guid and field.gap(target, lead) <= 10)
-  if anchor and type(anchor.x) == "number" and type(target.x) == "number" and target ~= on_me and not tank_on and field.gap(target, anchor) > 20 then
+  -- One that has us for its target is ours only where it can strike us by hand (the
+  -- game's own reach: both bodies and 4/3 yards, five at least). One that shoots at us
+  -- from afar is no reason to walk out to it.
+  local bites = target == on_me and target.distance <= math.max(5, (type(target.reach) == "number" and target.reach or 1.5) + 1.5 + 4 / 3)
+  if anchor and type(anchor.x) == "number" and type(target.x) == "number" and not bites and not tank_on and field.gap(target, anchor) > 20 then
     -- A ranged one shoots it from our ground (within 20 yards of the anchor,
     -- 30 yards' reach): what we must not do is walk out, not shoot out.
     local ranged = shooter(obs)
@@ -3517,6 +3531,7 @@ function member_fight(obs, foes, role, orders)
     end
     memory.held_off = obs.tick
     if not other then
+      if wb.pet and wb.pet() and memory.pet_on then wb.pet_follow() memory.pet_on = nil end   -- nor our pet
       local spot = stand_spot(obs, anchor, role)
       if not obs.casting_spell and not near(obs, spot, 3) then go(obs, spot) end
       return
