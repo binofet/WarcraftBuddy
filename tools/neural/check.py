@@ -512,4 +512,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert own["caught"] > 0.9 * own["refused"] and own["good_withheld"] < 0.1 * (60 - own["refused"]), (own, report["tune_loss"])
     assert [v["open_match"] for v in report["lost"].values()] == [1, 1], report["lost"]
     serve.Adviser(policy, sys.argv[1], device="cpu", refusal=out)            # The service takes it as it is.
+# The threshold: own presses here are refused one time in four; of the advised, in the order of their odds, the first
+# four are refused that often and the first five no longer.
+odds, no = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.9, 0.9, 0.9, 0.9]), np.array([0, 1, 0, 0, 1, 1, 1, 0, 0, 0], bool)
+assert refusal.threshold(odds, no, np.arange(10) < 6) == 0.4
+assert refusal.threshold(odds, no, np.zeros(10, bool)) == refusal.LIKELIER_THAN_NOT
+assert refusal.threshold(odds[1:], no[1:], np.arange(9) < 1) == 0.0               # Not even the safest is good enough: all is withheld.
 print("refusal.py learns which presses the server refuses, and is scored on a match it never saw")

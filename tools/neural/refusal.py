@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Trains the head that predicts whether the server will refuse a press (model.Refusal), for serve.py --refusal.
 
-    refusal.py <recordings> <dbc folder> <policy.pt> <out.pt> --hold-out N [--also <recordings>]...
+    refusal.py <recordings> <dbc folder> <policy.pt> <out.pt> --hold-out N [N ...] [--also <recordings>]...
 
 Every press the server answered is an example: the frame before it, the spell, the target, and whether it was
-refused (a cast that began and was cut short was not). The body starts from the policy's. Match N of <recordings>,
-counted as train.py counts them, is held out and scored; every tenth 30 s block of the other matches chooses the
-epoch. --also adds older recordings to learn from, whole; none of their matches is scored.
-Advice is withheld when a refusal is likelier than not, so there is no threshold to tune on anything.
+refused (a cast that began and was cut short was not). The body starts from the policy's. The matches N of
+<recordings>, counted as train.py counts them, are held out and scored; every tenth 30 s block of the others chooses
+the epoch. --also adds older recordings to learn from, whole; none of their matches is scored.
+What is withheld: of the advised presses in those blocks, the likeliest refusals, until the rest was refused no more
+often than the characters' own presses there. Without advised presses to learn from: what is likelier refused than not.
 """
 import argparse
 import glob
@@ -79,9 +80,20 @@ def gather(folder):
     return {k: np.concatenate([r[k] for r in recs]) for k in recs[0]}, lost
 
 
-def verdict(p, refused):
-    """What withholding every press of odds over LIKELIER_THAN_NOT would have done."""
-    veto = p > LIKELIER_THAN_NOT
+def threshold(p, refused, advised):
+    """The highest odds of a refusal at which the advised presses up to it were refused no more often than own ones."""
+    if not advised.any() or advised.all():
+        return LIKELIER_THAN_NOT
+    own = refused[~advised].mean()
+    order = np.argsort(p[advised], kind="stable")
+    share = np.cumsum(refused[advised][order]) / np.arange(1, len(order) + 1)
+    fine = np.flatnonzero(share <= own)
+    return float(p[advised][order][fine[-1]]) if len(fine) else 0.0
+
+
+def verdict(p, refused, limit):
+    """What withholding every press of odds over limit would have done."""
+    veto = p > limit
     kept = ~veto
     return dict(presses=len(p), refused=int(refused.sum()), caught=int((veto & refused).sum()), good_withheld=int((veto & ~refused).sum()),
                 refused_share=float(refused.mean()) if len(p) else None, expected_share=float(p.mean()) if len(p) else None,
@@ -91,7 +103,7 @@ def verdict(p, refused):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("recordings"), ap.add_argument("dbc"), ap.add_argument("policy"), ap.add_argument("out")
-    ap.add_argument("--hold-out", type=int, required=True, help="which match of <recordings> to hold out, as train.py counts them")
+    ap.add_argument("--hold-out", type=int, nargs="+", required=True, help="which matches of <recordings> to hold out, as train.py counts them")
     ap.add_argument("--also", action="append", default=[], help="older recordings to learn from as well")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=512)
@@ -99,9 +111,9 @@ def main():
     args = ap.parse_args()
     torch.manual_seed(args.seed), np.random.seed(args.seed)
     d, lost = gather(args.recordings)
-    test = d["match"] == args.hold_out
+    test = np.isin(d["match"], args.hold_out)
     if test.all() or not test.any():
-        raise SystemExit(f"cannot hold out match {args.hold_out}: presses per match {np.bincount(d['match']).tolist()}")
+        raise SystemExit(f"cannot hold out matches {args.hold_out}: presses per match {np.bincount(d['match']).tolist()}")
     parts, losses = [d], {args.recordings: lost}
     for folder in args.also:
         more, losses[folder] = gather(folder)
@@ -137,7 +149,7 @@ def main():
         net.train()
         return out
 
-    best, course = (1e9, None, 0), []
+    best, course = (1e9, None, 0, 0.0), []
     for epoch in range(args.epochs):
         net.train()
         for i in torch.as_tensor(np.random.permutation(fit)).split(args.batch):
@@ -147,17 +159,20 @@ def main():
         p = torch.as_tensor(odds(np.flatnonzero(tune)))
         course.append(float(F.binary_cross_entropy(p, y[tune])))
         if course[-1] < best[0]:
-            best = (course[-1], {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch)
+            best = (course[-1], {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch,
+                    threshold(p.numpy(), d["refused"][tune], d["advised"][tune]))
     net.load_state_dict(best[1])
+    limit = best[3]
     p, refused, advised, cls = odds(np.flatnonzero(test)), d["refused"][test], d["advised"][test], d["o"]["unit_class"][test]
     report = dict(recordings=args.recordings, also=args.also, policy=args.policy, held_out=args.hold_out, fit_presses=len(fit),
                   fit_refused=int(d["refused"][fit].sum()), fit_advised=int(d["advised"][fit].sum()), lost=losses, tune_loss=course,
-                  best_epoch=best[2], held_out_own=verdict(p[~advised], refused[~advised]), held_out_advised=verdict(p[advised], refused[advised]),
-                  by_class={int(c): verdict(p[cls == c], refused[cls == c]) for c in np.unique(cls)})
+                  best_epoch=best[2], threshold=limit, held_out_own=verdict(p[~advised], refused[~advised], limit),
+                  held_out_advised=verdict(p[advised], refused[advised], limit), likelier_than_not=verdict(p[advised], refused[advised], LIKELIER_THAN_NOT),
+                  by_class={int(c): verdict(p[cls == c], refused[cls == c], limit) for c in np.unique(cls)})
     # One file, last: whoever waits for it finds a whole one.
     with open(os.path.splitext(args.out)[0] + ".json", "w") as f:
         json.dump(report, f, indent=1)
-    torch.save(dict(model=net.state_dict(), names=list(saved["names"]), sight=sight, threshold=LIKELIER_THAN_NOT), args.out)
+    torch.save(dict(model=net.state_dict(), names=list(saved["names"]), sight=sight, threshold=limit), args.out)
     print(json.dumps(report, indent=1))
 
 

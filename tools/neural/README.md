@@ -14,7 +14,7 @@ On a machine with two GPUs, train and serve on GPU 0, the RTX 4090. Prefix comma
 | `features.py` | Turns recorded or live observations into model inputs. |
 | `model.py` | The policy network. |
 | `train.py <recordings> <dbc> <out> [--hold-out N] [--leave-out list]` | Behaviour cloning of the Lua ability choice. Whole matches are held out. |
-| `refusal.py <recordings> <dbc> <policy.pt> <out.pt> --hold-out N [--also folder]` | The refusal head for `serve.py --refusal`: which presses will the server refuse? Scored on a match held out. |
+| `refusal.py <recordings> <dbc> <policy.pt> <out.pt> --hold-out N… [--also folder]` | The refusal head for `serve.py --refusal`: which presses will the server refuse? Scored on matches held out; withholds advice until the rest is refused no more often than own presses. |
 | `serve.py <policy.pt> <dbc> <socket> [--minutes M]` | The advice service a character's brain asks (`brain input advice <socket>`). `--arms SEED --log <folder>`: on or off per life by coin, every choice logged; `--draw SHARE`: some choices drawn from the net's odds. |
 | `arms.py` | The coin and the log behind `--arms`; `arms.read(folder)` gives the lives and the choices. |
 | `arms_run.py <folder> <recordings> <policy.pt> <dbc> --names FILE --matches N` | A whole run of advice by coin, unattended: service, recordings, stops for harm, everything switched off at the end. |
