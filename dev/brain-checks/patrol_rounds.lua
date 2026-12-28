@@ -135,6 +135,34 @@ end
 local n, lines = alone(3)
 expect(n > 200 and n <= 360 and lines <= 2, "waited for, ninety seconds at most, said twice at most", n .. " " .. lines)
 expect(alone(1) == 0, "one guard and a pack of two: not waited for")
+-- A pack that walks itself, eighteen yards to and fro: ninety seconds in all,
+-- not anew at each place (Scholomance, 2026-12-28 10:59 to 12:20). After a fight
+-- another place is another wait.
+do
+  memory = { run = { last_fight = 5 } }
+  for t = 1, 20 do
+    local o = { tick = 8 * t, units = {} }
+    for i = 1, 3 do o.units[i] = { guid = "g" .. i, x = t < 5 and 20 or 40, y = i, hostile = true, name = "Warden" } end
+    M.track(o, function() return true end)
+  end
+  local function walks(from, to)
+    local waited = 0
+    for t = from, to do
+      local r = {} for i = 1, 3 do r[i] = { guid = "g" .. i, x = 40, y = i, hostile = true, name = "Warden" } end
+      if t % 8 == 0 then M.track({ tick = t, units = r }, function() return true end) end
+      local there = math.floor(t / 20) % 2 == 1
+      local walking = { { guid = "p", x = there and 8 or 0, y = there and -16 or 0, name = "Pack" }, { guid = "q", x = 1, y = 0 } }
+      for _, l in pairs(memory.rounds) do if l.way[1] then l.way[1] = { x = 20, y = 1, tick = t - 100 } end end   -- passed again and again
+      if M.wait({ tick = t }, walking, function() end) then waited = waited + 1 end
+    end
+    return waited
+  end
+  local first = walks(161, 1200)
+  expect(first == 360, "a pack that walks: ninety seconds in all", first)
+  memory.run.last_fight = 300
+  local again = walks(1201, 1300)
+  expect(again > 50, "after a fight another place is another wait", again)
+end
 -- Three that circle the pack itself, once a minute at 23 to 29 yards (the
 -- Blood Furnace, 2026-12-25 20:25:30): waited for at every place of their
 -- round, the ninety seconds at most as ever.
