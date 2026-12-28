@@ -2197,13 +2197,18 @@ local function survey(obs, side)
 end
 
 -- Broken gear and no money to mend it: earn some where creatures are weaker than
--- we are; the young on the ground they began on. Ten minutes, then the quests
--- have their turn for as long: strength() already counts the broken gear.
+-- we are; the young on the ground they began on. With a finished quest in the log, which pays too, ten minutes, and then
+-- the quests have their turn for as long. Without one they brought nothing: Rakfay (48, 27 Dec) killed none in the turns of
+-- the quests at 17:12, 17:32 and one at 18:52, two or three in each of its own.
+-- What carries coin is not looked for: a beast of 40 to 49 has none, but what it drops sells for 1,006 copper in the middle,
+-- where a humanoid's coin and goods come to 819 (the public loot tables).
 local function earn(obs, side)
   if not (memory.errands and (memory.errands.broken or memory.errands.ragged)) then return false end
   local s = store()
   if not s.earning or obs.tick - s.earning >= 4800 then s.earning = obs.tick end
-  if obs.tick - s.earning > 2400 then return false end
+  if obs.tick - s.earning > 2400 then
+    for _, q in ipairs(obs.quests or {}) do if q.complete and not q.failed then return false end end
+  end
   local game = quest.game(obs)
   if game and engage(obs, game) then return true end
   if quest.graze(obs, walk, true) then return true end
@@ -2217,6 +2222,7 @@ local function earn(obs, side)
   end
   return quest.explore(obs, walk, home, 300)
 end
+M.earn = earn          -- for dev/brain-checks/earn_away.lua
 
 -- A step away from the nearest hostile within 40 yd that could hurt us, or from `from`: to a place 50 yd off, chosen
 -- once and walked to. It was "50 yd from the nearest", asked anew each tick: between two of them every step made the
