@@ -10161,6 +10161,7 @@ function on_input(text)
     local five, why = include("chance").order(text, data, me)
     if not five then error(why, 0) end
     party, leading, here = five, five[1] == me, data.instances[five.instance]
+    camp.tank = leading   -- as at the load above, which knew no party yet: a chance five's tank was none for the shops, its spare shield and sword goods
     memory.heard, memory.stop, memory.run, memory.phase = {}, 1, { n = 0 }, nil
     camp.run_drinks = 20 + 10 * #here.stops
     wb.log("DG party by word: " .. table.concat(five, " ") .. ", " .. five.instance .. (leading and "; we lead" or ""))
