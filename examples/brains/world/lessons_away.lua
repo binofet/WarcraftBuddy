@@ -198,7 +198,9 @@ function M.step(obs, m, d, start)
     local npc = f.tries < TRIES and d.teacher(obs, m)
     if npc then
       m.job = { entry = npc.entry, since = obs.tick, wanted = { train = "trip" }, name = wb.creature_name(npc.entry),
-                trip = { at = obs.tick, level = obs.level, role = m.trip_for } }
+                trip = { at = obs.tick, level = obs.level, role = m.trip_for, flew = true } }
+      -- (flew: set down here by the ship, so what can be walked in the trip's time is worth it. Valgor, landed at Menethil,
+      -- dropped the trainer in Ironforge for "7645 yards on foot" and walked past him to Stormwind, 27 Dec.)
       wb.log(string.format("lessons away: to %s, %.0f yd", m.job.name or npc.entry, math.sqrt((npc.x - obs.x) ^ 2 + (npc.y - obs.y) ^ 2)))
       return true
     end

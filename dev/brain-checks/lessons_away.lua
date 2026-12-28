@@ -100,6 +100,7 @@ W.x, W.y = 1269, -4899 run(20)
 expect(not has("landed"), "aboard, on the other map: not landed yet", all())
 W.x, W.y, W.aboard = 1331, -4649, nil memory.life.ride = nil run(5)
 expect(has("landed") and memory.errands.job and memory.errands.job.entry == FAR_TEACHER, "set down: to the one nearest the tower", all())
+expect(memory.errands.job.trip.flew, "set down by the ship: what can be walked in the time is worth it, as after a flight (training_trip.lua)")
 
 -- When nobody sails.
 world({ shut = true }) expect(not run(200, far), "the gate shut: nobody", all())
