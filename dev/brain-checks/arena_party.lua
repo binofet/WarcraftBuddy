@@ -33,7 +33,16 @@ wb = setmetatable({
   spell = function(id) return id == 5 and { effects = { 6, 0, 0 }, auras = { 56, 0, 0 } } or nil end,
   items = function() return me.bag end, item = function() return {} end,
   equip = function(g, slot) for _, i in ipairs(me.bag) do if i.guid == g then i.worn = true if i.entry == 23323 then me.wears = i.entry else me.on = (me.on or "") .. i.entry .. " " me.held_at = { x = me.x, y = me.y, at = now } end end end end,
-  invite = function(n) me.invited = (me.invited or 0) + 1 me.invitee = n end,
+  invite = function(n)
+    me.invited = (me.invited or 0) + 1 me.invitee = n
+    for _, c in ipairs(all) do if c.name == n then
+      local was, kept = me, memory
+      me, memory, c.asked_by = c, c.memory, was
+      c.on_invite(was.name)
+      me, memory = was, kept
+    end end
+  end,
+  accept_invite = function() me.with, me.asked_by.with = me.asked_by, me end,
   use_item = function(g)
     for k, i in ipairs(me.bag) do
       if i.guid == g then
@@ -70,7 +79,7 @@ local function guest(name, class, bag, input)
   for k, b in ipairs(bag or {}) do c.bag[k] = { guid = name .. k, entry = b[1], count = b[2] } end
   me, memory = c, c.memory
   assert(loadfile(BRAINS .. "/world/party.lua"))()
-  c.decide, c.input = decide, on_input
+  c.decide, c.input, c.on_invite = decide, on_input, on_invite
   if input then c.input(input) end
   all[i] = c
   return c
@@ -96,7 +105,7 @@ local function run(seconds)
       for _, o in ipairs(all) do
         if o ~= c then
           local free = ffa and o.y < 332 and o.y > 200
-          units[#units + 1] = { guid = o.guid, is_player = true, hostile = free or i % 2 ~= (tonumber(o.guid, 16)) % 2, ffa = free, dead = o.dead, x = o.x, y = o.y, distance = dist(o, c) }
+          units[#units + 1] = { guid = o.guid, is_player = true, hostile = free or i % 2 ~= (tonumber(o.guid, 16)) % 2, ffa = free, dead = o.dead, in_party = c.with == o, x = o.x, y = o.y, distance = dist(o, c) }
         end
       end
       if stranger == c then units[#units + 1] = { guid = "wolf", hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
@@ -268,6 +277,29 @@ expect(without and next_call and next_call.at - without.at < 1 and not said("par
 tell(anna, "stop")
 gives = true
 run(60)
+
+-- A client that knows the sidecar: the runner-up is asked into the group, takes the seat, and is driven round.
+for _, c in ipairs(all) do for k = #c.bag, 1, -1 do if c.bag[k].entry > 41000 then table.remove(c.bag, k) end end c.knows, c.with = nil, nil end
+wb.ride_with = function(g) local d = by_guid(g) if d.rides and d.with == me and dist(d, me) <= 5.5 then me.seat = d end end
+wb.riding_with = function() if me.seat and not me.seat.rides then me.seat = nil end return me.seat and me.seat.guid end
+lines = {}
+tell(anna, "begin all")
+local both, sat_at
+for _ = 1, 16 * 60 do
+  run(1)
+  for _, c in ipairs(all) do if c.seat then sat_at = sat_at or now c.x, c.y = c.seat.x, c.seat.y end end
+  if said("the evening is over", "Anna") then break end
+end
+local crowned_at, last_out = said("party: crown", "Anna"), nil
+for _, l in ipairs(lines) do local who = string.match(l.text, "referee: all%d+: (%a+) out") if who then last_out = who end end
+both = said("party: lap of honour with ")
+expect(both and string.lower(string.match(both.text, "with (%a+)")) == string.lower(last_out or "") and sat_at and sat_at <= both.at + 1, "where the client can, the runner-up rides along on a second lap", both and both.text)
+local seated = 0
+for _, c in ipairs(all) do if wb.riding_with and c.seat and c.seat.rides then seated = seated + 1 end end
+expect(seated == 0, "and nobody is left in the sidecar", seated)
+wb.ride_with, wb.riding_with = nil, nil
+for _, c in ipairs(all) do c.with, c.seat = nil, nil end
+run(30)
 
 tell(anna, "begin all")
 run(1)
