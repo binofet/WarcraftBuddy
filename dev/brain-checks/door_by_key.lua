@@ -91,6 +91,7 @@ for _, entry in ipairs({ 157923, 161462, 161516 }) do
   expect(door == 0, entry .. " without the key: not pressed", text)
   local door2, lock2, text2 = depths(entry, KEY, true)
   expect(door2 == 0, entry .. " with the key: the door itself not pressed", text2)
-  expect(lock2 > 0, entry .. " with the key: the Shadowforge Lock is used", text2)
+  if entry == 157923 then expect(lock2 == 0, "the Giant Doors themselves are no wall: no walk to the lock for them", text2)
+  else expect(lock2 > 0, entry .. " with the key: the Shadowforge Lock is used", text2) end
 end
 if bad > 0 then error("failed: " .. bad) end
