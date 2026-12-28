@@ -4686,6 +4686,7 @@ int main() {
 
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
+  test_ride_along();
   test_primitives();
   test_srp6_roundtrip();
   test_realm_list();
@@ -4697,7 +4698,6 @@ int main() {
   test_carry_while_walking();
   test_mover();
   test_deck_walk();
-  test_ride_along();
   test_caster();
   test_trade_cast();
   test_auras_and_combat();
