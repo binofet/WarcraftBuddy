@@ -17,6 +17,11 @@
 
 local M = {}
 
+-- Where one steps onto a zeppelin, in the ship's own frame: two steps inside the opening of its rail, one on each side (all
+-- three are one model; the melee lead, 28 Dec, from the collision models and the stops in the client's data). A dock's
+-- `gate`: the place on the platform 1.5 yd before its edge, which reaches into that opening while the ship lies there.
+local PORT, STARBOARD = { -5.0, -2.0, -17.8 }, { -5.0, -14.0, -17.8 }
+
 M.ROUTES = {
   -- proven: the ways ridden once by order through this file and watched
   -- (Thrall): true for both, or "a" or "b" for the one leaving that end. Only
@@ -27,8 +32,10 @@ M.ROUTES = {
   -- route of another side, or of none, is never taken, even by order
   -- (Muradin's Elntok, allowed to ride, set off for the zeppelin).
   { name = "Undercity-Orgrimmar zeppelin", proven = true, side = "horde",
-    a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal" },
-    b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar" } },
+    a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal",
+      gate = { x = 2066.8, y = 290.2, z = 97.0, deck = PORT } },
+    b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar",
+      gate = { x = 1319.1, y = -4652.9, z = 53.9, deck = PORT } } },
   -- Spots on the decks, stood on by Muradin's aw (Elntok rode it by hand,
   -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven both
   -- ways by Thrall (#225): Theramore to Menethil by Elntok's ordered ride,
@@ -58,11 +65,15 @@ M.ROUTES = {
   -- first try and set down on the spot; the rides took 118 to 138 s, the longest
   -- wait was 134 s.
   { name = "Orgrimmar-Grom'gol zeppelin", proven = true, side = "horde",
-    a = { map = 1, x = 1354.0, y = -4642.6, z = 53.6, at = "Snurk's side of the tower in Orgrimmar" },
-    b = { map = 0, x = -12441.3, y = 215.0, z = 31.3, at = "Nez'raz's side of the tower at Grom'gol" } },
+    a = { map = 1, x = 1354.0, y = -4642.6, z = 53.6, at = "Snurk's side of the tower in Orgrimmar",
+      gate = { x = 1362.4, y = -4636.3, z = 53.9, deck = PORT } },
+    b = { map = 0, x = -12441.3, y = 215.0, z = 31.3, at = "Nez'raz's side of the tower at Grom'gol",
+      gate = { x = -12450.9, y = 218.9, z = 31.6, deck = STARBOARD } } },
   { name = "Undercity-Grom'gol zeppelin", proven = true, side = "horde",
-    a = { map = 0, x = 2054.6, y = 241.7, z = 99.9, at = "Hin Denburg's side of the tower in Tirisfal" },
-    b = { map = 0, x = -12417.8, y = 208.3, z = 31.3, at = "Squibby's side of the tower at Grom'gol" } },
+    a = { map = 0, x = 2054.6, y = 241.7, z = 99.9, at = "Hin Denburg's side of the tower in Tirisfal",
+      gate = { x = 2058.0, y = 237.8, z = 99.8, deck = PORT } },
+    b = { map = 0, x = -12417.8, y = 208.3, z = 31.3, at = "Squibby's side of the tower at Grom'gol",
+      gate = { x = -12408.2, y = 206.8, z = 31.6, deck = PORT } } },
 }
 
 M.allow = M.allow or {}
@@ -178,21 +189,24 @@ function M.resting(obs)
   return till ~= nil and obs.tick < till and till - obs.tick <= 7200
 end
 
--- Where to stand on the open deck, in the ship's own frame, by its entry: for the stream (without, wb.board puts us beside
--- one of the crew, and that was the galley of the Bravery). Between two of the crew on one deck, by the melee lead from the
--- published creature table (maps 588 and 591), so the height is right; a rail or a hatch may still be in the way. For one
--- told "on deck" (over_sea.lua) only, until each has been stood on and looked at.
+-- For one told "on deck" (over_sea.lua) only, until each has been stepped over and looked at: at a dock with a `gate` it
+-- waits there, boards into the opening and steps off to the gate. For the boats a place on the open deck, by the ship's
+-- entry (without, wb.board puts us beside one of the crew, and that was the galley of the Bravery): between two of the crew
+-- on one deck, by the melee lead from the published creature table, so the height is right; a rail or a hatch may be in the way.
 M.DECK = {
   [176310] = { 9.45, 4.05, 11.74 },      -- The Bravery
-  [164871] = { -5.20, -6.43, -17.60 },   -- The Thundercaller
 }
+-- Memory may hold a dock from before this rule: one without a gate.
+local function gate(dock)
+  return memory.on_deck == true and type(dock.gate) == "table" and type(dock.gate.deck) == "table" and dock.gate or nil
+end
 
 local function step(obs, route, walk)
   local r = store()
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
   if r.name ~= route.name or r.to_map ~= route.to.map then
     r.name, r.to_map, r.stage, r.since, r.tries = route.name, route.to.map, "going", obs.tick, 0
-    r.round, r.rounded, r.foot = nil, nil, nil
+    r.round, r.rounded, r.foot, r.no_gate = nil, nil, nil, nil
   end
   local riding = wb.riding()
   if riding then
@@ -205,7 +219,8 @@ local function step(obs, route, walk)
     if obs.map == route.to.map and apart(obs, route.to) < 80 then
       for _, t in ipairs(wb.transports()) do
         if t.guid == riding and t.waiting then
-          local ok, why = wb.alight(route.to.x, route.to.y, route.to.z)
+          local at = gate(route.to) or route.to
+          local ok, why = wb.alight(at.x, at.y, at.z)
           if obs.tick - (r.alight_said or -999) > 20 then
             r.alight_said = obs.tick
             wb.log("stepping off at " .. route.to.at .. (ok and "" or (": refused, " .. tostring(why))))
@@ -233,9 +248,11 @@ local function step(obs, route, walk)
   -- To the tower and up it, then wait beside the master. By the height too: by the ground plan alone the foot of the
   -- tower was near enough, and most waited there, 40 yd under the platform, and were set on the deck from the grass
   -- (1,298 of 1,436 lines from Zapetta's tower at height 55 to 59, she stands at 97; Larfay, 28 Dec 01:02). The stairs
-  -- are on the walking map, at all four towers. 12 yd of height, as travel.lua's walk takes for there.
+  -- are on the walking map, at all three towers. 12 yd of height, as travel.lua's walk takes for there.
   local high = route.from.z and obs.z and math.abs(route.from.z - obs.z) >= 12
-  if apart(obs, route.from) > 12 or high and not r.foot then
+  -- To step over a gate one stands at it: 2 yd, for a walk that ends within 1.5 (as travel.lua's to a portal).
+  local by = gate(route.from)
+  if apart(obs, route.from) > 25 or not r.foot and (high or by and apart(obs, by) > 2 or not by and apart(obs, route.from) > 12) then
     r.stage = "going"
     -- Beyond one route's reach (six tiles a side), by a stone within reach of
     -- both: Dundan and Dunhil at Camp Taurajo had "no way" to Frezza's tower.
@@ -248,7 +265,12 @@ local function step(obs, route, walk)
       if walk(obs, r.round, 25) == "going" then return "going" end
       r.round = nil                    -- There, or no way there either: the dock once more.
     end
-    if walk(obs, route.from, 6) == "going" then return "going" end
+    if by and not r.no_gate then                 -- Refused once, not asked again for this ride: two goals a tick undo each other.
+      local how = walk(obs, { map = route.from.map, x = by.x, y = by.y, z = by.z }, 1.5)
+      if how == "going" then return "going" end
+      r.no_gate = how ~= "there" or nil
+    end
+    if (not by or apart(obs, route.from) > 25 or high) and walk(obs, route.from, 6) == "going" then return "going" end
     if apart(obs, route.from) > 25 then
       local by = not r.rounded and way_round(obs, route.from)
       if by then
@@ -262,6 +284,7 @@ local function step(obs, route, walk)
       return "failed"
     end
     -- By the ground plan we are there: no way up for this once, so from the foot, as before.
+    if by and not high and apart(obs, by) > 2 then r.foot = true wb.log(string.format("no way to the gate of %s: waiting %.0f yd from it", route.from.at, apart(obs, by))) end
     if high then r.foot = true wb.log(string.format("no way up to %s: waiting at height %.0f, not %.0f", route.from.at, obs.z, route.from.z)) end
   end
   if r.stage ~= "waiting" then
@@ -272,8 +295,8 @@ local function step(obs, route, walk)
   local t = docked(obs, route.to)
   if t and obs.tick - (r.board_at or -999) > 20 then
     r.board_at, r.tries = obs.tick, r.tries + 1
-    local spot = memory.on_deck == true and M.DECK[t.entry]
-    if spot then wb.log(string.format("to the open deck of the %s, at %.1f %.1f %.1f on it", route.name, spot[1], spot[2], spot[3])) end
+    local spot = by and by.deck or memory.on_deck == true and M.DECK[t.entry]
+    if spot then wb.log(string.format("onto the deck of the %s, at %.1f %.1f %.1f on it", route.name, spot[1], spot[2], spot[3])) end
     local ok, why
     if spot then ok, why = wb.board(t.guid, spot[1], spot[2], spot[3]) else ok, why = wb.board(t.guid) end
     wb.log("boarding the " .. route.name .. (ok and "" or (": refused, " .. tostring(why))))
