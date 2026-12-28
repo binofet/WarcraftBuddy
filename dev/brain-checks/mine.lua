@@ -192,4 +192,25 @@ w.skills = { { id = 186, value = 1 } }
 memory.trades.want = { [182] = true }
 w.veins = { { guid = "h", x = w.x + 5, y = 0, name = "Tin", entry = 1732 } }
 expect(run(50) == 0, "a skill it has not: nothing", w.said[#w.said])
+-- A beginner in Herbalism goes on to where the next one grows, and begins without seeing one; with its first rank full it does not.
+do
+  local plants = {}
+  for i = 1, 4 do plants[i] = { guid = "p" .. i, x = 150 * i, y = 0, name = "Peacebloom", entry = 1618 } end
+  local function beginner(value, max)
+    local v = {}
+    for i, p in ipairs(plants) do v[i] = { guid = p.guid, x = p.x, y = p.y, name = p.name, entry = p.entry } end
+    fresh({ veins = v })
+    local lock = wb.lock
+    wb.lock = function(e) return e == 1618 and { ways = { { lock_type = 2, skill = 1 } } } or lock(e) end
+    wb.object_spawns = function(e) return e == 1618 and plants or e == 1731 and { { x = 60, y = 0, z = 0 } } or {} end
+    memory = { trades = { want = { [182] = true } }, mine = { mined = 0, tried = {}, kinds = { [1731] = "Copper Vein" } } }
+    w.skills = { { id = 182, value = value, max = max } }
+    run(2400)
+    return #w.used
+  end
+  expect(beginner(1, 75) == 4 and said("picked, 4 so far") and not said("Copper"), "a beginner: from plant to plant, the first not in sight; no vein, which it cannot work", #w.used .. " " .. table.concat(w.said, "; "))
+  expect(beginner(75, 75) == 0, "its first rank full: only what is in sight", #w.used)
+  expect(beginner(80, 150) == 0, "and so with the second", #w.used)
+  expect(errors == errors_before, "no error", errors)
+end
 if bad > 0 then error(bad .. " wrong") end

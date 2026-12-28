@@ -360,6 +360,11 @@ end
 -- { ["entry"] = true }: what came of things we broke up.
 function M.bits() return store().bits end
 
+-- Within the first rank of it, whose ceiling is 75, and not yet at that.
+function M.novice(line)
+  local f = M.skill(line)
+  return f ~= nil and f.max > 0 and f.max <= 75 and f.value < f.max
+end
 function M.idle(line)
   if M.FIELD[line] then local f = M.skill(line) return f ~= nil and f.max > 0 and f.value >= f.max end
   local b = book
