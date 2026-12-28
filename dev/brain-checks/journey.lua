@@ -96,6 +96,15 @@ expect(#shown == 1, "a boat with all", #shown)
 sea.input("tell rides off")
 ship(-18, 1) ride.step(obs(-18, 1), ROUTE, walk)
 expect(#shown == 2 and shown[2].kind == nil, "off while aboard: taken back", #shown)
+begin(false)
+wb.deck_walk = function() end
+two()
+expect(#shown == 1, "a client that shows its ships: a zeppelin without any word", #shown)
+begin(false)
+wb.deck_walk = function() end
+include("over_sea").input("tell rides off")
+two()
+expect(#shown == 0, "and not after \"off\"", #shown)
 begin(true)
 w.ship = { guid = "z2", entry = 175080, map = 1, x = 1361, y = -4631, z = 0, waiting = true, stops = { { map = 1, x = 1361, y = -4631, arrives_in = 200, leaves_in = 20 }, { map = 0, x = -12464, y = 232, arrives_in = 80, leaves_in = 140 } } }
 for s = 0, 1 do ride.step(obs(s, 1), ROUTE, walk) end

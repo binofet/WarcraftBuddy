@@ -44,9 +44,9 @@ M.ROUTES = {
   -- (Muradin's Elntok, allowed to ride, set off for the zeppelin).
   { name = "Undercity-Orgrimmar zeppelin", proven = true, side = "horde",
     a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal",
-      gate = { x = 2066.8, y = 290.2, z = 97.0, deck = PORT, seen = true } },
+      gate = { x = 2066.8, y = 290.2, z = 97.0, deck = PORT, seen = true, walked = true } },
     b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar",
-      gate = { x = 1319.1, y = -4652.9, z = 53.9, deck = PORT, seen = true } } },
+      gate = { x = 1319.1, y = -4652.9, z = 53.9, deck = PORT, seen = true, walked = true } } },
   -- Spots on the decks, stood on by Muradin's aw (Elntok rode it by hand,
   -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven both
   -- ways by Thrall (#225): Theramore to Menethil by Elntok's ordered ride,
@@ -83,9 +83,9 @@ M.ROUTES = {
   -- wait was 134 s.
   { name = "Orgrimmar-Grom'gol zeppelin", proven = true, side = "horde",
     a = { map = 1, x = 1354.0, y = -4642.6, z = 53.6, at = "Snurk's side of the tower in Orgrimmar",
-      gate = { x = 1362.4, y = -4636.3, z = 53.9, deck = PORT } },
+      gate = { x = 1362.4, y = -4636.3, z = 53.9, deck = PORT, seen = true, walked = true } },
     b = { map = 0, x = -12441.3, y = 215.0, z = 31.3, at = "Nez'raz's side of the tower at Grom'gol",
-      gate = { x = -12450.9, y = 218.9, z = 31.6, deck = STARBOARD } } },
+      gate = { x = -12450.9, y = 218.9, z = 31.6, deck = STARBOARD, seen = true, walked = true } } },
   { name = "Undercity-Grom'gol zeppelin", proven = true, side = "horde",
     a = { map = 0, x = 2054.6, y = 241.7, z = 99.9, at = "Hin Denburg's side of the tower in Tirisfal",
       gate = { x = 2058.0, y = 237.8, z = 99.8, deck = PORT } },
@@ -207,7 +207,8 @@ function M.resting(obs)
 end
 
 -- We wait at the dock's `gate`, board into the opening of the rail and step off to the gate, where that has been `seen` to be
--- right: the Thundercaller's two (Kissyn, 28 Dec 01:28 to 01:32, looked at in a client by the melee lead). At the others only
+-- right: the Thundercaller's two (Kissyn, 28 Dec 01:28 to 01:32) and the Iron Eagle's (Sirnus, 02:05 to 02:08), looked at in a
+-- client by the melee lead. At the others only
 -- one told "on deck" (over_sea.lua), until a passenger has got across there. (Without a gate wb.board puts us beside one of
 -- the crew, and that was the galley of the Bravery.) Memory may hold a dock from before this rule: one without a gate.
 local function gate(dock)
@@ -215,13 +216,13 @@ local function gate(dock)
   return type(g) == "table" and type(g.deck) == "table" and (g.seen or memory.on_deck == true) and g or nil
 end
 
--- On foot aboard, over the deck and ashore, as a player goes, where the client can (wb.deck_walk, PR 1891) and for one
--- told "on deck", until one such ride has been looked at: each answers
+-- On foot aboard, over the deck and ashore, as a player goes, where the client can (wb.deck_walk, PR 1891) where
+-- the walk has been looked at (`walked`: Kissyn, 28 Dec 01:52 to 01:54, and Sirnus) or for one told "on deck": each answers
 -- like the plain call, or nil when there is no such way and the plain call is to be used.
 local function flat(out, p) out[#out + 1], out[#out + 2], out[#out + 3] = p[1], p[2], p[3] end
-local function on_foot() return memory.on_deck == true and rawget(wb, "deck_walk") and rawget(wb, "deck") and rawget(wb, "deck_offset") end
+local function on_foot(g) return g and (g.walked or memory.on_deck == true) and rawget(wb, "deck_walk") and rawget(wb, "deck") and rawget(wb, "deck_offset") end
 local function walk_aboard(obs, t, by)
-  if not on_foot() or apart(obs, by) > 2 then return nil end
+  if not on_foot(by) or apart(obs, by) > 2 then return nil end
   local x, y, z = wb.deck_offset(t.guid, obs.x, obs.y, obs.z)
   if not x then return nil end
   local way = { x, y, z }
@@ -240,7 +241,7 @@ local function on_deck(route, to)
   return from and to.deck.cross and by(from.deck) and "across" or nil
 end
 local function walk_ashore(route, to, guid)
-  if not on_foot() then return nil end
+  if not on_foot(to) then return nil end
   local place = on_deck(route, to)
   local x, y, z = wb.deck_offset(guid, to.x, to.y, to.z)
   if not place or not x then return nil end
@@ -283,12 +284,12 @@ local function step(obs, route, walk)
       r.stage, r.since = "riding", obs.tick
       wb.log(string.format("aboard the %s at %d %.0f %.0f %.0f", route.name, obs.map, obs.x, obs.y, obs.z))
     end
-    if on_foot() and select(4, wb.deck()) then return "riding" end            -- on the way aboard, across or ashore: a stop would end it
+    if rawget(wb, "deck") and select(4, wb.deck()) then return "riding" end            -- on the way aboard, across or ashore: a stop would end it
     if obs.moving then wb.stop() end
     -- Over the deck while it still sails, once the map has changed (which would end a walk): it lies there a minute, but so
     -- we stand at the opening when it comes to rest.
     local off = obs.map == route.to.map and route.from.map ~= route.to.map and gate(route.to)
-    if off and on_foot() and not r.crossed and on_deck(route, off) == "across" then
+    if on_foot(off) and not r.crossed and on_deck(route, off) == "across" then
       r.crossed = true
       local way = {}
       for _, p in ipairs(off.deck.cross) do flat(way, p) end
