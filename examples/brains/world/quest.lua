@@ -599,7 +599,9 @@ M.put_back = put_back      -- for quest_places.lua: nobody goes back for what it
 -- All the work of these lies in the cave under Blackfathom's ruins, and the walking map has no way down there. By our own
 -- logs to 27 Dec, 20:40: 6563 taken 764 times and 1275 32 times, neither ever handed in; 88 of ours were told 631 times of
 -- 22 places there that no way leads to them, and ran to and fro on the roof from one to the next (47 bouts of turning about
--- in the hour from 19:35, of 87). A quest leaves this list when a way is walked. What a dungeon five keeps is another matter.
+-- in the hour from 19:35, of 87). Until the gap at Blackfathom's door is
+-- mended (bfd in dungeon/instances.lua): from the door, in the same cave, a whole way leads to three of four sapphires looked
+-- up, from outside to none (Rexxar, 27 Dec). Who mends it takes the two off. What a dungeon five keeps is another matter.
 M.NO_WAY = { [6563] = true, [1275] = true }
 local function no_way(obs, id) return M.NO_WAY[id] == true and not include("company").keeps(obs, id) end
 
