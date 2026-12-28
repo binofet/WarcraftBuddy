@@ -245,7 +245,45 @@ jeweller() memory.trades = { job = { craft = "Alchemy", lesson = "Apprentice Alc
 W.trades.input("trade jewelcrafting")
 expect(step(1500, function() return W.rides > 0 and not far() end) and learnt() and has("Alchemy is no craft of ours now"), "on the way to another craft's teacher as the order comes: that way is left", all())
 jeweller({ map = 0, x = -900, y = -3500 }) W.trades.input("trade jewelcrafting") step(200)
-expect(not far() and has("the craft waits: no ride to a teacher from here"), "from the Eastern Kingdoms: no one ride, said", all())
+expect(not far() and has("the craft waits: no ride to a teacher from here"), "north of the Burning Steppes, no flight known and no tunnel: no ride, said", all())
+-- From the Eastern Kingdoms by two boats, a change at Auberdine.
+local function east(over, x, y)
+  jeweller(over) W.map, W.x, W.y, W.bound = 0, x or -9000, y or 400, 0
+  HOME = { map = 0, x = W.x, y = W.y, z = 60 }
+  W.trades.input("trade jewelcrafting")
+end
+local function tunnel() travel.tunnels = true travel.flies = function(o, p) return travel.by_tunnel(o, p) ~= nil end end      -- (start_up: no flights)
+local ways = {}
+local function sailed(n) ways = {} local was = 0 return step(n, function() if W.rides > was then was = W.rides ways[was] = W.by end return was > 0 and not far() end) end
+east()
+expect(sailed(3000) and learnt() and table.concat(ways, ", ") == "Auberdine-Stormwind boat, Azuremyst-Auberdine boat" and W.map == 0 and W.stoned, "from Elwynn: two boats, the lesson, and home by the stone", all())
+expect(has("by the Auberdine-Stormwind boat and another") and has("half way, on by the next ride") and W.back_home == true, "said; no new home on the way", all())
+east({ stone = false })
+expect(sailed(3000) and learnt() and W.rides == 4 and ways[3] == "Azuremyst-Auberdine boat" and ways[4] == "Auberdine-Stormwind boat" and W.map == 0, "the stone not ready: home by the same two", table.concat(ways, ", ") .. all())
+east({}, -900, -2500) tunnel()
+expect(sailed(3000) and learnt() and ways[1] == "Auberdine-Stormwind boat", "from Arathi's side, the tunnel's door in reach: to Stormwind's pier first", all())
+east({ stone = false }, -900, -2500) tunnel()
+expect(sailed(3000) and learnt() and W.rides == 4 and W.map == 0, "and home the same way, though Stormwind is not on our side of the mountains", all())
+east({}, 2000, -3500) tunnel() step(200)
+expect(not far() and has("no ride to a teacher"), "over a trip from the tunnel's door and no flight: no", all())
+east({}, 2000, -3500) tunnel() travel.by_air = function() return true end
+expect(step(60, far) and memory.life.ride.from.x == -8650.2, "a flight there known: goes", all())
+east({}, -3600, -900) step(200) expect(not far(), "in Menethil, no flight: not to Theramore, 11,700 yd from the other pier", all())
+-- Wrong at the change: home from there, not left standing.
+local function half() east() step(200, function() return W.rides == 1 end) end
+half() W.dock = true step(5) memory.life.ride = nil step(5) memory.life.ride = nil W.stone = false step(8)
+expect(far() and far().home and has("no ride, half way: home") and memory.errands.trip_failed, "no second boat, twice: home", all())
+expect(memory.life.ride and memory.life.ride.name == "Auberdine-Stormwind boat", "the stone not ready: by the boat we came with", all())
+W.dock = nil step(40)
+expect(not far() and W.map == 0 and not learnt(), "and there it is over", all())
+W.x, W.y = -9000, 400 step(200) expect(not far(), "and not again within the hour", all())
+half() W.dock = true W.stone = false step(5) W.t = W.t + 9500 step(1)
+expect(not far().home, "forty minutes are counted from the change", all())
+W.t = W.t + 200 step(1) expect(far().home and has("forty minutes on the way, half way: home"), "and then: home", all())
+half() W.dock = true step(5) start_up() W.trades = include("trades") W.trades.picks, W.dock = true, nil
+expect(step(900, function() return not far() end) and learnt() and W.map == 0, "a restart at Auberdine: on, and home", all())
+east() W.dock = true step(60, far) W.t = W.t + 9700 step(1)
+expect(not far() and has("over after") and memory.life.ride == nil, "forty minutes and never aboard: over, no ride left behind", all())
 jeweller({ money = 100 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("the craft waits: too little money"), "no money: said", all())
 jeweller(nil, { { id = 393, value = 1, max = 75 }, { id = 186, value = 1, max = 75 } }) W.trades.input("trade jewelcrafting") step(200)
