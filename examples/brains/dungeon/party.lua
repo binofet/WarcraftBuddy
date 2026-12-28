@@ -6354,6 +6354,11 @@ local function clear(obs, foes, goal)
         return set_phase(obs, "ready")
       end
     end
+    if obs.map == here.map and include("walked_on").off(obs, unit, memory.since, memory.expect, say) then
+      wb.stop()
+      memory.waited = obs.tick
+      return set_phase(obs, "ready")
+    end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
     if obs.map == here.map and include("throw").at(obs, unit, field.ASSIST, say, memory.plan == "far" and type(memory.anchor) == "table" and memory.anchor or nil) then return end
     -- A druid is a bear before the first blow (raid/tank.lua): from where the taunt reaches.
