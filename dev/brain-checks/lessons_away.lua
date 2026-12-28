@@ -241,6 +241,9 @@ expect(step(9000, function() return W.rides > 0 and not far() end) and not learn
 jeweller() W.trades.input("trade jewelcrafting") step(60, far) step(3)
 start_up() W.trades = include("trades") W.trades.picks = true
 expect(step(900, function() return not far() end) and learnt() and W.map == 1, "a restart over there: the lesson, and home", all())
+jeweller() memory.trades = { job = { craft = "Alchemy", lesson = "Apprentice Alchemist", need = "learn", line = 171, entry = 11042, at = { entry = 11042, map = 1, x = 6900, y = 500, z = 8 }, since = W.t } }
+W.trades.input("trade jewelcrafting")
+expect(step(1500, function() return W.rides > 0 and not far() end) and learnt() and has("Alchemy is no craft of ours now"), "on the way to another craft's teacher as the order comes: that way is left", all())
 jeweller({ map = 0, x = -900, y = -3500 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("the craft waits: no ride to a teacher from here"), "from the Eastern Kingdoms: no one ride, said", all())
 jeweller({ money = 100 }) W.trades.input("trade jewelcrafting") step(200)
