@@ -19,8 +19,9 @@ const span = s => s < 90 ? 'a minute' : s < 5400 ? Math.round(s / 60) + ' minute
 const every = s => typeof s !== 'number' ? '' : s % 3600 === 0 ? `every ${s / 3600} hour${s / 3600 === 1 ? '' : 's'}` : s % 60 === 0 ? `every ${s / 60} minute${s / 60 === 1 ? '' : 's'}` : `every ${s} second${s === 1 ? '' : 's'}`;
 const fmt = v => (v !== null && typeof v === 'object') ? JSON.stringify(v) : String(v);
 const resLine = res => Object.entries(res || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
-const utc = ts => ts == null ? '' : new Date(ts * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
-const at = ts => ts == null ? '' : new Date(ts * 1000).toLocaleString();
+// every time on the page is UTC text like "2 Jan 04:00 UTC", never the browser's own locale
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtUTC = ts => { if (ts == null) return ''; const d = new Date(ts * 1000); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`; };
 function countdown(ms) {
   if (ms == null || isNaN(ms)) return '';
   if (ms <= 0) return 'now';
@@ -109,29 +110,36 @@ function raidRow(raid) {
   const row = el('div', 'raid');
   const bosses = Array.isArray(raid.bosses) ? raid.bosses : [];
   const mastered = (raid.clears_without_a_full_wipe || 0) > 0;
+  const closed = raid.closed != null;
   const head = [el('span', 'raid-nm', raid.name != null ? raid.name : '')];
   if (raid.players != null) head.push(el('span', 'raid-players', `${raid.players}-player`));
-  head.push(el('span', mastered ? 'badge ok' : 'badge', mastered ? 'mastered' : 'in progress'));
-  if (raid.clears != null || raid.clears_without_a_full_wipe != null) head.push(el('span', 'raid-clears', `${raid.clears != null ? raid.clears : 0} clears · ${raid.clears_without_a_full_wipe != null ? raid.clears_without_a_full_wipe : 0} without a full wipe`));
+  head.push(el('span', !closed && mastered ? 'badge ok' : 'badge', closed ? 'closed' : mastered ? 'mastered' : 'in progress'));
+  if (!closed && (raid.clears != null || raid.clears_without_a_full_wipe != null)) head.push(el('span', 'raid-clears', `${raid.clears != null ? raid.clears : 0} clears · ${raid.clears_without_a_full_wipe != null ? raid.clears_without_a_full_wipe : 0} without a full wipe`));
   row.append(el('div', 'raid-head', ...head));
   if (bosses.length) {
     const bar = el('div', 'bossbar');
+    const chips = el('div', 'chips');
     for (const bb of bosses) {
       const b = isObj(bb) ? bb : {};
       const killed = (b.kills || 0) > 0;
+      // the boss's story is the hover title of the square, never text spilling out of it
       let title = `${b.name != null ? b.name : '?'}: ${killed ? b.kills + ' kill' + (b.kills === 1 ? '' : 's') : 'not killed'}`;
       if (b.best_deaths != null) title += `, best ${b.best_deaths} death${b.best_deaths === 1 ? '' : 's'}`;
-      if (b.last_kill != null) title += `, last ${at(b.last_kill)}`;
-      bar.append(el('span', killed ? 'boss killed' : 'boss', title));
+      if (b.last_kill != null) title += `, last ${fmtUTC(b.last_kill)}`;
+      const seg = el('span', killed ? 'boss killed' : 'boss'); seg.title = title; bar.append(seg);
+      // and a labelled chip under the bar: the name and its kills; one never killed is a plain empty chip; best deaths on hover
+      const chip = el('span', 'chip' + (killed ? '' : ' empty'), (b.name != null ? b.name : '?') + (killed ? ` (x${b.kills})` : ''));
+      chip.title = b.best_deaths != null ? `best ${b.best_deaths} death${b.best_deaths === 1 ? '' : 's'}` : 'best deaths unknown';
+      chips.append(chip);
     }
-    row.append(bar);
+    row.append(bar, chips);
   }
   if (Array.isArray(raid.optional_bosses) && raid.optional_bosses.length) row.append(el('p', 'opt', 'optional bosses: ' + raid.optional_bosses.join(', ')));
-  if (raid.closed != null) row.append(el('p', 'closed', String(raid.closed)));
+  if (closed) row.append(el('p', 'closed', String(raid.closed)));
   let reset;
-  if (raid.next_reset != null) reset = `opens again ${countdown(raid.next_reset * 1000 - Date.now())} · ${utc(raid.next_reset)}`;
+  if (raid.next_reset != null) reset = `opens again ${countdown(raid.next_reset * 1000 - Date.now())} · ${fmtUTC(raid.next_reset)}`;
   else if (raid.saved_until == null) reset = 'open now';
-  else reset = `saved until ${at(raid.saved_until)}`;
+  else reset = `saved until ${fmtUTC(raid.saved_until)}`;
   row.append(el('p', 'reset', reset));
   row.append(...extra(raid, RAID_KEYS));
   return row;
@@ -143,19 +151,13 @@ function raidsSection() {
   host.hidden = false;
   const kids = [el('h2', '', 'The Raids')];
   for (const raid of raids) kids.push(raidRow(raid));
-  const notes = S.d.raid_notes;
-  if (Array.isArray(notes) && notes.length) {
-    const ul = el('ul');
-    for (const n of notes) ul.append(el('li', '', String(n)));
-    kids.push(el('h4', 'rn-h', 'About these raids'), ul);
-  }
   host.replaceChildren(...kids);
 }
 
 function written() {
   const w = S.d.written_at;
-  if (typeof w === 'number') return at(w);
-  if (typeof w === 'string' && !isNaN(Date.parse(w))) return at(Date.parse(w) / 1000);
+  if (typeof w === 'number') return fmtUTC(w);
+  if (typeof w === 'string' && !isNaN(Date.parse(w))) return fmtUTC(Date.parse(w) / 1000);
   return w != null ? String(w) : '?';
 }
 function glance() {
@@ -165,21 +167,30 @@ function glance() {
   if (d.every_seconds != null) parts.push(every(d.every_seconds));
   parts.push(n === 1 ? '1 raider' : `${n} raiders`);
   kids.push(el('p', 'line', parts.join(' · ')));
-  if (Array.isArray(d.notes) && d.notes.length) {
-    const ul = el('ul');
-    for (const note of d.notes) ul.append(el('li', '', String(note)));
-    kids.push(el('h4', '', 'Notes'), ul);
-  }
   kids.push(...extra(d, TOP_KEYS));
   g.replaceChildren(...kids);
+}
+// the notes that explain the file's fields live in one small fold, closed by default, out of the viewer's face
+function about() {
+  const host = $('about'), notes = [];
+  if (Array.isArray(S.d.notes)) for (const n of S.d.notes) notes.push(n);
+  if (Array.isArray(S.d.raid_notes)) for (const n of S.d.raid_notes) notes.push(n);
+  if (!notes.length) { host.replaceChildren(); host.hidden = true; return; }
+  host.hidden = false;
+  const det = el('details', 'fold');
+  det.append(el('summary', '', 'About these numbers'));
+  const ul = el('ul');
+  for (const n of notes) ul.append(el('li', '', String(n)));
+  det.append(ul);
+  host.replaceChildren(det);
 }
 function age() {
   const a = $('age');
   if (!isObj(S.d)) return;
   const w = S.d.written_at;
-  if (typeof w === 'number') { const s = Date.now() / 1000 - w; a.textContent = s >= 0 ? `Updated ${span(s)} ago` : `Written ${w}`; }
+  if (typeof w === 'number') { const s = Date.now() / 1000 - w; a.textContent = s >= 0 ? `Updated ${span(s)} ago` : `Written ${fmtUTC(w)}`; }
 }
-function draw() { glance(); raidsSection(); team(); age(); }
+function draw() { glance(); raidsSection(); team(); about(); age(); }
 async function load() {
   try {
     const r = await fetch('../data/raidteam.json', { cache: 'no-cache' }); if (!r.ok) throw 0;
