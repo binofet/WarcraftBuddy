@@ -98,6 +98,22 @@ m.npcs, home, ready = { [1] = copy(STRANG) }, { 1, 250, 1250 }, false
 e.step(o(1000, 9), {}, 100)
 expect(used == nil and m.job and m.job.entry == 1, "the stone not ready: on foot", used)
 
+-- An errand walk died where we stand: every way passes the place, and is taken all the same. Died further on: the other smith.
+local function after_death(dx)
+  e, m, went = start()
+  m.npcs = { [1] = copy(STRANG), [2] = copy(KIKNIKLE) }
+  wb.path = function(x, y, z) return { points = { { -1409, 954, 90 }, { x, y, z } }, length = 1700 } end
+  m.way_deaths = { { map = 1, x = -1409 + dx, y = 954 + dx * 302 / 1663, tick = 900 } }
+  for t = 1000, 1003 do e.step(o(t, 9), {}, 100) end
+  local w = went()
+  return w and w.entry, m.job and m.job.entry
+end
+local to_him, his = after_death(20)
+expect(to_him == 1 and his == 1, "an errand walk died 20 yd from here: to the nearest smith all the same", tostring(to_him) .. " " .. said[#said])
+expect(has("an errand walk died here"), "and said", said[#said])
+to_him, his = after_death(600)
+expect(to_him == 2 and his == 2, "died 600 yd on along his way: to the other smith, as before", tostring(to_him) .. " " .. said[#said])
+
 -- Eight bakers nearer than the smith: menders are asked for by themselves.
 e, m = start()
 m.npcs = { [3] = copy(BAKER) }

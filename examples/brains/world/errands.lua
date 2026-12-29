@@ -2540,6 +2540,12 @@ function M.step(obs, keep, reach)
       local urgent = false
       for _, how in pairs(job.wanted) do if how == "urgent" then urgent = true end end
       local d = route and M.way_past_death(obs, route.points)
+      -- In rags, and that place is where we stand: every way passes it, and none is safer (as travel.past_falls has it). Fixnus
+      -- (35, 18 gold), risen where it had died, dropped eleven smiths in three seconds and stayed in rags (29 Dec, 10:42).
+      if d and job.rags and (obs.x - d.x) ^ 2 + (obs.y - d.y) ^ 2 < ERRAND_DEATH_NEAR ^ 2 then
+        wb.log(string.format("in rags, and an errand walk died here %.0f min ago: to %s all the same", (obs.tick - d.tick) / 240, job.name or job.entry))
+        d = nil
+      end
       if d then
         wb.log(string.format("errand to %s dropped: the way passes where an errand walk died %.0f min ago, %.0f %.0f",
                              job.name or job.entry, (obs.tick - d.tick) / 240, d.x, d.y))
