@@ -114,7 +114,7 @@ local function run(seconds)
       if visitor and dist(visitor, c) < 40 then units[#units + 1] = { guid = "someone", is_player = true, in_party = visitor.with == c, x = visitor.x, y = visitor.y, z = 43, distance = dist(visitor, c) } end
       if c.looked_at then units[#units + 1] = { guid = "visitor", is_player = true, hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
       if stranger == c then units[#units + 1] = { guid = "wolf", hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
-      if owner and c == cora then units[#units + 1] = { guid = "someone", is_player = true, hostile = false, in_party = owner.grouped, x = owner.x, y = owner.y, z = 43, distance = dist(owner, c) } end
+      if owner and (c == cora) == not owner.hidden then units[#units + 1] = { guid = "someone", is_player = true, hostile = false, in_party = owner.grouped, x = owner.x, y = owner.y, z = 43, distance = dist(owner, c) } end
       c.decide({ guid = c.guid, class = c.class, race = c.race or 1, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 43, units = units, party = c.with and { { name = c.with.name } } or visitor and visitor.with == c and { { name = "Owner" } } or {}, health = c.health, max_health = 100,
                  power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, in_combat = stranger == c or c.looked_at, ffa = ffa, moving = c.goal ~= nil,
                  corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 } })
@@ -309,6 +309,16 @@ end
 owner.grouped, owner.x = true, -13190
 run(15)
 expect(dist(cora, owner) <= 5.1 and cora.helped, "goes where they go, and looks after them", dist(cora, owner))
+-- In the crowd the steward does not see its guest, who stands close by, but others do (28 December 2026: up and back, over and over).
+do
+  owner.hidden, owner.x = true, -13215
+  run(20)
+  local far, walks = 0, 0
+  for _ = 1, 20 do run(1) far = math.max(far, dist(cora, owner)) if cora.goal then walks = walks + 1 end end
+  expect(far <= 5.1 and walks == 0, "unseen in the crowd, but known to be near: the steward stands there", far .. " " .. walks)
+  owner.hidden, owner.x = nil, -13190
+  run(15)
+end
 
 -- Nobody hands a prize over: the evening goes on once the others are back on the stand.
 run(60)
