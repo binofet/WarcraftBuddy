@@ -6486,6 +6486,11 @@ local function clear(obs, foes, goal)
                (memory.resupplied_unfit == memory.run.n and "one supply trip made or refused this run" or "nobody by the door sells ammunition: no trip for it"))
     end
   end
+  -- One of ours dead, and we can raise: before the loot and the rest, as for the members.
+  if not party.escort and include("lead_raise").step(obs, swim_to_hidden) then
+    memory.waited = obs.tick
+    return set_phase(obs, "ready")
+  end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
      busy(obs, "loot", camp.loot(obs)) or
      field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
@@ -8681,7 +8686,8 @@ function lead(obs, foes)
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: entering") end
   set_phase(obs, "travel")
   form(obs)
-  if camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then
+  if not party.escort and include("lead_raise").step(obs, swim_to_hidden) or
+     camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then
     memory.waited = obs.tick
     return
   end
