@@ -456,6 +456,12 @@ function M.tell_aside(obs, tell)
   if obs.tick % 40 ~= 0 or type(v) ~= "table" or type(v.foes) ~= "table" then return end
   for guid, f in pairs(v.foes) do if type(f) == "table" and f.out and not f.gone then tell("aside " .. guid) end end
 end
+-- A member is marked in combat by the very creature that cannot come, so for it the mark says nothing while
+-- its leader is in no fight: then it counts as the leader does. `M.led`: the leader's order of this moment,
+-- set by party.lua for its members, nil for everybody else. (Gardan's five, Scholomance, 29 Dec 2026,
+-- 14:19:44 to 14:31:23: the leader out of combat and never having seen that Acolyte, "ready"; three
+-- members "fighting" it 31 yards behind him, and he waited for them.)
+local PEACE = { ready = true, walk = true, leave = true }
 -- Whether a creature is set aside; asked once a tick.
 local function set_aside(obs, ours)
   local v = memory.no_fight
@@ -469,7 +475,8 @@ local function set_aside(obs, ours)
   by_word(obs, v)
   v.out = never_came(obs, hit, ours)
   v.evades = mended_itself(obs, ours)
-  local hurt = obs.in_combat or hit
+  local led = PEACE[M.led or ""] == true
+  local hurt = obs.in_combat and not led or hit
   v.health = health
   if hurt then v.foes = still_out(obs, v, by) return v.foes end
   local seen = {}
@@ -484,8 +491,8 @@ local function set_aside(obs, ours)
         f.health, f.x, f.y, f.gone = unit.health, unit.x, unit.y, nil
         if not f.out and obs.tick - f.since >= STOOD then
           f.out = true
-          wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and us out of combat: it cannot come to us, we go on",
-                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4))
+          wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and %s: it cannot come to us, we go on",
+                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4, obs.in_combat and "our leader in no fight" or "us out of combat"))
         end
       end
     end
