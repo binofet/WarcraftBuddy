@@ -52,6 +52,13 @@ function M.evades(u)
   return type(v) == "table" and type(v.evades) == "table" and v.evades[u.guid] ~= nil
 end
 
+-- Set aside, for it cannot come to us and we do not come to it (field.lua, set_aside).
+function M.aside(u)
+  local v = memory.no_fight
+  local f = type(v) == "table" and type(v.foes) == "table" and v.foes[u.guid]
+  return type(f) == "table" and f.out == true
+end
+
 local function let_be(obs, foes, say)
   local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet() or nil
   local l, it = memory.let_be, nil
@@ -163,7 +170,7 @@ function M.step(obs, foes, shoots, fight, say, healer)
     if holds(u, ours) then
       list[#list + 1] = string.format("%s, %.0f yards off", u.name or tostring(u.entry), u.distance or 0)
       others = others or not critter(u)
-      if critter(u) and type(kept[u.guid]) == "table" and kept[u.guid].no then given = true else reach = true end
+      if critter(u) and type(kept[u.guid]) == "table" and kept[u.guid].no or not critter(u) and M.aside(u) then given = true else reach = true end
       if shoots and not (early and not critter(u)) and not M.evades(u) and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
          not (wb.sight and wb.sight(u.guid) == false) then at = u end
       if critter(u) and not (type(kept[u.guid]) == "table" and kept[u.guid].no) and (healer ~= true or not early) and (not small or u.distance < small.distance) and
