@@ -1084,6 +1084,8 @@ end
 local TRAINER = 0x20
 local function trained_level()
   if type(memory.trained_at) == "number" then return memory.trained_at end
+  if memory.trained_checked then return end   -- the store was asked already this session and had no trained; only a training writes one, and that sets trained_at itself
+  memory.trained_checked = true
   local k = wb.kept and wb.kept()
   if type(k) == "table" and type(k.trained) == "number" then memory.trained_at = k.trained return k.trained end
 end
