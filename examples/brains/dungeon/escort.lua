@@ -262,6 +262,7 @@ local function recover(obs, foes)
       end
     end
     local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    if spot and include("unseen").step(obs, d, spot, function(text) say(obs, text) end) then return end
     if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
     return
   end

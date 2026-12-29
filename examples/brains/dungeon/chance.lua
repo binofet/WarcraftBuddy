@@ -192,6 +192,15 @@ local function beaten(obs, c, party)
   return c.lost >= WIPES and "three defeats on the way" or nil
 end
 
+-- The run begun, and its leader killed outside by one far above us (party.lua's word for it, `died.by`): the way back leads through
+-- land that is not ours to walk. (Seven leaders in all our logs to 29 Dec 2026, all on the way back to Gnomeregan: two of the fives
+-- got there, after 71 and 242 minutes and three and four such deaths. Two others came to nothing, and the last three were still out
+-- after sixteen to twenty-one hours, with two, six and eight such deaths.)
+local function astray(inside)
+  local d = memory.died
+  return not inside and type(d) == "table" and d.by == true and "killed outside by one far above us" or nil
+end
+
 -- Undressed on the other side's land (enemy_ground.lua): the gear is on again
 -- before we part, or whoever has the character next finds it in the bags.
 -- True while at it; a fight and a death on the way are the party's.
@@ -336,7 +345,7 @@ function M.step(obs, party, p)
       c.quit = string.format("nothing fought and nothing passed for %d minutes%s", math.floor((obs.time - on.time) / 60), type(memory.fighting) == "number" and ", in a fight that does not end" or "")
     elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
-    else c.quit = beaten(obs, c, party) or gone(obs, c, party) or never(obs, c, party, p.here) or stuck(obs, c) end
+    else c.quit = c.began and astray(inside) or beaten(obs, c, party) or gone(obs, c, party) or never(obs, c, party, p.here) or stuck(obs, c) end
   end
   if not c.quit then return false end
   if not c.leaving then
