@@ -6470,7 +6470,12 @@ local function clear(obs, foes, goal)
   -- stop was given up as lying past a place that fills again).
   local walked = type(memory.run.walked) == "table" and memory.run.walked or {}
   local just_fell = type(memory.run.boss_at) == "number" and obs.time - memory.run.boss_at < 30 and obs.time >= memory.run.boss_at
-  if pack and obs.map == here.map and not goal and not enc and not pack[1].moving and not walked[pack[1].guid] and not just_fell then
+  -- Nor one out of an egg: each egg breaks once, so the place comes to an end
+  -- (Paxdan's five, Upper Spire, 28 December 2026, 20:25:16: whelps in two
+  -- fights at 77 -262, and the last three bosses were given up. Of nine such
+  -- stops given up in the raiders' logs to that evening seven were for whelps).
+  local hatched = pack and here.hatched and here.hatched[pack[1].entry]
+  if pack and obs.map == here.map and not goal and not enc and not pack[1].moving and not walked[pack[1].guid] and not just_fell and not hatched then
     local u = pack[1]
     local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
     local fights = cell and (memory.run.emptied or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))] or 0
