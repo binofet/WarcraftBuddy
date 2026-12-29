@@ -8,6 +8,7 @@
   --mesh             add the walking mesh our characters use (its folder: --mesh-dir or WB_NAV_DIR)
   --lines            and the edges of its triangles, as lines; there are glTF readers that refuse a file with lines in it
   --characters       add every character of ours who is there now, in what they wear; --markers: as plain markers
+  --creatures        add the creatures the character sees now; at a spot: those the nearest of ours there sees
   --detail 2048      points along a 33-yard square of ground at the spot, fewer further off; 2048 is the textures' own fineness
   --hour 12.5        the hour of the light; default: now, as on the realm
   --out FILE         default: ~/.cache/wb-world/<name or map>.glb
@@ -15,7 +16,7 @@
 Reads the installed game client's own files (WB_GAME_DATA, as tools/portraits/client_files.py) and asks `wb` (WB, default build/wb).
 WHAT IT WRITES HOLDS THE GAME'S OWN MODELS AND TEXTURES: it stays on this machine, and the tool refuses to write into the repository.
 
-The scene: node `world`, and under it `terrain`, `water`, `buildings`, `scenery`, and when asked for `walking mesh` and `characters`.
+The scene: node `world`, and under it `terrain`, `water`, `buildings`, `scenery`, and when asked for `walking mesh`, `characters` and `creatures`.
 Everything under `world` is in the game's axes (x north, y west, z up), one unit a yard, counted from the spot; the spot itself is in
 the file's asset.extras.origin. `world` turns that into glTF's y-up, so that Blender shows the game's axes unchanged. glTF readers take
 a unit for a metre: scale by 0.9144 for life size. The zone's light at that hour is in asset.extras.light (light.py says what is what),
@@ -115,8 +116,9 @@ class World:
                 self.images[key] = None
         return self.images[key]
 
-    def surface(self, texture, blend, both, unlit, clamp=(False, False), colour=(1, 1, 1), seen=1):
-        """The material for a texture of a building or a model. blend: 0 solid, 1 with holes, 2 clear, more: added to what is behind."""
+    def surface(self, texture, blend, both, unlit, clamp=(False, False), colour=(1, 1, 1), seen=1, ghost=False):
+        """The material for a texture of a building or a model. blend: 0 solid, 1 with holes, 2 clear, more: added to what is behind.
+        ghost: one sees through it, whatever its pictures say."""
         def make():
             image, s = self.image(texture), self.scene
             tint = (*(linear(min(1, max(0, c))) for c in colour), seen)
@@ -128,9 +130,9 @@ class World:
                 r, g, b, a = image.split()
                 image, name = clear_where(image, ImageChops.multiply(a, ImageChops.lighter(r, ImageChops.lighter(g, b)))), name + " glow"
             picture = s.picture(image.convert("RGB") if solid else image, name, clamp)
-            return s.material(texture.rsplit("\\", 1)[-1], picture, tint, "OPAQUE" if solid else "MASK" if blend == 1 else "BLEND",
-                              .5 if blend == 1 else None, both, unlit, blend=blend)
-        return self.scene.once(("surface", texture.lower(), blend, both, unlit, clamp, colour, seen), make)
+            return s.material(texture.rsplit("\\", 1)[-1], picture, tint, "BLEND" if ghost else "OPAQUE" if solid else "MASK" if blend == 1 else "BLEND",
+                              .5 if blend == 1 and not ghost else None, both, unlit, blend=blend)
+        return self.scene.once(("surface", texture.lower(), blend, both, unlit, clamp, colour, seen, ghost), make)
 
     # ---- the ground
 
@@ -373,18 +375,20 @@ class World:
         self.add("characters")
 
     def figure(self, c, being):
-        """The mesh of a dressed character and its size, by tools/portraits/dress.py. Who looks the same shares it."""
+        """The mesh of a character or a creature and its size, by tools/portraits/dress.py. Who looks the same shares it."""
         from PIL import Image
         import dress
-        look, worn = being.look(), being.worn()
+        looks = self.looks(c, being)
         real = lambda v: struct.unpack("<f", struct.pack("<I", v))[0]
 
         def make():
             s, by, own = self.scene, {}, []
             try:
-                parts = self.wardrobe().dress(c["race"], worn, look)["parts"]
-            except (FileNotFoundError, ValueError, KeyError, IndexError) as e:
+                parts = (self.wardrobe().creature(*looks[1:]) if looks[0] == "creature" else self.wardrobe().dress(looks[1], dict(looks[2]), *looks[3:]))["parts"]
+            except (FileNotFoundError, ValueError, KeyError, IndexError, struct.error) as e:
                 return self.lacks(c["character"], f"not dressed: {e!r}")
+            if not parts:                       # some are there for the realm only
+                return self.lacks(c["character"], "nothing to be seen of it")
             last, layer = None, 0
             for p in parts:
                 if p["mirror"]:                 # a shine over the part before it: it needs to know where one looks from
@@ -398,19 +402,37 @@ class World:
                 last = p["verts"]
                 points = [[a + LAYER * layer * b for a, b in zip(v, n)] for v, n in zip(last, normals)]
                 shared = {"POSITION": s.points(points, True), "NORMAL": s.points(normals), "TEXCOORD_0": s.points(p["uv"])}
-                own.append((shared, s.corners([i for t in p["tris"] for i in t]), self.surface(name, p["blend"], True, p["blend"] > 2, colour=tuple(p["colour"]), seen=p["seen"])))
-            return s.mesh(f"{c['race']} {c['class']}", own)
-        mesh = self.scene.once(("figure", c["race"], look, tuple(sorted(worn.items()))), make)
+                own.append((shared, s.corners([i for t in p["tris"] for i in t]), self.surface(name, p["blend"], True, p["blend"] > 2 or p.get("bright", False), colour=tuple(p["colour"]), seen=p["seen"],
+                                                                                                    ghost=looks[0] == "creature" and p["seen"] < 1)))
+            return s.mesh(c["character"] if looks[0] == "creature" else f"{c['race']} {c['class']}", own)
+        mesh = self.scene.once(("figure", looks), make)
         if mesh is None:
             return None
         size = real(being.fields.get(live.SCALE, 0x3F800000))
         try:                                    # a race's own size is in the tables of how beings look
-            shape, _ = self.game.row("CreatureDisplayInfo", being.fields[live.OWN_DISPLAY])
+            shape, _ = self.game.row("CreatureDisplayInfo", being.fields.get(live.DISPLAY) or being.fields[live.OWN_DISPLAY])
             size *= real(shape[4]) * real(self.game.row("CreatureModelData", shape[1])[0][4])
         except (KeyError, ValueError):
             pass
-        self.add("dressed")
+        self.add("dressed", looks[0] != "creature")
         return mesh, size
+
+    @staticmethod
+    def looks(c, being):
+        """All that decides how somebody or something looks."""
+        if number := being.shape():
+            return "creature", number, being.held() if being.kind == live.CREATURE else (), being.dead()
+        return "character", c["race"], tuple(sorted(being.worn().items())), being.look(), being.dead()
+
+    def creature(self, being, now):
+        """A creature as it stands or lies there; nothing where the client shows nothing either."""
+        entry = being.fields.get(live.ENTRY)
+        made = self.figure({"character": f"creature {entry}"}, being)
+        if made:
+            at, facing = being.place(now)
+            self.scene.node(f"creature {entry}", self.layer("creatures"), made[0], self.here(at), formats.turn(2, math.degrees(facing)), made[1],
+                            entry=entry, level=being.fields.get(live.LEVEL), dead=being.dead())
+            self.add("creatures")
 
     def wardrobe(self):
         if not self.dresser:
@@ -470,6 +492,7 @@ def main():
     a.add_argument("--lines", action="store_true")
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
     a.add_argument("--characters", action="store_true")
+    a.add_argument("--creatures", action="store_true")
     a.add_argument("--markers", action="store_true")
     a.add_argument("--out", type=Path)
     words = sys.argv[1:]
@@ -483,7 +506,7 @@ def main():
         a.error("--at takes x,y,z")
     if o.mesh and not o.mesh_dir:
         a.error("--mesh needs --mesh-dir or WB_NAV_DIR")
-    began, people = time.time(), everybody() if o.name or o.characters or o.markers else []
+    began, people = time.time(), everybody() if o.name or o.characters or o.markers or o.creatures else []
     if o.name:
         who = next((c for c in people if c["character"].lower() == o.name.lower()), None)
         if not who:
@@ -498,8 +521,15 @@ def main():
     w.build()
     if o.mesh:
         w.walking(o.mesh_dir, lined=o.lines)
+    there = {c["character"]: c for c in people if c["map"] == o.map and math.dist(c["position"], o.at) <= o.radius}
+    if o.creatures and there:
+        eyes = who["character"] if o.name else min(there, key=lambda n: math.dist(there[n]["position"], o.at))
+        with live.Watch(eyes) as watch:
+            watch.listen(5, lambda v: v.whole)
+        for being in watch.view.beings.values():
+            if being.kind == live.CREATURE and being.at and math.dist(being.place(watch.view.now)[0], o.at) <= o.radius:
+                w.creature(being, watch.view.now)
     if o.characters or o.markers:
-        there = {c["character"]: c for c in people if c["map"] == o.map and math.dist(c["position"], o.at) <= o.radius}
         beings = {} if o.markers else live.seen({n: c["guid"] for n, c in there.items()})
         for name, c in there.items():
             if name in beings:
