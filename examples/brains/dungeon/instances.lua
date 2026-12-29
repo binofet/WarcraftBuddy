@@ -613,6 +613,7 @@ M.instances.lbrs = {
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
   planted = { [175124] = 0 },   -- Rookery Egg: a trap by its type, there from the beginning
+  hatched = { [10161] = true },   -- Rookery Whelp: out of those eggs, each breaks once
   stops = {
     { boss = 9196, name = "Highlord Omokk", x = -22.8, y = -300.7, z = 31.8 },
     { boss = 9236, name = "Shadow Hunter Vosh'gajin", x = -121.2, y = -482.2, z = 24.7 },
@@ -633,6 +634,7 @@ M.instances.ubrs = {
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
   planted = { [175124] = 0 },   -- Rookery Egg: a trap by its type, there from the beginning
+  hatched = { [10161] = true },   -- Rookery Whelp: out of those eggs, each breaks once
   stops = {
     -- He hangs in chains until the altar before him is used; one is enough by the
     -- object's data. His seven Incarcerators come then, and he 67 seconds after them.
