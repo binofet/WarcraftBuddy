@@ -6,7 +6,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent / 'tools'
 sys.path[:0] = [str(TOOLS / 'world'), str(TOOLS / 'portraits')]
-import formats, gltf, live, world
+import formats, gltf, light, live, world
 from formats import MIDDLE, SQUARE, STEP
 
 near = lambda a, b, by=1e-3: all(abs(x - y) <= by for x, y in zip(a, b))
@@ -152,6 +152,7 @@ class Game:
         self.pictures = {'grass.blp': Image.new('RGBA', (8, 8), (0, 200, 0, 255)), 'road.blp': Image.new('RGBA', (8, 8), (200, 100, 50, 0))}
 
     def row(self, table, number): return ((number, 0), lambda at: 'Test') if table == 'Map' else ((number, 0, 0, 0), None)
+    def raw(self, table): return [], None
     def image(self, name): return self.pictures[name]
     def read(self, name):
         if name not in self.files: raise FileNotFoundError(name)
@@ -186,6 +187,31 @@ def check_live():
     assert v.lost and list(v.beings) == [2]
 
 
+class Tables:
+    """Light of a map (its own, 1) and of a place in it (2): the first black, the second white; and a sun that changes between 6 and 18."""
+    def raw(self, table):
+        word = lambda v: struct.unpack('<I', struct.pack('<f', v))[0]
+        place = [word(36 * v) for v in (MIDDLE - 200, 50, MIDDLE - 100, 10, 30)]
+        return [(1, 7, 0, 0, 0, 0, 0, 1), (2, 7, *place, 2)], None
+
+    def row(self, table, number):
+        word = lambda v: struct.unpack('<I', struct.pack('<f', v))[0]
+        if table == 'LightParams': return (number, 0, 0, 0, *[word(.5)] * 4), None
+        if table == 'LightFloatBand': return (number, 1, *[0] * 16, word((3600, .25)[(number - 1) % 6 % 2]), *[0] * 15), None
+        if number == 1: return (1, 2, 720, 2160, *[0] * 14, 0x000000, 0xFF0000, *[0] * 14), None
+        return (number, 1, *[0] * 16, 0xFFFFFF if number > 18 else 0, *[0] * 15), None
+
+
+def check_light():
+    l = light.Light(Tables())
+    far, half, inside = (l.at(7, (100 + d, 200, 50), 18) for d in (40, 20, 5))
+    assert far['sun'] == (1, 0, 0) and far['ambient'] == (0, 0, 0) and near((far['fog_end'], far['fog_start']), (100, 25))
+    assert near(half['ambient'], (.5,) * 3, .01) and near(inside['ambient'], (1,) * 3) and inside['linear']['sun'] == [0, 0, 0]
+    assert near(l.at(7, (0, 0, 0), 12)['sun'], (.5, 0, 0)) and near(l.at(7, (0, 0, 0), 0)['sun'], (.5, 0, 0))     # over midnight too
+    assert near(far['water'][0], (0, 0, 0, .5)) and all(light.sun_way(h)[2] < 0 for h in range(24))
+    assert near(light.sun_way(5.999), light.sun_way(6)) and near(light.sun_way(11.999), light.sun_way(12))
+
+
 def check_scene(folder):
     w = world.World(Game(), 0, (-10.0, -10.0, 10.0), 30, 64)
     w.build()
@@ -204,6 +230,8 @@ def check_scene(folder):
     cid = live.Being(live.PLAYER); cid.fields = {live.WORN: 22267, live.SCALE: 0x40000000}
     w.character({**who, 'character': 'Cid'}, cid); w.character({**who, 'character': 'Dag'}, cid)
     doc = opened(w.scene.bytes())
+    pond = next(m for m in doc['meshes'] if m['name'].startswith('water'))
+    assert 'COLOR_0' in pond['primitives'][0]['attributes']
     names = {n['name']: n for n in doc['nodes']}
     assert doc['asset']['extras']['origin'] == [-10, -10, 10] and doc['nodes'][0]['name'] == 'world'
     assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters']
@@ -226,7 +254,7 @@ def check_refusals():
 
 def main():
     import tempfile
-    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_refusals): check()
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_light, check_live, check_refusals): check()
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:
