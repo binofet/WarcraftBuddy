@@ -30,6 +30,8 @@ jobs:
         run: python3 -B dev/test_portraits.py
       - name: What the statistics page sends
         run: python3 -B dev/test_stats_publish.py
+      - name: The game world round a character, on made-up client files
+        run: python3 -B dev/test_world.py
       - name: Check party banter on a made-up party, log and model
         run: python3 -B dev/test_banter.py
       - name: Check talk that follows the camera on made-up cameras, clients and a model
