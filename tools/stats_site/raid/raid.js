@@ -56,13 +56,16 @@ function itemLink(it) {
   a.textContent = it.name != null ? String(it.name) : 'item ' + it.item;
   return a;
 }
+// the file's slot keys in plain words; a key not named here is shown as it stands — the page keeps no list of slots
+const SLOT_WORDS = { head: 'Head', neck: 'Neck', shoulders: 'Shoulders', chest: 'Chest', waist: 'Waist', legs: 'Legs', feet: 'Feet', wrists: 'Wrists', hands: 'Hands', finger1: 'Ring 1', finger2: 'Ring 2', trinket1: 'Trinket 1', trinket2: 'Trinket 2', back: 'Back', main_hand: 'Main hand', off_hand: 'Off hand', ranged: 'Ranged' };
+const slotName = s => { const k = String(s); return SLOT_WORDS[k] || k; };
 // one slot of the paper doll: the slot's name, the piece's icon and name (once Wowhead's script has iconised the link),
 // and on hover everything the cell does not show — level, resistances, worn status, unknown fields — plainly
 function slotCell(slot, it, notWorn) {
   it = isObj(it) ? it : {};
   const has = it.item != null || it.name != null;
   const cell = el('div', 'pslot' + (has ? '' : ' empty') + (notWorn ? ' notworn' : ''));
-  cell.append(el('span', 'sname', String(slot)));
+  cell.append(el('span', 'sname', slotName(slot)));
   cell.append(itemLink(it) || el('span', 'item ' + (QUALITY[it.quality] || ''), it.name != null ? String(it.name) : ''));
   const bits = [];
   if (it.item_level != null) bits.push('item level ' + it.item_level);
@@ -84,6 +87,30 @@ function dollColumns(pieces, mark) {
   const weapons = el('div', 'weapons');
   for (const e of entries) if (isWeapon(e[0])) weapons.append(slotCell(e[0], e[1], notWorn(e)));
   return { left: column(rest.slice(0, half)), right: column(rest.slice(half)), weapons };
+}
+
+// the picture manifest: the names data/portraits/portraits.json lists. No such file, or one that cannot be
+// read: no pictures for anyone, and no error — the page asks for no picture it was not listed for
+async function portraits() {
+  if (S.portraits !== undefined) return S.portraits;
+  S.portraits = null;
+  try {
+    const r = await fetch('../data/portraits/portraits.json', { cache: 'no-cache' });
+    if (r.ok) {
+      const j = await r.json(), names = new Set();
+      if (Array.isArray(j)) for (const n of j) if (n != null) names.add(String(n).toLowerCase());
+      else if (isObj(j)) for (const k of Object.keys(j)) names.add(k.toLowerCase());
+      S.portraits = names;
+    }
+  } catch { /* no manifest: no pictures */ }
+  return S.portraits;
+}
+function portraitImg(name) {
+  const img = document.createElement('img');
+  img.src = '../data/portraits/' + name.toLowerCase() + '-full.webp';
+  img.alt = name;
+  img.onerror = () => img.remove();
+  return img;
 }
 
 function sheet(r) {
@@ -120,16 +147,13 @@ function sheet(r) {
   }
 
   const { left, right, weapons } = dollColumns(v.pieces, v.key != null);
-  // the middle: the picture when there is one (another job makes the pictures; nothing shows when the file is not there),
-  // under it the spec, the talent points by tree, the item level and the resistances of this view
-  const portrait = el('div', 'portrait');
-  if (r.name != null && String(r.name) !== '') {
-    const img = document.createElement('img');
-    img.src = '../data/portraits/' + String(r.name).toLowerCase() + '-full.webp';
-    img.alt = String(r.name);
-    img.onerror = () => img.remove();
-    portrait.append(img);
-  }
+  // the middle: the picture when the manifest lists this raider — no manifest or no listing means no box and
+  // nothing asked for that would 404 — under it the spec, the talent points by tree, the item level and the
+  // resistances of this view
+  const named = r.name != null && String(r.name) !== '';
+  const portrait = named && S.portraits && S.portraits.has(String(r.name).toLowerCase())
+    ? el('div', 'portrait', portraitImg(String(r.name)))
+    : null;
   const info = el('div', 'info');
   if (r.spec != null) info.append(el('p', 'spec', String(r.spec)));
   if (isObj(r.talents) && Object.keys(r.talents).length) info.append(el('p', 'trees', Object.entries(r.talents).map(([k, x]) => `${k} ${x}`).join(' · ')));
@@ -214,13 +238,17 @@ function raidRow(raid) {
   if (closed) row.append(el('p', 'closed', String(raid.closed)));
   let reset;
   if (raid.next_reset != null) reset = `opens again ${countdown(raid.next_reset * 1000 - Date.now())} · ${fmtUTC(raid.next_reset)}`;
-  else if (raid.saved_until == null) reset = 'open now';
+  // "open now" under a raid the team cannot enter says the wrong thing: a later or a closed raid shows no such line
+  else if (raid.saved_until == null) reset = (stateWord === 'later' || closed) ? null : 'open now';
   else reset = `saved until ${fmtUTC(raid.saved_until)}`;
-  row.append(el('p', 'reset', reset));
+  if (reset != null) row.append(el('p', 'reset', reset));
   row.append(...extra(raid, RAID_KEYS));
   return row;
 }
 
+// the file's raid counts in words for the folded level lines; beyond twenty, the number as it stands
+const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const numWord = n => (typeof n === 'number' && n >= 0 && n < NUM_WORDS.length && n === Math.floor(n)) ? NUM_WORDS[n] : String(n);
 function raidsSection() {
   const host = $('raids'), raids = (isObj(S.d) && Array.isArray(S.d.raids)) ? S.d.raids : [];
   if (!raids.length) { host.replaceChildren(); host.hidden = true; return; }   // the part is not there: show nothing
@@ -237,8 +265,18 @@ function raidsSection() {
     g.rows.push(r0);
   }
   for (const g of groups) {
-    if (g.key != null) kids.push(el('h3', 'level-h', 'Level ' + g.key));
-    for (const r0 of g.rows) kids.push(raidRow(r0));
+    if (g.key == null) { for (const r0 of g.rows) kids.push(raidRow(r0)); continue; }
+    // a level the team has not started at all folds shut to one line — click to open; any progress keeps it open
+    const allLater = g.rows.every(r0 => r0.state != null && String(r0.state) === 'later');
+    if (allLater) {
+      const fold = el('details', 'level-fold');
+      fold.append(el('summary', '', `Level ${g.key} · ${numWord(g.rows.length)} ${g.rows.length === 1 ? 'raid' : 'raids'} · later`));
+      for (const r0 of g.rows) fold.append(raidRow(r0));
+      kids.push(fold);
+    } else {
+      kids.push(el('h3', 'level-h', 'Level ' + g.key));
+      for (const r0 of g.rows) kids.push(raidRow(r0));
+    }
   }
   host.replaceChildren(...kids);
 }
@@ -300,6 +338,7 @@ async function load() {
     const r = await fetch('../data/raidteam.json', { cache: 'no-cache' }); if (!r.ok) throw 0;
     S.d = await r.json();
   } catch { if (!S.d) $('age').textContent = 'The raid team cannot be read right now. It tries again in a minute.'; return; }
+  await portraits();   // once: the picture manifest, or nothing at all
   draw();
 }
 window.addEventListener('hashchange', draw);
