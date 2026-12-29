@@ -151,7 +151,7 @@ class Game:
         self.files['World\\Maps\\Test\\Test_32_32.adt'] = tile(square(0, 0, (0, 0, 10), layers=layers, paint=paint) + square(15, 15, (-500, -500, 0)), water=water)
         self.pictures = {'grass.blp': Image.new('RGBA', (8, 8), (0, 200, 0, 255)), 'road.blp': Image.new('RGBA', (8, 8), (200, 100, 50, 0))}
 
-    def row(self, table, number): return ((number, 0), lambda at: 'Test') if table == 'Map' else ((number, 0, 0, 0), None)
+    def row(self, table, number): return ((number, 0), lambda at: 'Test') if table == 'Map' else ((number, 1, 0, 0, 0x3F800000), None)
     def raw(self, table): return [], None
     def image(self, name): return self.pictures[name]
     def read(self, name):
@@ -225,10 +225,18 @@ def check_scene(folder):
     part = {'name': 'body', 'verts': [[0, 0, 0], [1, 0, 0], [0, 1, 0]], 'normals': [[0, 0, 2]] * 3, 'uv': [[0, 0]] * 3, 'tris': [[0, 1, 2]], 'blend': 0, 'mirror': False,
             'seen': 1, 'colour': [1, 1, 1], 'texture': 'data:image/png;base64,' + base64.b64encode(to.getvalue()).decode()}
     asked = []
-    w.dresser = types.SimpleNamespace(dress=lambda *a: asked.append(a) or {'parts': [part, {**part, 'mirror': True}, {**part, 'blend': 2}]})
+    beasts = {7: {'parts': [{**part, 'seen': .5, 'bright': True}]}, 8: {'parts': []}}
+    w.dresser = types.SimpleNamespace(dress=lambda *a: asked.append(a) or {'parts': [part, {**part, 'mirror': True}, {**part, 'blend': 2}]},
+                                      creature=lambda *a: asked.append(a) or beasts[a[0]])
     sys.modules['dress'] = types.SimpleNamespace()
-    cid = live.Being(live.PLAYER); cid.fields = {live.WORN: 22267, live.SCALE: 0x40000000}
+    cid = live.Being(live.PLAYER); cid.fields = {live.WORN: 22267, live.SCALE: 0x40000000, live.HEALTH: 9}
     w.character({**who, 'character': 'Cid'}, cid); w.character({**who, 'character': 'Dag'}, cid)
+    fields = {live.ENTRY: 5, live.DISPLAY: 7, live.OWN_DISPLAY: 7, live.HELD + 1: 33, live.HEALTH: 1}
+    for more in ({}, {live.ENTRY: 6}, {live.HEALTH: 0}, {live.DISPLAY: 8}):                  # the same look twice, a dead one, one with nothing to see
+        b = live.Being(live.CREATURE); b.at, b.fields = (-5, -6, 10), {**fields, **more}
+        w.creature(b, 0)
+    bear = live.Being(live.PLAYER); bear.fields = {live.DISPLAY: 7, live.OWN_DISPLAY: 1, live.HEALTH: 1}
+    assert w.looks(who, bear) == ('creature', 7, (), False) and w.looks(who, cid)[0] == 'character'
     doc = opened(w.scene.bytes())
     pond = next(m for m in doc['meshes'] if m['name'].startswith('water'))
     assert 'COLOR_0' in pond['primitives'][0]['attributes']
@@ -237,10 +245,13 @@ def check_scene(folder):
     assert sum(p.get('mode') == 1 for m in opened(lined.scene.bytes())['meshes'] for p in m['primitives']) == 1
     names = {n['name']: n for n in doc['nodes']}
     assert doc['asset']['extras']['origin'] == [-10, -10, 10] and doc['nodes'][0]['name'] == 'world'
-    assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters']
+    assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters', 'creatures']
     assert w.count['squares of ground'] == 1 and w.count['characters'] == 4      # the far square is left out
     assert names['Ana']['translation'] == [5, 4, 0] and near(names['Ana']['rotation'], (0, 0, .7071, .7071)) and names['Ana']['mesh'] == names['Bor']['mesh']
-    assert asked == [('Human', {'head': 22267}, (0,) * 6)] and names['Cid']['mesh'] == names['Dag']['mesh'] and names['Cid']['scale'] == [2] * 3
+    assert w.count['creatures'] == 3 and asked[1:] == [(7, (0, 33), False), (7, (0, 33), True), (8, (0, 33), False)]
+    glass = doc['materials'][doc['meshes'][names['creature 6']['mesh']]['primitives'][0]['material']]
+    assert glass['alphaMode'] == 'BLEND' and glass['pbrMetallicRoughness']['baseColorFactor'][3] == .5 and 'KHR_materials_unlit' in glass['extensions']
+    assert asked[0] == ('Human', {'head': 22267}, (0,) * 6, False) and names['Cid']['mesh'] == names['Dag']['mesh'] and names['Cid']['scale'] == [2] * 3
     assert len(doc['meshes'][names['Cid']['mesh']]['primitives']) == 2
     assert near(formats.turned(doc['nodes'][0]['rotation'], (1, 2, 3)), (1, 3, -2))
     square_ = formats.tile(w.game.read('World\\Maps\\Test\\Test_32_32.adt'), False)
@@ -272,7 +283,7 @@ def check_following(folder):
             self.view = live.View()
             at = (-5, -5, 10) if self.name == 'Ana' else (-9, -9, 10)
             self.ends[self.name].send(batch(1, (live.BEGIN, 1, b''), (live.ENTITY, 1, being(at, {})), (live.ENTITY, 2, being((-6, -5, 10), {})),
-                                            (live.ENTITY, 3, being((-6, -6, 10), {})), (live.END, 1, b''), snapshot=True))
+                                            (live.ENTITY, 3, being((-6, -6, 10), {})), (live.ENTITY, 4, bytes([live.CREATURE]) + being((-6, -7, 10), {live.ENTRY: 77, live.DISPLAY: 7})[1:]), (live.END, 1, b''), snapshot=True))
             return self
         def join(self): pass
         def __exit__(self, *_): self.socket.close()
@@ -288,8 +299,9 @@ def check_following(folder):
             while not lines or kind not in lines[-1]: lines.append(json.loads(await asyncio.wait_for(reader.readline(), 20)))
             return lines
         got = await until('piece')
-        while sum('piece' in l for l in got) < 3 or sum('figure' in l for l in got) < 2: got.append(json.loads(await asyncio.wait_for(reader.readline(), 20)))
-        assert got[0] == {'world': 0, 'name': 'Ana', 'follow': 'Ana', 'radius': 10} and {l['figure']: l['file'] for l in got if 'figure' in l} == {1: 'Ana.glb', 2: 'Bor.glb'}
+        while sum('piece' in l for l in got) < 3 or sum('figure' in l for l in got) < 3: got.append(json.loads(await asyncio.wait_for(reader.readline(), 20)))
+        assert got[0] == {'world': 0, 'name': 'Ana', 'follow': 'Ana', 'radius': 10} and {l['figure']: l['file'] for l in got if 'figure' in l} == {1: 'Ana.glb', 2: 'Bor.glb', 4: 'creature 77.glb'}
+        beast = next(l for l in got if l.get('figure') == 4); assert beast['creature'] == 77 and beast['dead'] and 'name' not in beast
         way = struct.pack('<4I', 0, 4000, 0, 2) + struct.pack('<6f', -6, -5, 10, -2, -5, 10)
         Stream.ends['Ana'].send(batch(1, (live.MOVE, 2, struct.pack('<I4fB3x', 0, -6, -5, 10, 0, 1) + way)))
         move = (await until('move'))[-1]

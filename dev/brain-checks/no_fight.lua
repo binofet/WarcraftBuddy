@@ -99,6 +99,19 @@ expect(stand(1, 400, { combat = true }) == 1, "held in combat by it: a fight by 
 field.told_aside("f1300012c70000c3", 1000 + 400 / 4)
 expect(look(401, { combat = true }) == 0 and stand(402, 700, { combat = true }) == 0, "the leader has set it aside: none for us either")
 expect(look(701, { combat = true, its = 2400 }) == 1, "it is hurt: a fight")
+-- A member marked in combat by it, its leader in no fight (Gardan's five, 29 Dec 2026, 14:19:44).
+anew() blows = {} field.led = "ready"
+expect(stand(1, 86, { combat = true }) == 1, "the leader in no fight, twenty-one seconds: a fight yet")
+expect(stand(87, 110, { combat = true }) == 0 and string.find(said[1] or "", "nobody struck and our leader in no fight", 1, true), "longer: none, said", table.concat(said, " | "))
+field.led = "fight"
+expect(look(111, { combat = true }) == 0, "the leader in another fight: still none")
+anew() expect(stand(1, 400, { combat = true }) == 1, "the leader in a fight all along: a fight")
+field.led = "ready"
+anew() for t = 1, 400 do look(t, { combat = true, its = 90000 - t }) end
+expect(look(401, { combat = true, its = 89000 }) == 1, "we hurt it all along: a fight")
+anew() blows = { { by = "f1300012c70000c3", to = "me", kind = "melee" } }
+expect(stand(1, 400, { combat = true }) == 1, "it strikes us all along: a fight")
+blows = {} field.led = nil
 anew() field.told_aside("f1300012c70000c3", 900)
 expect(look(1, { combat = true }) == 1, "an old word: not heeded")
 anew() local words = {} stand(1, 110)

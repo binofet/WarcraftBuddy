@@ -80,6 +80,7 @@ local function scene(seconds, opt)
       local r = o.units[#o.units] r.entry, r.hostile, r.target, r.level, r.health, r.max_health = 4075, false, nil, 1, 8, 8
     end
     if opt.enemy then add("F1300028EC000098", "Scholomance Necrolyte", 299, 184, 110, true) o.units[#o.units].target = nil end
+    if opt.acolyte then add("F1300028E7000150", "Scholomance Acolyte", 239, 230, 80, true) end
     if opt.barred then add("F1300028EC000099", "Scholomance Necrolyte", 205, 156, 129, false) end
     for i, n in ipairs({ "Degdan", "Degzan", "Degvar", "Degbel" }) do
       local dead = opt.dead ~= false and i == 4
@@ -121,6 +122,9 @@ expect(at and at > 38 and at < 45, "a critter nobody can reach holds us: given u
 at = scene(90, { rat = true, dead = false, mana = 400 })
 expect(at and at < 45, "the same for one who must drink", tostring(at) .. " " .. all())
 expect(not scene(90, { rat = true, dead = false }), "nobody dead and full of mana: we stay", all())
+-- One that cannot come, set aside by our own count: the same (Gardan's five, 29 Dec 2026).
+at = scene(90, { acolyte = true })
+expect(at and at < 60, "an enemy on another floor holds the healer: set aside, then out to raise", tostring(at) .. " " .. all())
 expect(not scene(90, { rat = true, enemy = true }), "an enemy fights yet, far off: no walk", all())
 expect(scene(60, { memory = "x" }), "memory of another shape: no error", all())
 -- All of us at the leader's word: the same one waited for twice in vain (Paxdan's five,
