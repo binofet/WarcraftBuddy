@@ -18,6 +18,21 @@ local function state(obs, key)
   return st
 end
 
+-- Does one of us raise the dead? A priest, a shaman or a paladin that does not say "v". One is enough: what another
+-- of these classes lacks is then no reason to turn round, unless it is our healer. (Caldan's five of residents, 29 Dec 2026, 01:14:43 to
+-- 01:56:00: landed in Auberdine for Maraudon with a priest of 49 who raises, called home and given up for a paladin
+-- without Redemption, which no trainer had for it.) `lacks`: what we ourselves say.
+local RAISES = { [2] = true, [5] = true, [7] = true }
+function M.raiser(obs, lacks)
+  if RAISES[obs.class] and type(lacks) == "string" and not string.find(lacks, "v", 1, true) then return true end
+  for _, m in ipairs(obs.party or {}) do
+    local h, unit = m.name and type(memory.heard) == "table" and memory.heard[string.lower(m.name)], m.unit and (obs.units or {})[m.unit]
+    if type(h) == "table" and type(h.start) == "string" and not string.find(h.start, "v", 1, true) and type(h.time) == "number" and obs.time - h.time < 15 and
+       type(unit) == "table" and RAISES[unit.class] then return true end
+  end
+  return false
+end
+
 -- Who is not fit to go in, wherever we stand: party.lua's own list knows only
 -- those on the dungeon's map or its door's.
 -- `lacks`: what we ourselves lack to begin; its "v", no spell to raise the
@@ -25,11 +40,12 @@ end
 function M.unfit(obs, party, me, mine, lacks, sick)
   local list = {}
   if type(mine) == "string" and mine ~= "-" then list[1] = me .. ":" .. mine end
-  if type(lacks) == "string" and string.find(lacks, "v", 1, true) then list[#list + 1] = me .. ":v" end
+  local raised = M.raiser(obs, lacks)
+  if not raised and type(lacks) == "string" and string.find(lacks, "v", 1, true) then list[#list + 1] = me .. ":v" end
   if sick and sick(obs.guid) then list[#list + 1] = me .. ":s" end
   for _, m in ipairs(obs.party or {}) do
     local h = m.name and type(memory.heard) == "table" and memory.heard[string.lower(m.name)]
-    if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "v", 1, true) and type(h.time) == "number" and obs.time - h.time < 15 then
+    if type(h) == "table" and (not raised or h.role == "healer") and type(h.start) == "string" and string.find(h.start, "v", 1, true) and type(h.time) == "number" and obs.time - h.time < 15 then
       list[#list + 1] = string.lower(m.name) .. ":v"
     end
     if m.name and m.guid and not m.dead and sick and sick(m.guid) then list[#list + 1] = string.lower(m.name) .. ":s" end
