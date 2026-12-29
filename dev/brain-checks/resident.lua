@@ -1724,6 +1724,22 @@ do
   local o = at(20010, 0, 0) memory.resting = true decide(o)
   expect(ticks == 10, "held by order: held", ticks)
   memory.resting = nil
+  local left = {}
+  rawset(wb, "bg_leave", function(kind) left[#left + 1] = kind end)
+  local function queued(tick, status, map) local q = at(tick, 0, 0) q.map = map or 0 q.battlefields = { { type = 2, status = status } } decide(q) end
+  queued(20016, "queued") queued(20017, "queued") queued(20024, "invited")
+  expect(#left == 2, "in a run: out of the queue, and no to an invitation", #left)
+  queued(20032, "in_progress")
+  expect(#left == 2, "a match under way is not left", #left)
+  local own = memory
+  start({}) memory.dungeon_memory, kept = nil, {}
+  queued(20040, "queued")
+  expect(#left == 2, "no run and no call: the queue is its own", #left)
+  local co = include("company") local on = co.on co.on = function() return true end
+  queued(20048, "queued")
+  expect(#left == 3, "called, on the way to the meeting: out of it", #left)
+  co.on, memory = on, own
+  rawset(wb, "bg_leave", nil)
   -- Left over from before: put away once, and the next one is driven.
   start({})
   decide(at(20020, 0, 0))
