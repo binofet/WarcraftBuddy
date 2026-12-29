@@ -55,7 +55,7 @@ local function fight(name, class, t, ticks, me)
     memory.now = o.time
     for i, m in ipairs(names) do
       if m ~= name then
-        o.party[#o.party + 1] = { name = m, guid = string.format("%016x", 0x400 + i), unit = nil, in_view = true, online = true, distance = 15, x = m == "Ourmir" and HEALER.x or 15, y = m == "Ourmir" and HEALER.y or 0, z = 0, health = 4000,
+        o.party[#o.party + 1] = { name = m, guid = string.format("%016x", 0x400 + i), unit = nil, in_view = true, online = true, distance = 15, x = m == "Ourmir" and HEALER.x or m == "Ourdan" and TANK and TANK.x or 15, y = m == "Ourmir" and HEALER.y or m == "Ourdan" and TANK and TANK.y or 0, z = 0, health = 4000,
                                   max_health = 4000, power = 3000, max_power = 3000, power_type = 0, level = 63, dead = m == "Ourmir" and HEALER.dead or false }
         on_message(m, string.format("hi 542 %s 0 0 0 1 0 0 - 0", m == "Ourmir" and "healer" or m == "Ourdan" and "tank" or "dps"))
       end
@@ -96,4 +96,23 @@ expect(d >= 10 and last().y < -9, "the healer dead: straight away, as before", l
 HEALER = { x = 0, y = 30 }
 d = fight("Ourtok", 4)
 expect(d >= 10 and last().y < -9, "one who is not the tank: straight away, as before", last().x .. " " .. last().y)
+-- The healer, the cloud at 0 1 between her and the tank (Ragdan's five, 29 Dec 2026, 12:40:10).
+local function gap_of(p) return math.sqrt((p.x - TANK.x) ^ 2 + (p.y - TANK.y) ^ 2) end
+local function crosses(p)      -- the straight way from there to the tank: how near the cloud
+  local dx, dy = TANK.x - p.x, TANK.y - p.y
+  local part = math.max(0, math.min(1, ((0 - p.x) * dx + (1 - p.y) * dy) / (dx * dx + dy * dy)))
+  return math.sqrt((p.x + dx * part) ^ 2 + (p.y + dy * part - 1) ^ 2)
+end
+for _, at in ipairs({ { 0, 16 }, { 14, 10 }, { -20, 12 } }) do
+  TANK = { x = at[1], y = at[2] }
+  d = fight("Ourmir", 5, nil, 4)
+  expect(#moves > 0 and d >= 10 and crosses(last()) >= 10, "the healer off it, the tank beyond it at " .. at[1] .. " " .. at[2] .. ": no cloud between them", last().x .. " " .. last().y .. ", " .. crosses(last()) .. " from it")
+end
+TANK = { x = 0, y = -12 }
+d = fight("Ourmir", 5, nil, 4)
+expect(d >= 10 and last().y < 0 and gap_of(last()) <= 13, "the tank on the straight way off: that way", last().x .. " " .. last().y)
+TANK = { x = 0, y = 2 }
+d = fight("Ourmir", 5, nil, 4)
+expect(d >= 10 and #moves > 0, "the tank in the cloud himself: out of it all the same", d)
+TANK = nil
 if bad > 0 then error("failed: " .. bad) end
