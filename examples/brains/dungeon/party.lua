@@ -5972,7 +5972,12 @@ local function resupply_due(obs)
       return false
     end
   end
-  if #unfit > 0 and (spent or not far) and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
+  -- Nothing but ammunition lacking, and nobody by this dungeon's door sells any (the last round made there found none): no trip
+  -- for it, on short at once. One for a broken piece is made all the same. (Tibdan's five, Scholomance, 29 Dec 2026, 11:08:58 to
+  -- 11:19:50: out for ammunition, "nobody sells ammunition by the smith or near us", 914 yards to a smith and back with none.)
+  if #unfit > 0 and broken == 0 and not memory.resupply and memory.unsold == party.instance then
+    memory.unsold_run = memory.run.n
+  elseif #unfit > 0 and (spent or not far) and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
     memory.resupply, memory.resupplied_unfit, memory.shop = true, memory.run.n, nil
     memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken)"
     say(obs, memory.resupply_why)
@@ -6473,11 +6478,12 @@ local function clear(obs, foes, goal)
   -- 17:10: "a human party with one boss left and a hunter out of arrows
   -- pulls, with the hunter in melee and the pet"; dgh Gnomeregan 17:07,
   -- before Thermaplugg: "not pulling: ragsyn:a ... waiting").
-  if obs.map == here.map and not goal and memory.resupplied_unfit == memory.run.n then
+  if obs.map == here.map and not goal and (memory.resupplied_unfit == memory.run.n or memory.unsold_run == memory.run.n) then
     local unfit = unfit_ones(obs)
     if #unfit > 0 and (type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 1920 or obs.tick < memory.unfit_said) then
       memory.unfit_said = obs.tick
-      say(obs, "going on short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); one supply trip made or refused this run")
+      say(obs, "going on short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); " ..
+               (memory.resupplied_unfit == memory.run.n and "one supply trip made or refused this run" or "nobody by the door sells ammunition: no trip for it"))
     end
   end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
@@ -7577,7 +7583,7 @@ function shopping(obs)
   if not march and not party.raid and not party.escort and not party.once then
     apart = include("stone_shop").no(obs, { party = party, me = me, out = here.outside, holdings = camp.holdings, now = memory.now or 0, tell_all = tell_all },
                                      not place or field.gap(obs, place) > 600 or type(memory.shop_home) == "table")
-    if apart == "wait" then return nil end
+    if apart == "wait" then memory.shop_asks = obs.tick return nil end
     if apart then include("ask").not_home() end   -- no round "in our own town" either
   end
   if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
@@ -7724,6 +7730,7 @@ function shopping(obs)
     add(camp.shop_for(obs, place, 300, "a") or camp.shop_for(obs, obs, 1500, "a"))
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
     if #stops == from then say(obs, "nobody sells ammunition by the smith or near us: this round brings none") end
+    if door then memory.unsold = #stops == from and party.instance or nil end   -- for the next supply trip (resupply_due)
   end
   if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "w")) end   -- something for a warrior to throw
   if string.find(kinds, "f", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "f")) end   -- Flash Powder for a rogue's Vanish
@@ -8662,6 +8669,14 @@ function lead(obs, foes)
       if obs.tick - r.at < 8 then memory.waited = obs.tick return end
     end
     set_phase(obs, "enter")
+    -- All of us at the door, going in, and no shop stop left or to be had: the supply trip is over, whichever way the shopping
+    -- ended. Else inside sends us out for it again, and outside in. (Vendan's five, Scholomance, 29 Dec 2026, 09:25:05 to
+    -- 11:22:35: out for ammunition, the smith not standing there, the round counted as made; in and out every twenty seconds
+    -- for two hours, no fight.) Not while the five are still asked where their stones lead (stone_shop.lua).
+    if memory.resupply and memory.shop_asks ~= obs.tick then
+      say(obs, "nothing left to shop here: the supply trip is over, back in as we are")
+      memory.resupply = nil
+    end
   end
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: entering") end
   set_phase(obs, "travel")

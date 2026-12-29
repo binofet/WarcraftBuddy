@@ -106,6 +106,50 @@ do
   expect(memory.shop == false and memory.resupply == nil and has("giving up the shopping: the supply trip with it"),
          "the shopping given up on a supply trip: the trip ends with it", tostring(memory.shop) .. " " .. tostring(memory.resupply) .. " | " .. table.concat(said, " | "))
 end
+-- 3d. Out for ammunition, the smith not standing there, no second round: the trip is over at the door (Vendan's five,
+--     Scholomance, 29 Dec 2026: in and out every twenty seconds for two hours). Played from inside, through the door and back.
+do
+  local function trip(o)
+    local door = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances.sfk.outside
+    local inside, outs, map, x, y, z = 0, 0, 33, -229, 2109, 76
+    local smith = { entry = 6028, x = door.meet.x + 25, y = door.meet.y, z = door.meet.z }
+    base("Ragdan", { items = function() return { { entry = 2000, count = 1, worn = true, slot = 5, durability = o.broken and 0 or 60, max_durability = 60, guid = "40000000000000A1" } } end,
+      services = function(flag) return flag == 4096 and map == 0 and { smith } or {} end,
+      sellers = function(item) return o.sold and item == 3030 and { { entry = 1, x = smith.x + 5, y = smith.y, z = smith.z } } or {} end,
+      move_to = function(a, b, c) x, y, z = a, b, c return true end, home = function() return 0, 9000, 9000, 0 end })
+    on_input("instance sfk")
+    memory.run = { n = 3, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+    memory.stop, memory.phase, memory.on_map, memory.arrived, memory.unsold = 1, "walk", 33, 0, o.unsold
+    local was = 33
+    for tick = 1, 400 do   -- (then the empty keep is "done", and out for that)
+      local d = map == 33 and rawget(include("instances").instances.sfk, "exit") or door.door
+      if d and (d.x - x) ^ 2 + (d.y - y) ^ 2 < 9 and tick - inside > 16 then
+        inside, map = tick, map == 33 and 0 or 33
+        if map == 0 then x, y, z, outs = door.meet.x, door.meet.y, door.meet.z, outs + 1 else x, y, z = -229, 2109, 76 end
+      end
+      local ob = obs_of(300000 + tick, "0000000000000156", 1, { map = map, x = x, y = y, z = z, in_combat = false })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        ob.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3, x = x - 2, y = y, z = z,
+                        health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = 25, dead = false }
+        memory.now = ob.time
+        on_message(n, string.format("hi %d %s 0 0 0 1 0 0 - 0 5000 %s", map, n == "Ragmir" and "healer" or "dps", n == "Ragsyn" and "a" or "-"))
+      end
+      -- What the round of the first list left: made for this run, and the smith gone.
+      if map == 0 and was == 33 then memory.start_shop, memory.shop_bad = 3, { { x = smith.x, y = smith.y, map = 0 } } end
+      was = map
+      decide(ob)
+    end
+    return outs, map
+  end
+  local outs, map = trip({})
+  expect(outs == 1 and map == 33 and memory.resupply == nil, "out for ammunition, nothing to shop: out once, in, and on", outs .. " times out, map " .. map .. " | " .. table.concat(said, " | "))
+  outs, map = trip({ unsold = "sfk" })
+  expect(outs == 0 and has("going on short: ragsyn:a") and has("nobody by the door sells ammunition"), "nobody sells any there, and we know it: no trip", outs .. " | " .. table.concat(said, " | "))
+  trip({ unsold = "sfk", broken = true })
+  expect(has("out to mend and buy") ~= nil, "a broken piece beside it: out all the same", table.concat(said, " | "))
+  trip({ unsold = "rfk" })
+  expect(has("out to mend and buy") ~= nil, "known of another dungeon only: out", table.concat(said, " | "))
+end
 -- 3e. The first stall on the way to a smith: where, the goal and the path
 --     said; that smith set aside and another sought (Thrall).
 do
