@@ -234,7 +234,7 @@ local function angler(o)
   fishing.input("fish on")
 end
 -- The camera: told when a line lies in the water, not before; the trip is not over before one has had it.
-angler({ x = -900 })
+angler({ x = -100 })
 local early, held
 run(900, function() if w.line then held = true elseif w.showing and not held then early = w.x end end)
 expect(held and not early and w.showing == "fishing", "the camera is told once a line holds, not on the way", early)
@@ -337,14 +337,14 @@ expect(w.casts > 0, "until a person says so again", log())
 -- No water of ours in reach: neither the lesson nor the pole.
 world({ x = 5 })
 fishing.input("fish on")
-wb.spawns = function() return {} end
+wb.water = function() end
 run(1500)
 expect(w.money == 5000 and not w.skill, "no water in reach: nothing is paid for", w.money)
--- A water kept from before that is none of ours any more, or far from where the lesson took us.
+-- A water remembered from another map is not this map's: the fisherman looks round again for one near by.
 angler({ x = 0 })
-memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 0 } }
+memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 1 } }
 run(200)
-expect(w.x >= 0 and w.casts > 0, "a water no longer in the list is forgotten: the near one", w.x)
+expect(w.x >= 0 and w.casts > 0, "a water from another map is forgotten: the near one", w.x)
 
 world({ x = -100, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
 pass(400)

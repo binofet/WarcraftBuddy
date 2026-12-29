@@ -35,14 +35,7 @@ local M = {}
 
 local SKILL, POLES = 356, 20                            -- the skill line; the kind of weapon
 local POLE, POLE_COST = 6256, 23
--- Where fishing folk stand by quiet water, and the skill from which nothing gets away there. Each side finds only its
--- own: the client leaves out who is our enemy.
-local WATERS = { [5493] = 75, [5494] = 75, [1651] = 25,  -- the canals of Stormwind; the lake by Goldshire
-  [5690] = 25,                                           -- Brightwater Lake in Tirisfal; not the Undercity's slime near by
-  [4156] = 75, [4222] = 75 }                             -- Darnassus
--- Not the ponds of Orgrimmar (3332, 3333) and Thunder Bluff (3028, 3029): no place was found at either (26 Dec), and one
--- walked 3,259 yards for it. "fish look" said to somebody there tells what the client knows of the water.
-local FAR = 3500                                         -- yards to a water, a teacher or a seller
+local FAR = 3500                                         -- yards to a teacher or a seller
 local AROUND = 48                                        -- yards about such a one in which a place is looked for
 local LESSONS = { [0] = { 0, 100 }, [75] = { 50, 500 }, [150] = { 125, 10000 } }     -- by the cap: from which skill, and the price
 local FAILS = 3                                          -- refusals before a place is given up
@@ -378,24 +371,34 @@ survey = function(obs, s)
       or string.format("no water the client knows within %d yd", AROUND + 20)))
 end
 
-local function water_near(obs, s, o)
-  local best, least
-  for entry in pairs(WATERS) do
-    local p = not waits(s, obs, "water " .. entry) and (wb.spawns(entry, 1) or {})[1]
-    if p and (p.distance or 0) <= FAR and (not least or p.distance < least) and o.friend[entry] and o.safe({ x = p.x, y = p.y, z = p.z, map = obs.map }) then
-      best, least = { entry = entry, x = p.x, y = p.y, z = p.z, map = obs.map }, p.distance
+-- Water is found by the client's own sight of it, not by a list of creatures who stand beside it: wb.water tells for a
+-- point in the water or at most a yard above it, felt for downwards from where one stands. A few points a tick as
+-- `look` and `survey` do, the rings growing from where one is until water is found; where one moves, the search begins
+-- anew. A water that is no good -- one waited out, or ground that is not safe -- is passed by and the search goes on.
+-- Any water will do: a lake, a river, the sea, a harbour.
+local function find_water(obs, s, o)
+  if not (wb.water and wb.walkable) then return nil end
+  local ws = s.wsearch
+  if ws and ws.map ~= obs.map then ws = nil end
+  if not ws or (ws.x - obs.x) ^ 2 + (ws.y - obs.y) ^ 2 > 400 then      -- moved more than 20 yd: look round anew
+    ws = { map = obs.map, x = obs.x, y = obs.y, z = obs.z, i = 0 } s.wsearch = ws
+  end
+  if ws.found and (waits(s, obs, "water " .. ws.found.key) or o.safe and not o.safe(ws.found)) then ws.found = nil end
+  if ws.found then return ws.found end
+  for _ = 1, 3 do
+    local ring, turn = math.floor(ws.i / 16) + 1, ws.i % 16
+    ws.i = ws.i + 1
+    local x, y = ws.x + math.cos(turn * math.pi / 8) * ring * 4, ws.y + math.sin(turn * math.pi / 8) * ring * 4
+    for down = 0, 20, 2.5 do
+      local depth, top = wb.water(x, y, ws.z - down)
+      if type(depth) == "number" then
+        ws.found = { x = x, y = y, z = top or ws.z - down, map = obs.map, far = ring * 4, key = string.format("%.0f %.0f", x, y) }
+        say(string.format("water %d yd off at %.0f %.0f, found by looking round", ring * 4, x, y))
+        return ws.found
+      end
     end
   end
-  return best
-end
-
-local function find_water(obs, s, o)
-  o.friend = {}
-  for _, p in ipairs(wb.services(0x40, 0, 60) or {}) do o.friend[p.entry] = true end
-  for _, p in ipairs(wb.sellers(POLE, 30) or {}) do o.friend[p.entry] = true end
-  local p = water_near(obs, s, o)
-  if not p then later(s, obs, "water", 20, "none we know within " .. FAR .. " yd") end
-  return p
+  return nil
 end
 
 -- ---------------------------------------------------------- the line
@@ -492,7 +495,7 @@ end
 
 local function work_line(obs, s, o)
   if obs.dead or obs.ghost or obs.in_combat then return false end
-  if not (wb.bobber and wb.water and wb.walkable and wb.sellers and wb.services and wb.spawns) then return false end
+  if not (wb.bobber and wb.water and wb.walkable and wb.sellers and wb.services) then return false end
   o = o or {}
   o.safe = o.safe or function() return true end
   -- From the one kind of fishing to the other: another water.
@@ -551,7 +554,7 @@ local function work_line(obs, s, o)
   local spot = s.spot
   if spot and spot.map ~= obs.map then s.spot, spot = nil, nil end       -- a place that takes the line is kept
   if not spot then
-    if s.water and (s.water.map ~= obs.map or not o.water and not WATERS[s.water.entry] or waits(s, obs, "water " .. s.water.entry)) then s.water = nil end
+    if s.water and (s.water.map ~= obs.map or waits(s, obs, "water " .. (s.water.key or s.water.entry))) then s.water = nil end
     if not s.water and o.water then
       if waits(s, obs, "water " .. o.water.entry) then return done() end      -- looked all round already
       s.water = o.water
@@ -559,19 +562,18 @@ local function work_line(obs, s, o)
       if waits(s, obs, "water") then return done() end
       s.water = find_water(obs, s, o)
       if not s.water then return done() end
-      say(string.format("to the water by %s, %.0f yd; none gets away there from a skill of %d", wb.creature_name and wb.creature_name(s.water.entry) or s.water.entry,
-        apart(obs, s.water), WATERS[s.water.entry]))
+      say(string.format("to the water %.0f yd off at %.0f %.0f, found by looking round", apart(obs, s.water), s.water.x, s.water.y))
     end
     s.doing = "to the water"
     if apart(obs, s.water) > AROUND then
-      if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. s.water.entry, 60, "cannot get there") s.water = nil end
+      if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. (s.water.key or s.water.entry), 60, "cannot get there") s.water = nil end
       return true
     end
     if obs.moving then wb.stop() return true end
     local p = o.spot
     if p and waits(s, obs, "place " .. p.key) then p = nil end
     p = p or look(obs, s, s.water)
-    if p == false then later(s, obs, "water " .. s.water.entry, 60, "no place to fish from") s.water = nil return true end
+    if p == false then later(s, obs, "water " .. (s.water.key or s.water.entry), 60, "no place to fish from") s.water = nil return true end
     if not p then return true end
     s.spot = p
     say(string.format("a place %.0f yd off at %.0f %.0f %.0f, %d of %d lines would lie in water", apart(obs, p), p.x, p.y, p.z, p.lines or LINES, LINES))
