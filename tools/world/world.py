@@ -8,6 +8,7 @@
   --mesh             add the walking mesh our characters use (its folder: --mesh-dir or WB_NAV_DIR)
   --characters       add a marker for every character of ours who is there now
   --detail 2048      points along a 33-yard square of ground at the spot, fewer further off; 2048 is the textures' own fineness
+  --hour 12.5        the hour of the light; default: now, as on the realm
   --out FILE         default: ~/.cache/wb-world/<name or map>.glb
 
 Reads the installed game client's own files (WB_GAME_DATA, as tools/portraits/client_files.py) and asks `wb` (WB, default build/wb).
@@ -16,7 +17,8 @@ WHAT IT WRITES HOLDS THE GAME'S OWN MODELS AND TEXTURES: it stays on this machin
 The scene: node `world`, and under it `terrain`, `water`, `buildings`, `scenery`, and when asked for `walking mesh` and `characters`.
 Everything under `world` is in the game's axes (x north, y west, z up), one unit a yard, counted from the spot; the spot itself is in
 the file's asset.extras.origin. `world` turns that into glTF's y-up, so that Blender shows the game's axes unchanged. glTF readers take
-a unit for a metre: scale by 0.9144 for life size. Pictures of it: look.py.
+a unit for a metre: scale by 0.9144 for life size. The zone's light at that hour is in asset.extras.light (light.py says what is what),
+and the fog of the room the spot is in under room_fog: no lamp is put into the file, it would light whatever the scene is put into. Pictures of it: look.py.
 """
 import argparse
 import json
@@ -33,20 +35,19 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "portraits")]
 import formats
 from formats import SQUARE, STEP
 import gltf
+from light import Light, linear, rgb
 
 REPO = HERE.parent.parent
 TALL = 2.03                                     # a person in yards: the server's own collision height, see src/nav/vmap.h
 LIFT = .15                                      # the walking mesh over the ground it lies in; by eye
 SHADES = 8                                      # steps of light on what stands in a room; by eye
-# By eye: the client mixes water's colour from the hour and the zone, which is not read here.
-WATERS = {0: ("water", (.03, .12, .16, .7)), 1: ("ocean", (.01, .07, .13, .8)), 2: ("magma", (1, .25, .02, 1)), 3: ("slime", (.15, .4, .03, .9))}
+WATERS = {0: ("water", None), 1: ("ocean", None),     # these two by the zone and the hour, the others by eye
+          2: ("magma", (1, .25, .02, 1)), 3: ("slime", (.15, .4, .03, .9))}
 MESHES = {1: ("ground", (.05, .6, 1, .4)), 2: ("magma", (1, .2, 0, .5)), 4: ("slime", (.5, 1, 0, .5)), 8: ("water", (.1, .2, 1, .4))}
 CLASSES = {"Warrior": 0xC79C6E, "Paladin": 0xF58CBA, "Hunter": 0xABD473, "Rogue": 0xFFF569, "Priest": 0xFFFFFF, "Death Knight": 0xC41F3B,
            "Shaman": 0x0070DE, "Mage": 0x69CCF0, "Warlock": 0x9482C9, "Druid": 0xFF7D0A}        # the game's own class colours
 
 
-def linear(c):
-    return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
 
 
 def clear_where(image, alpha):
@@ -56,11 +57,14 @@ def clear_where(image, alpha):
 
 
 class World:
-    def __init__(self, game, number, at, radius, detail=2048):
+    def __init__(self, game, number, at, radius, detail=2048, hour=12):
         self.game, self.number, self.at, self.radius, self.detail = game, number, at, radius, detail
         row, text = game.row("Map", number)
         self.name = text(row[1])
         self.scene = gltf.Scene(map=number, map_name=self.name, origin=list(at), radius=radius, unit="yard", axes="under `world`: x north, y west, z up")
+        self.light = Light(game).at(number, at, hour)
+        if self.light:
+            self.scene.doc["asset"]["extras"]["light"] = self.light
         self.root = self.scene.node("world", turn=formats.turn(0, -90))
         self.layers, self.images, self.models, self.roots, self.rooms = {}, {}, {}, {}, {}
         self.missing, self.count = {}, {}
@@ -153,7 +157,7 @@ class World:
             self.add("squares of ground")
         for k, water in enumerate(square.water):
             points, triangles = formats.sheet(water, square.corner)
-            self.liquid(f"water {name} {k}", water.kind, points, triangles, self.layer("water"), self.at)
+            self.liquid(f"water {name} {k}", water.kind, points, triangles, self.layer("water"), self.at, water.deep)
 
     def painted(self, textures, square, size, fine):
         from PIL import Image, ImageChops
@@ -188,7 +192,7 @@ class World:
             whole = Image.merge("RGB", [ImageChops.add(p := ImageChops.multiply(a, b), p) for a, b in zip(whole.split(), shade.split())])
         return whole
 
-    def liquid(self, name, kind, points, triangles, under, origin=(0, 0, 0)):
+    def liquid(self, name, kind, points, triangles, under, origin=(0, 0, 0), deep=None):
         if not triangles:
             return
         s = self.scene
@@ -198,9 +202,13 @@ class World:
         except ValueError:
             what = 0
         label, colour = WATERS.get(what, WATERS[0])
-        look = s.once(("liquid", label), lambda: s.material(label, colour=colour, alpha="BLEND" if colour[3] < 1 else "OPAQUE", both=True, unlit=what == 2, liquid=label))
         points = [tuple(a - b for a, b in zip(p, origin)) for p in points]
-        s.node(name, under, s.mesh(name, [({"POSITION": s.points(points, True), "NORMAL": s.points([(0, 0, 1)] * len(points))}, s.corners(triangles), look)]))
+        shape = {"POSITION": s.points(points, True), "NORMAL": s.points([(0, 0, 1)] * len(points))}
+        if colour is None:                      # the client's water is not lit: its colour is that of the hour, by how deep it is
+            near, far = self.light[label] if self.light else ((.2, .4, .4, .7), (.1, .2, .25, 1))
+            shape["COLOR_0"] = s.shades([(*(linear(a + (b - a) * d) for a, b in zip(near[:3], far)), near[3] + (far[3] - near[3]) * d) for d in deep or [1] * len(points)])
+        look = s.once(("liquid", label), lambda: s.material(label, colour=colour or (1, 1, 1, 1), alpha="OPAQUE" if what == 2 else "BLEND", both=True, unlit=what != 3, liquid=label))
+        s.node(name, under, s.mesh(name, [(shape, s.corners(triangles), look)]))
         self.add("sheets of water")
 
     # ---- scenery
@@ -262,6 +270,9 @@ class World:
                 continue
             node = node if node is not None else s.node(short, self.layer("buildings"), at=self.here(b.at), turn=b.turn)
             there.update(room.doodads)
+            if room.inside and room.fog < len(root.fogs) and self.away(b, room) == 0:        # the spot is in it
+                colour, end, start = root.fogs[room.fog]
+                self.scene.doc["asset"]["extras"]["room_fog"] = {"fog": rgb(colour), "fog_end": end, "fog_start": start}
             if room.inside:
                 light.update(dict.fromkeys(room.doodads, True))
             if room.parts:
@@ -380,6 +391,7 @@ def main():
     a.add_argument("--at", type=lambda t: tuple(float(v) for v in t.split(",")))
     a.add_argument("--radius", type=float, default=80)
     a.add_argument("--detail", type=int, default=2048)
+    a.add_argument("--hour", type=float, default=time.localtime().tm_hour + time.localtime().tm_min / 60)
     a.add_argument("--mesh", action="store_true")
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
     a.add_argument("--characters", action="store_true")
@@ -406,7 +418,7 @@ def main():
     if out.is_relative_to(REPO):
         sys.exit("not into the repository: the file holds the game's own models and textures")
     from client_files import Game
-    w = World(Game(), o.map, o.at, o.radius, o.detail)
+    w = World(Game(), o.map, o.at, o.radius, o.detail, o.hour)
     w.build()
     if o.mesh:
         w.walking(o.mesh_dir)
