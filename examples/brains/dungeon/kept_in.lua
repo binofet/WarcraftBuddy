@@ -68,7 +68,7 @@ function M.step(obs, here, foes, raises, stays, say, out, tell)
   end
   if all and type(h) ~= "table" then h = { since = obs.tick } end
   if type(k) ~= "table" then k = {} end
-  if obs.map ~= here.map or not obs.in_combat or #foes > 0 or obs.dead or obs.ghost or type(h) ~= "table" or type(h.since) ~= "number" or not all and h.said ~= "none" or obs.tick < h.since then
+  if obs.map ~= here.map or not obs.in_combat or #foes > 0 or obs.dead or obs.ghost or type(h) ~= "table" or type(h.since) ~= "number" or not all and h.said ~= "none" and not h.given or obs.tick < h.since then
     if k.on and obs.map ~= here.map then say(obs, "out by the portal, " .. (obs.in_combat and "still in combat" or "in combat no more") .. ": in again") end
     memory.kept_in = nil
     return false
