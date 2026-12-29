@@ -512,6 +512,40 @@ do
   over({ 1049, 1049, 1049, 1049, 1049 }, 32, function(l) for _, c in ipairs(l) do c.race = 1 end end)
   expect(#runs == 0, "the Horde's quest calls nobody of the Alliance", runs[1])
 end
+-- Maraudon: nobody holds its quest, and a five goes all the same, each once.
+do
+  local BRILL, SW = { x = 2269, y = 244 }, { x = -8867.8, y = 673.7 }
+  local function mara(race, at, level, change)
+    return cavern(race, at.x, at.y, { 1, 1, 1, 1, 1 }, function(l) for _, c in ipairs(l) do c.map, c.level = 0, level end if change then change(l) end end)
+  end
+  local l = mara(2, BRILL, 47)
+  expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve mara", 1, true), "Maraudon: the Horde's five at Brill, none with a quest", tostring(runs[1]) .. " " .. say(l[1]))
+  for _, c in ipairs(l) do expect(flat(c, BRILL) < 20, c.name .. " came to Brill", c.x .. " " .. c.y) end
+  mara(1, SW, 47)
+  expect(#runs == 5 and tostring(runs[1]):find("mara", 1, true), "the Alliance's in Stormwind", tostring(runs[1]))
+  mara(1, SW, 47, function(l) l[3].race = 2 end)
+  expect(#runs == 0, "never the two sides mixed", runs[1])
+  mara(2, BRILL, 44)
+  expect(#runs == 0, "nobody of 44", runs[1])
+  mara(2, BRILL, 55)
+  expect(#runs == 0, "nobody of 55", runs[1])
+  mara(2, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = { mara = true } } end end)
+  expect(#runs == 0, "all have been in: no five calls itself", runs[1])
+  mara(2, BRILL, 47, function(l) for i = 1, 4 do l[i].file = { been = { mara = true } } end end)
+  expect(#runs == 5, "one has not been in: the others come along", #runs)
+  mara(2, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = 7 } end end)
+  expect(#runs == 5, "kept in another shape: as if never in", #runs)
+  -- Back from it: kept, if it was inside.
+  for _, inside in ipairs({ true, false }) do
+    l = mara(2, BRILL, 47, function(l)
+      for _, c in ipairs(l) do c.inc["dungeon/chance"].last = function() return { key = "mara", why = "three wipes", done = false, bosses = 0, inside = inside } end end
+    end)
+    run(4)
+    local n = 0
+    for _, c in ipairs(l) do local k = c.file and c.file.been if type(k) == "table" and k.mara then n = n + 1 end end
+    expect(n == (inside and 5 or 0), inside and "back from inside: kept by all five" or "given up on the way: may go again", n)
+  end
+end
 l = stockade({ 386, 377, 388, 387, 391 })
 expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve stocks", 1, true), "the Stockade: five with five of its quests", tostring(runs[1]) .. " " .. say(l[1]))
 for _, c in ipairs(l) do expect(flat(c, { x = STOCKS[1], y = STOCKS[2] }) < 20, c.name .. " came to its door", c.x .. " " .. c.y) end

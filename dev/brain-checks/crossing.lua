@@ -285,4 +285,16 @@ do
   expect(all(function(m) return m.memory.crossing == nil and m.stones == 0 end), "another dungeon is ours now: dropped, no stone", tostring(word()) .. " " .. five[2].stones)
   HOME, KEY = nil, nil
 end
+-- Maraudon: over from the Eastern Kingdoms by each side's ship; on Kalimdor already, on foot.
+for _, w in ipairs({ { 2, { map = 0, x = 2269, y = 244, z = 34 }, "Undercity-Orgrimmar zeppelin" }, { 1, { map = 0, x = -8867, y = 673, z = 98 }, "Auberdine-Stormwind boat" } }) do
+  local row = rows.mara
+  fresh() KEY = "mara"
+  local m = five[1]
+  m.race, m.pos = w[1], w[2]
+  local function start() return m.as(m.C.begin, obs(m), "mara", row, function(_, t) m.said[#m.said + 1] = t end) end
+  expect(start() == true and string.find(m.said[#m.said], w[3], 1, true), "Maraudon by the " .. w[3], tostring(m.said[#m.said]))
+  fresh() m = five[1] m.race, m.pos = w[1], { map = 1, x = -7149, y = -3765, z = 9 }
+  expect(start() == false, "from Tanaris: no ship", tostring(word()))
+  KEY = nil
+end
 if bad > 0 then error("failed: " .. bad) end

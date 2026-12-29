@@ -36,6 +36,7 @@
 -- `also`: its other quests; one who holds any of them holds the row, and all are on
 -- one board. `inside`: of these, one is worth going for though it is complete.
 -- `march`: over the sea to the other side's dungeon, for whoever dares (M.dares), then home by the stone.
+-- `unasked`: one without its quest is wanted there all the same, till it has been in once (been).
 -- `side` "both": either side's fives, never mixed; `meet` is then one place a side.
 --
 -- Messages, all "company <word> <id> ...": call, yes, no, set, off, hunt, still, hit, here, have, out, begin.
@@ -159,6 +160,16 @@ M.OPEN = {
              also = { [2928] = true, [2929] = true },
              reach = math.huge, gather = GATHER, silent = 3600, wary = "alliance",
              at = { map = 0, x = -5161.3, y = 939.6, z = 258.3 }, meet = { map = 0, x = -5601, y = -531, z = 399.9 } },
+  -- Maraudon, in Desolace, both sides, each five of one side (the owner, 28 Dec). `unasked`: of our 98 of 45 to 54 only
+  -- the Alliance's 7041 was held at all, by six of 40 to 56; the others are given in Desolace, where hardly one goes. 45 is
+  -- the dungeon's own lowest (instances.lua); at 56 its lower bosses, of 44, give nothing any more. Seventy of the 98
+  -- stood in the Eastern Kingdoms, so the five meets there, by the ship: the Horde at the inn of Brill, the Alliance at
+  -- the one in Stormwind, traders and a smith within 90 yd of each. The ship and the walk: instances.lua, `across`.
+  [7041] = { dungeon = "mara", unasked = true, name = "Maraudon", side = "both", low = 45, high = 54, players = 5,
+             also = { [7028] = true, [7029] = true, [7044] = true, [7064] = true, [7065] = true, [7067] = true, [7068] = true, [7070] = true },
+             mends = true, reach = math.huge, gather = GATHER, silent = 3600,
+             at = { map = 1, x = -1482, y = 2617.6, z = 75.7 },
+             meet = { horde = { map = 0, x = 2269, y = 244, z = 34.3 }, alliance = { map = 0, x = -8867.8, y = 673.7, z = 97.9 } } },
   -- The Horde's march to the Deadmines (the owner, 26 Dec: any of them may decide to go, as a rite of
   -- passage). `march`: no quest, so the key is minus the mine's map; who goes is M.dares. From the inn
   -- in Orgrimmar, a trader 11 yd off, dungeon/crossing.lua takes the five over the sea. Husdan's five
@@ -280,6 +291,22 @@ function M.dares(obs, w)
   return there > 0 and seen * courage() * M.DARING >= there
 end
 
+-- Has it been inside this dungeon with a five? Kept over a restart (wb.keep, `been`).
+local function been(key)
+  local c = store()
+  if type(c.been) ~= "table" then
+    local k = wb.kept and wb.kept()
+    c.been = type(k) == "table" and type(k.been) == "table" and k.been or {}
+  end
+  return c.been[key] ~= nil
+end
+local function was_in(key)
+  if been(key) then return end
+  store().been[key] = true
+  local k = wb.keep and wb.kept and wb.kept()
+  if type(k) == "table" then k.been = store().been wb.keep(k) end
+end
+
 -- The quest of a row that we hold; of several, one there is still work for.
 local function held(obs, id)
   local w, any = M.OPEN[id], nil
@@ -297,6 +324,7 @@ local function held(obs, id)
       any = any or quest
     end
   end
+  if w and w.unasked and (w.side == "both" or w.side == side_of(obs)) and not been(w.dungeon) then return { id = id } end
   return any
 end
 -- Held for a company that is not written yet, up to this level: Counterattack! (4021, Horde), whose waves
@@ -1280,6 +1308,7 @@ function look(obs)
                            last and tostring(last.why) or "no word of it", last and last.bosses or 0, obs.free_slots or 0, tostring(c.run.free or "?")))
     end
     if w and w.dungeon then include("abroad").back(w.dungeon, last) end
+    if w and w.unasked and last and last.inside then was_in(w.dungeon) end
     if w and w.dungeon and fuller(obs, c.run) and nearer_home(obs, w) then c.home = w.name end
     c.run, c.rest = nil, obs.tick + REST
   end
