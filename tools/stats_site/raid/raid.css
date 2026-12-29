@@ -18,6 +18,11 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .glance ul, .raids ul { margin: 0; padding-left: 20px; } .glance li, .raids li { margin: 2px 0; }
 .raids { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 16px 20px; margin-bottom: 22px; }
 .raid { border-top: 1px solid var(--line); padding: 12px 0; } .raid:first-of-type { border-top: 0; }
+.level-h { font: 700 1.15rem/1.2 var(--serif); color: var(--gold); margin: 16px 0 8px; }
+.level-h + .raid { border-top: 0; }
+.level-fold { border-top: 1px solid var(--line); margin-top: 14px; }
+.level-fold > summary { font: 700 1.15rem/1.2 var(--serif); color: var(--gold); margin: 10px 0 8px; cursor: pointer; }
+.level-fold > summary:hover { text-decoration: underline; text-underline-offset: .2em; }
 .raid-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .raid-nm { font: 700 1.15rem/1.2 var(--serif); color: var(--ink); }
 .raid-players, .raid-clears { color: var(--dim); font-size: .84rem; }
@@ -31,33 +36,49 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .chip.empty { color: var(--faint); border-style: dashed; background: transparent; }
 .opt, .closed, .reset { margin: 4px 0 0; color: var(--dim); font-size: .84rem; }
 .closed { color: var(--ink); }
+.notyet { margin: 6px 0 0; color: var(--faint); font-size: .84rem; font-style: italic; }
 .rn-h { margin-top: 14px; }
 .party { margin-bottom: 26px; }
 .party-h { font: 700 1.3rem/1.2 var(--serif); color: var(--gold); margin: 0 0 10px; }
 .party-h .count { font-family: var(--sans); font-size: .8rem; color: var(--dim); font-weight: 400; margin-left: 6px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
-.raider { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 0 0 12px; min-width: 0; overflow: hidden; }
-.raider .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 12px 14px; cursor: pointer; }
-.raider .head[disabled], .raider .head.static { cursor: default; }
-.raider .nm { font: 700 1.25rem/1.1 var(--serif); color: var(--gold); overflow-wrap: anywhere; }
-.raider .cls { font-weight: 600; } .raider .race, .raider .spec, .raider .ilvl { color: var(--dim); font-size: .84rem; }
-.raider .role { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); border: 1px solid var(--edge); border-radius: 3px; padding: 0 6px; }
-.raider .stale { font-size: .74rem; color: #e0a95e; border: 1px solid #5a432a; border-radius: 3px; padding: 0 6px; }
-.raider .toggle { margin-left: auto; color: var(--faint); font-size: .78rem; }
-.raider .body { padding: 10px 14px 0; }
-.raider .trees, .raider .resists { margin: 0 0 6px; font-size: .84rem; }
-.raider .resists { color: #8fb7e8; }
-.raider .gear { list-style: none; margin: 6px 0 0; padding: 0; }
-.raider .gear li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 0; border-top: 1px solid var(--line); font-size: .85rem; align-items: baseline; }
-.raider .gear li:first-child { border-top: 0; }
-.raider .slot { color: var(--dim); min-width: 68px; } .raider .item { font-weight: 600; overflow-wrap: anywhere; } .raider .ilvl { color: var(--dim); }
-.raider .res { color: #8fb7e8; font-size: .78rem; } .raider .worn { color: #a9cf86; font-size: .72rem; border: 1px solid #3c5a2a; border-radius: 3px; padding: 0 5px; }
-.raider .sets { padding: 4px 14px 0; }
-.raider .set { margin: 10px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
-.raider .rule { margin: 0 0 4px; color: var(--dim); font-size: .8rem; font-style: italic; }
-.raider .set h5 { font: 700 .95rem/1.2 var(--serif); color: var(--ink); margin: 0 0 2px; }
-.raider .set .status { font-family: var(--sans); font-size: .76rem; color: var(--dim); font-weight: 400; }
-.raider .setres { margin: 0 0 4px; color: var(--dim); font-size: .8rem; }
+.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px 14px; }
+.rrow { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 3px; background: rgba(233,196,106,0.03); text-decoration: none; color: var(--ink); font-size: .9rem; }
+.rrow:hover { border-color: var(--edge); background: rgba(233,196,106,0.08); }
+.rname { font-weight: 700; } .rcls { font-weight: 600; }
+.rrole { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); border: 1px solid var(--edge); border-radius: 3px; padding: 0 6px; }
+.rilvl { margin-left: auto; color: var(--dim); font-size: .84rem; }
+/* the sheet: a raider opens to their paper doll — the file's slots down the sides, the picture in the middle */
+.sheetbox { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 16px 20px 18px; margin-bottom: 22px; }
+.back { display: inline-block; margin-bottom: 10px; font-size: .84rem; }
+.sheet-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.sheet-h .nm { font: 700 1.6rem/1.1 var(--serif); color: var(--gold); overflow-wrap: anywhere; }
+.sheet-h .cls { font-weight: 600; }
+.sheet-h .race, .sheet-h .party { color: var(--dim); font-size: .84rem; }
+.sheet-h .role { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); border: 1px solid var(--edge); border-radius: 3px; padding: 0 6px; }
+.sheet-h .stale { font-size: .74rem; color: #e0a95e; border: 1px solid #5a432a; border-radius: 3px; padding: 0 6px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; }
+.tab { font: inherit; font-size: .84rem; color: var(--dim); background: transparent; border: 1px solid var(--edge); border-radius: 3px; padding: 3px 12px; cursor: pointer; }
+.tab:hover { color: var(--gold); }
+.tab[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(233,196,106,0.08); }
+.doll { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pslot { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 3px; font-size: .84rem; min-width: 0; }
+.pslot .sname { flex: 0 0 62px; color: var(--faint); font-size: .68rem; letter-spacing: .04em; }
+.pslot .pitem { font-weight: 600; text-decoration: none; overflow-wrap: break-word; min-width: 0; }
+.pslot .pitem:hover { text-decoration: underline; }
+.pslot .item { font-weight: 600; overflow-wrap: break-word; }
+.pslot img { vertical-align: middle; margin-right: 5px; } /* the icon Wowhead's script puts before the name */
+.pslot.empty { border-style: dashed; }
+.pslot.notworn { border-style: dashed; opacity: .6; }
+.mid { text-align: center; min-width: 0; }
+.portrait { height: 340px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 3px; background: rgba(0,0,0,0.25); overflow: hidden; }
+.portrait img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.weapons { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; text-align: left; }
+.info { margin-top: 10px; text-align: left; font-size: .84rem; }
+.info p { margin: 2px 0; }
+.info .resists { color: #8fb7e8; }
+.info .status, .info .rule { color: var(--dim); }
+.info .rule { font-style: italic; }
 .extra { margin: 6px 0 0; color: var(--faint); font-size: .76rem; overflow-wrap: anywhere; }
 .extra.inline { display: inline; margin: 0 0 0 6px; }
 .none { color: var(--dim); text-align: center; padding: 20px 0; }
@@ -69,4 +90,4 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .fold summary:hover { color: var(--gold); }
 .fold ul { margin: 8px 0 0; padding-left: 20px; color: var(--dim); font-size: .88rem; line-height: 1.6; }
 .q-poor { color: #9d9d9d; } .q-common { color: #ffffff; } .q-uncommon { color: #33e033; } .q-rare { color: #4d9fff; } .q-epic { color: #c07fe8; }
-@media (max-width: 720px) { .cards { grid-template-columns: 1fr; } .raider .slot { min-width: 58px; } }
+@media (max-width: 720px) { .rows { grid-template-columns: 1fr; } .doll { grid-template-columns: minmax(0, 1fr); } .doll .mid { order: -1; } .pslot .sname { flex-basis: 60px; } }
