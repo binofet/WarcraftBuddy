@@ -21,7 +21,10 @@ wb = setmetatable({
   reclaim = function() me.dead, me.ghost, me.rose, me.health = nil, nil, { x = me.x, y = me.y }, 50 end,
   stop_attack = function() me.stopped = true end, leave_party = function() me.party = {} end,
   emote = function(e) me.emote = e return true end, face = function() end, log = function() end, blows = function() return me.hits or {} end,
-  spellbook = function() return { { id = 1, name = "Flash Heal" }, { id = 2, name = "Renew" }, { id = 3, name = "Smite" }, { id = 4, name = "Penance" } } end,
+  spellbook = function() return { { id = 1, name = "Flash Heal" }, { id = 2, name = "Renew" }, { id = 3, name = "Smite" }, { id = 4, name = "Penance" }, { id = 5384, name = "Feign Death" } } end,
+  cast = function(id) if id == 5384 then me.feigns = (me.feigns or 0) + 1 if me.deaf then me.deaf = nil else me.feigned, me.lay = now, me.dead or me.ghost end end end,
+  cooldown = function(id) return id == 5384 and me.feigned and math.max(0, me.feigned + 30 - now) or 0 end,
+  cancel_aura = function(id) me.rose_again = id == 5384 end,
   auras = function() return me.eating and { { spell = 9 } } or {} end,
   items = function() return { { guid = "old", entry = 7 }, { guid = "bread", entry = 8 }, { guid = "too good", entry = 9 } } end,
   item = function(e) return ({ [7] = { class = 0, use_spell = 9, required_level = 5 }, [8] = { class = 0, use_spell = 9, required_level = 75 }, [9] = { class = 0, use_spell = 9, required_level = 85 } })[e] end,
@@ -80,7 +83,7 @@ local function run(ticks)
         for _, o in ipairs(all) do
           if o ~= c then units[#units + 1] = { guid = o.guid, is_player = true, hostile = marked or o.side ~= c.side, ffa = marked, dead = o.dead, x = o.x, y = o.y, distance = dist(o, c) } end
         end
-        c.busy = pit.step({ guid = c.guid, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 21.9, units = units, party = c.party, health = c.health, max_health = 100, power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 },
+        c.busy = pit.step({ guid = c.guid, class = c.class, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 21.9, units = units, party = c.party, health = c.health, max_health = 100, power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 },
                             ffa = marked, moving = c.goal ~= nil })
       end
     end
@@ -178,6 +181,22 @@ expect(res and state(tonumber(string.sub(res.winner, 2))) == "won", "the winner 
 referee.stop()
 run(8)
 expect(all[1].busy == false and referee.result() == nil, "stopped: all free", "")
+
+-- The server shoots on for a hunter who fell, once both are up again: each of them ends that, alive, the winner as well.
+crowd(4)
+for i = 1, 3 do all[i].class = 3 end
+all[2].deaf = true                                        -- the first press is lost
+call("shots", 4, 30)
+run(4 * 29)
+local soon = 0
+for i = 1, 3 do soon = soon + (all[i].feigns or 0) end
+run(4 * 240)
+local ended = 0
+for i = 1, 3 do if all[i].feigned and all[i].rose_again and not all[i].lay and not all[i].memory.hold_fire then ended = ended + 1 end end
+expect(count("won", 4) == 1 and soon == 0 and ended == 3 and all[1].feigns == 1 and all[2].feigns == 2 and all[3].feigns == 1 and not all[4].feigns, "every hunter ends the shooting once after the round, and nobody else feigns",
+       ended .. " " .. soon .. " " .. tostring(all[1].feigns) .. tostring(all[2].feigns) .. tostring(all[3].feigns) .. tostring(all[4].feigns))
+boards.pit.caller = nil
+run(8)
 
 -- One of six never gets ready: the bell does not wait five minutes for it, but as long as anybody was ever waited for.
 crowd(7, { 0, 0, 0, 0, 0, 0, 0 })
