@@ -6,6 +6,9 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local function dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local all, me, now, lines = {}, nil, 1000, {}
 local boards = { pit = {}, pitmen = {}, party = {}, guests = {} }
+local gives = true
+local split = false                                       -- the realm refuses a group across the sides
+local visitor                                             -- the guest of honour: no client of ours
 local used, outside, stage_seen, broke = {}, 0, {}, 0
 local function by_guid(g) for _, c in ipairs(all) do if c.guid == g then return c end end end
 wb = setmetatable({
@@ -16,26 +19,46 @@ wb = setmetatable({
   move_to = function(x, y) me.goal = { x = x, y = y } end, stop = function() me.goal = nil end,
   release = function() me.ghost, me.body = true, { x = me.x, y = me.y } me.x, me.y = -13400, 276 end,
   reclaim = function() me.dead, me.ghost, me.health = nil, nil, 50 end,
-  emote = function(e) me.emote = e return true end,
-  log = function(t) lines[#lines + 1] = { who = me.name, text = t, at = now } if string.find(t, "PEACE BROKEN", 1, true) then broke = broke + 1 end end,
-  blows = function() return me.hits or {} end, spellbook = function() return {} end,
+  emote = function(e) me.emote = e me.emoted = (me.emoted or 0) + 1 return true end,
+  skills = function() return me.class == 1 and { { id = 160 } } or {} end,
+  cast = function(id) if (id == 60424 or id == 55531) and me.knows then me.rides, me.rode = true, now end end,
+  mounted = function() return me.rides end, dismount = function() me.rides = nil end, walk = function(on) me.slow = on end, leave_party = function() if visitor and visitor.with == me then visitor.with = nil end if me.with then me.with.with = nil end me.with = nil end,
+  log = function(t)
+    local round, who, items = string.match(t, "^party: prize: won (%a+) (%a+) ([%d ]+)$")
+    if who and gives then for _, c in ipairs(all) do if c.name == who then
+      for item in string.gmatch(items, "%d+") do c.bag[#c.bag + 1] = { guid = who .. item, entry = tonumber(item), count = 1 } end
+    end end end
+    lines[#lines + 1] = { who = me.name, text = t, at = now } if string.find(t, "PEACE BROKEN", 1, true) then broke = broke + 1 end
+  end,
+  blows = function() return me.hits or {} end, spellbook = function() return me.knows and { { id = (me.race or 1) == 1 and 60424 or 55531, name = "Chopper" } } or {} end,
   auras = function() return me.dressed and { { spell = 5 } } or me.bleeding and { { spell = 900 } } or {} end, cancel_aura = function() me.dressed = nil me.undressed = me.undressed or now end,
   spell = function(id) return id == 5 and { effects = { 6, 0, 0 }, auras = { 56, 0, 0 } } or nil end,
   items = function() return me.bag end, item = function() return {} end,
-  equip = function(g) for _, i in ipairs(me.bag) do if i.guid == g then i.worn = true me.wears = i.entry end end end,
-  invite = function(n) me.invited = (me.invited or 0) + 1 me.invitee = n end,
+  equip = function(g, slot) for _, i in ipairs(me.bag) do if i.guid == g then i.worn = true if i.entry == 23323 then me.wears = i.entry else me.on = (me.on or "") .. i.entry .. " " me.held_at = { x = me.x, y = me.y, at = now } end end end end,
+  invite = function(n)
+    me.invited = (me.invited or 0) + 1 me.invitee = n
+    if visitor and n == "Owner" and not visitor.with and not (split and me.race == 2) then visitor.with = me end
+    for _, c in ipairs(all) do if c.name == n then
+      local was, kept = me, memory
+      me, memory, c.asked_by = c, c.memory, was
+      c.on_invite(was.name)
+      me, memory = was, kept
+    end end
+  end,
+  accept_invite = function() me.with, me.asked_by.with = me.asked_by, me end,
   use_item = function(g)
     for k, i in ipairs(me.bag) do
       if i.guid == g then
         used[#used + 1] = { who = me.name, entry = i.entry, x = me.x, y = me.y, at = now, stage = boards.party.anna and boards.party.anna.stage }
         if i.entry == 33079 then me.dressed = true end
+        if i.entry == 44413 or i.entry == 41508 then me.knows = true end
         i.count = i.count - 1
         if i.count == 0 then table.remove(me.bag, k) end
         return
       end
     end
   end,
-}, { __index = function(_, k) if k == "stop_attack" or k == "leave_party" or k == "face" then return function() end end end })
+}, { __index = function(_, k) if k == "stop_attack" or k == "face" then return function() end end end })
 local combat = {
   upkeep = function() return false end, gear_up = function() if me.better then me.better, me.dressed_up = nil, true return true end end, support = function() me.helped = true return false end,
   pick = function(obs, is) local best for _, u in ipairs(obs.units) do if not u.dead and is(u) and (not best or u.distance < best.distance) then best = u end end return best end,
@@ -59,7 +82,7 @@ local function guest(name, class, bag, input)
   for k, b in ipairs(bag or {}) do c.bag[k] = { guid = name .. k, entry = b[1], count = b[2] } end
   me, memory = c, c.memory
   assert(loadfile(BRAINS .. "/world/party.lua"))()
-  c.decide, c.input = decide, on_input
+  c.decide, c.input, c.on_invite = decide, on_input, on_invite
   if input then c.input(input) end
   all[i] = c
   return c
@@ -85,13 +108,15 @@ local function run(seconds)
       for _, o in ipairs(all) do
         if o ~= c then
           local free = ffa and o.y < 332 and o.y > 200
-          units[#units + 1] = { guid = o.guid, is_player = true, hostile = free or i % 2 ~= (tonumber(o.guid, 16)) % 2, ffa = free, dead = o.dead, x = o.x, y = o.y, distance = dist(o, c) }
+          units[#units + 1] = { guid = o.guid, is_player = true, hostile = free or i % 2 ~= (tonumber(o.guid, 16)) % 2, ffa = free, dead = o.dead, in_party = c.with == o, npc_flags = o.rides and not o.taken and 0x02000000 or 1, x = o.x, y = o.y, distance = dist(o, c) }
         end
       end
+      if visitor and dist(visitor, c) < 40 then units[#units + 1] = { guid = "someone", is_player = true, in_party = visitor.with == c, x = visitor.x, y = visitor.y, z = 43, distance = dist(visitor, c) } end
+      if c.looked_at then units[#units + 1] = { guid = "visitor", is_player = true, hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
       if stranger == c then units[#units + 1] = { guid = "wolf", hostile = true, targeting_me = true, x = c.x, y = c.y, distance = 2 } end
       if owner and c == cora then units[#units + 1] = { guid = "someone", is_player = true, hostile = false, in_party = owner.grouped, x = owner.x, y = owner.y, z = 43, distance = dist(owner, c) } end
-      c.decide({ guid = c.guid, class = c.class, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 43, units = units, party = {}, health = c.health, max_health = 100,
-                 power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, in_combat = stranger == c, ffa = ffa, moving = c.goal ~= nil,
+      c.decide({ guid = c.guid, class = c.class, race = c.race or 1, tick = math.floor(now * 4) + i, time = now, map = 0, x = c.x, y = c.y, z = 43, units = units, party = c.with and { { name = c.with.name } } or visitor and visitor.with == c and { { name = "Owner" } } or {}, health = c.health, max_health = 100,
+                 power = 0, max_power = 0, power_type = 1, level = 80, dead = c.dead, ghost = c.ghost, in_combat = stranger == c or c.looked_at, ffa = ffa, moving = c.goal ~= nil,
                  corpse = c.body and { x = c.body.x, y = c.body.y, z = 21.9, same_map = true, distance = dist(c, c.body), wait = 0 } })
       c.hits = nil
     end
@@ -134,17 +159,40 @@ expect(early > 0 and count(21744, "all") == 0, "rockets for the fallen, the luck
 expect(said("cries: G"), "the winner's name is cried", "")
 local won_steel, won_fire
 for _, l in ipairs(lines) do if string.find(l.text, "won by", 1, true) then if string.find(l.text, "steel", 1, true) then won_steel = won_steel or l.at elseif string.find(l.text, "fire", 1, true) then won_fire = won_fire or l.at end end end
-expect(won_steel and won_fire and fire.at - won_steel <= 1 and final.at - won_fire <= 1, "the next round is called as soon as one is won, the fallen of it as well", tostring(won_fire and final.at - won_fire))
+local function gap(a, b) return won_steel and won_fire and b - a end
+expect(gap(won_steel, fire.at) >= 11 and gap(won_steel, fire.at) < 30 and gap(won_fire, final.at) >= 11 and gap(won_fire, final.at) < 30, "the next round is called when the prize has been shown", gap(won_steel, fire.at) .. " " .. gap(won_fire, final.at))
+for i, round in ipairs({ "steel", "fire", "all" }) do
+  local call, line, worn = ({ steel, fire, final })[i], nil, said("party: prize: worn " .. round .. " ", "Anna")
+  for _, l in ipairs(lines) do if l.who == "Anna" and string.find(l.text, "party: prize: show " .. round, 1, true) then line = l end end
+  expect(line and math.abs(line.at - call.at) < 1, "the prize of " .. round .. " is shown with the call", line and line.at)
+  local who, items = string.match(worn and worn.text or "", "(%a+) ([%d ]+)$")
+  local c for _, g in ipairs(all) do if g.name == who then c = g end end
+  local STEEL, FIRE = { [1] = "47589 41257", [4] = "47599" }, "47603"
+  local SUIT = { [1] = "47589 49903 49906", [4] = "47599 49899 49895", [5] = "47605 49892 49893", [8] = "47603 49891 49890", [9] = "47603 49891 49890", [11] = "47602 49898 49894" }
+  local right = c and ({ steel = STEEL[c.class], fire = FIRE })[round] or c and SUIT[c.class]
+  if round == "all" and c then
+    if who == string.match(said("party: prize: won steel", "Anna").text, "won steel (%a+)") or who == string.match(said("party: prize: won fire", "Anna").text, "won fire (%a+)") then right = string.gsub(right, "^%d+ ", "") end
+    right = right .. " 44413"                             -- the crown they all hold in here
+  end
+  expect(items == right, "and " .. tostring(who) .. " gets what is for the class, and no piece twice", tostring(items) .. " / " .. tostring(right))
+  if c then
+    local on = true
+    for item in string.gmatch(right, "%d+") do on = on and (item == "44413" or string.find(c.on or "", item, 1, true) ~= nil) end
+    expect(on and c.held_at.y < 332 and c.emoted >= 4, "puts it all on in the pit, and cheers in it", tostring(c.on) .. " " .. c.held_at.y .. " " .. tostring(c.emoted))
+  end
+end
+expect(said("party: prize: show all rounds", "Anna"), "at the start all of them are shown", "")
 local function cried(who, from, to) local l = {} for _, x in ipairs(lines) do local c = string.match(x.text, "^party: cries: (.+)$") if c and x.who == who and x.at >= from and x.at < to then l[#l + 1] = { at = x.at, text = c } end end return l end
 for _, host in ipairs({ "Anna", "Bert" }) do
   local l = cried(host, steel.at, fire.at)
   local text = {}
   for i, c in ipairs(l) do text[i] = c.text end
   text = table.concat(text, " | ")
-  expect(string.find(text, "^Steel!.- | Into the pit: Ga, Gb, Gc, Gd! | Ten seconds! | Three! | Two! | One! | Fight! | "), host .. " calls the round, names the fighters and counts to the bell", text)
+  expect(string.find(text, "^Steel!.- | They fight for the finest.- | Into the pit: Ga, Gb, Gc, Gd! | Ten seconds! | Three! | Two! | One! | Fight! | "), host .. " calls the round, names the fighters and counts to the bell", text)
   expect(string.find(text, "is down! 3 left!", 1, true) and string.find(text, "down! G%a against G%a!"), host .. " tells who falls and who is left", text)
   local first = cried(host, fire.at, final.at)[1]
-  expect(first and string.find(first.text, "^G%a wins! Fire!"), host .. " names the winner with the next call", first and first.text)
+  expect(first and string.find(first.text, "^Fire!"), host .. " calls the next round", first and first.text)
+  expect(string.find(text, "G%a wins! And wins the %a+ %a+.-! | Look into the pit! G%a wears the %a+ %a+.-!"), host .. " names the winner and the prize, and points at it", text)
 end
 for _, host in ipairs({ "Anna", "Bert" }) do
   local last, near, n = nil, false, 0
@@ -155,13 +203,18 @@ for _, host in ipairs({ "Anna", "Bert" }) do
   local text = {}
   for i, c in ipairs(l) do text[i] = c.text end
   text = table.concat(text, " | ")
-  expect(string.find(text, "Warriors: Ga, Gb! | ", 1, true) and n >= 2 and not near, host .. " calls the large round class by class, one after another", n .. " " .. text)
+  expect(string.find(text, "Warriors: Ga, Gb! Rogues: Gc, Gd! ", 1, true) and not near, host .. " calls the large round class by class, one after another", n .. " " .. text)
 end
 local bell, ten = nil, nil
 for _, c in ipairs(cried("Anna", steel.at, fire.at)) do if c.text == "Ten seconds!" then ten = c.at elseif c.text == "Fight!" then bell = c.at end end
 expect(ten and bell and math.abs(bell - ten - 10) <= 1, "ten seconds are ten seconds", ten and bell and bell - ten)
 run(5 * 60)
-expect(count(21744) == 20 and count(21718) - count(21718, nil, "Bert") == 30 and count(21576) == 30, "at the crowning every rocket goes up", count(21744) .. " " .. count(21718) .. " " .. count(21576))
+local champion for _, c in ipairs(all) do if c.wears == 23323 then champion = c end end
+local GATE, PIT = { x = -13277, y = 127 }, { x = -13210.4, y = 276 }
+expect(champion and champion.rode and champion.rode - crown.at < 60 and champion.rides and dist(champion, PIT) > dist(GATE, PIT) and said("party: ride: out of the arena", champion.name), "the last winner mounts the horse after the crowning, rides the lap and out of the arena, and stays there", champion and champion.rode and champion.rode - crown.at)
+local kept = { [21744] = 0, [21718] = 0, [21576] = 0 }
+for _, i in ipairs(champion and champion.bag or {}) do if kept[i.entry] then kept[i.entry] = kept[i.entry] + i.count end end
+expect(count(21744) + kept[21744] == 20 and count(21718) + kept[21718] - count(21718, nil, "Bert") == 30 and count(21576) + kept[21576] == 30, "at the crowning everybody else's rockets go up", count(21744) .. " " .. count(21718) .. " " .. count(21576))
 local close, last = false, {}
 for _, u in ipairs(used) do
   if u.who and last[u.who] and u.at - last[u.who] < 2 and u.at > last[u.who] then close = true end
@@ -206,7 +259,37 @@ end
 all[7].bleeding, all[7].memory.party.peace = true, nil
 expect(struck(900) == 0, "a wound laid in the round and still bleeding breaks no peace", "")
 expect(struck(901) > 0, "another spell does", "")
-all[7].bleeding = nil
+-- A player without a guest note: looked at us and left alone, answered once they strike.
+all[7].bleeding, all[7].looked_at, all[7].answered = nil, true, nil
+run(3)
+expect(not all[7].answered, "a stranger who only targets a guest is not struck", all[7].answered)
+for k = 1, 8 do all[7].hits = { { by = "visitor", to = all[7].guid, kind = "melee", landed = true, age = 0 } } run(0.25) end
+expect(all[7].answered, "a stranger who strikes first is answered", "")
+all[7].looked_at = nil
+-- A hundred and ten guests: a place for each.
+do
+  local held = boards.guests
+  boards.guests = {}
+  for k, v in pairs(held) do boards.guests[k] = v end
+  for i = #all + 1, 110 do boards.guests[string.format("zz%03d", i)] = { class = 1, as = "fighter", there = true } end
+  local taken, twice = {}, 0
+  for _, c in ipairs(all) do c.memory.party.place = nil end
+  run(1)
+  local real = wb.player_name
+  for i = #all + 1, 110 do
+    me, memory = { name = string.format("zz%03d", i), guid = "z" .. i, class = 1, x = -13205, y = 342, bag = {}, health = 100 }, {}
+    wb.player_name = function(g) return g == me.guid and me.name or real(g) end
+    assert(loadfile(BRAINS .. "/world/party.lua"))()
+    decide({ guid = me.guid, class = 1, race = 1, tick = 4, time = now, map = 0, x = me.x, y = me.y, z = 43, units = {}, party = {}, health = 100, max_health = 100, power = 0, max_power = 0, level = 80 })
+    local p = memory.party.place
+    for _, o in ipairs(taken) do if dist(o, p) < 1.6 then twice = twice + 1 end end
+    taken[#taken + 1] = p
+  end
+  wb.player_name = real
+  boards.guests = held
+  expect(#taken == 110 - #all and twice == 0, "a hundred and ten guests, and no two on one spot", twice)
+end
+run(30)
 all[7].better = true
 run(1)
 expect(all[7].dressed_up, "a better piece in the bags is put on during the peace", "")
@@ -215,9 +298,109 @@ owner = { x = -13215, y = 344 }
 wb.player_name = function(g) local c = by_guid(g) return c and c.name or "Owner" end
 run(20)
 expect(cora.invited == 1 and cora.invitee == "Owner" and dist(cora, owner) <= 5.1, "the steward asks once and stands beside", tostring(cora.invited) .. " " .. dist(cora, owner))
+do
+  local taken, was = 0, wb.accept_invite
+  wb.accept_invite = function() taken = taken + 1 end
+  me, memory = cora, cora.memory
+  cora.on_invite("Somebody") cora.on_invite("Owner")
+  wb.accept_invite = was
+  expect(taken == 1, "asked by its own guest, and by nobody else, it joins", taken)
+end
 owner.grouped, owner.x = true, -13190
 run(15)
 expect(dist(cora, owner) <= 5.1 and cora.helped, "goes where they go, and looks after them", dist(cora, owner))
+
+-- Nobody hands a prize over: the evening goes on once the others are back on the stand.
+run(60)
+gives, lines = false, {}
+for _, c in ipairs(all) do for k = #c.bag, 1, -1 do if c.bag[k].entry > 41000 then table.remove(c.bag, k) end end end
+tell(anna, "begin steel")
+run(8 * 60)
+local without, next_call = said("has not got", "Anna"), said("party: fire", "Anna")
+expect(without and next_call and next_call.at - without.at < 1 and not said("party: prize: worn"), "a prize that never comes does not hold the evening up", without and without.text)
+tell(anna, "stop")
+gives = true
+run(60)
+
+-- A client that knows the sidecar: the runner-up is asked into the group, takes the seat, and is driven round.
+for _, c in ipairs(all) do for k = #c.bag, 1, -1 do if c.bag[k].entry > 41000 then table.remove(c.bag, k) end end c.knows, c.with = nil, nil end
+wb.leave_vehicle = function() if me.seat then me.seat.taken = nil end me.seat = nil end
+wb.board_player = function(g) local d = by_guid(g) if d.rides and d.with == me and dist(d, me) <= 5.5 then me.seat = d end end
+wb.vehicle = function() if me.seat and not me.seat.rides then me.seat = nil end if me.seat then return me.seat.guid, 1 end end
+lines = {}
+tell(anna, "begin all")
+local both, sat_at
+for _ = 1, 16 * 60 do
+  run(1)
+  for _, c in ipairs(all) do if c.seat then sat_at = sat_at or now c.x, c.y = c.seat.x, c.seat.y end end
+  if said("the evening is over", "Anna") then break end
+end
+local crowned_at, last_out = said("party: crown", "Anna"), nil
+for _, l in ipairs(lines) do local who = string.match(l.text, "referee: all%d+: (%a+) out") if who then last_out = who end end
+both = said("party: lap of honour with ")
+expect(both and string.lower(string.match(both.text, "with (%a+)")) == string.lower(last_out or "") and sat_at and sat_at <= both.at + 1, "where the client can, the runner-up rides along on a second lap", both and both.text)
+local seated = 0
+for _, c in ipairs(all) do if wb.vehicle and c.seat and c.seat.rides then seated = seated + 1 end end
+expect(seated == 0, "and nobody is left in the sidecar", seated)
+
+-- And then the guest of honour: beside whom the winner stops, who climbs in by a click, and is driven out.
+wb.player_name = function(g) local c = by_guid(g) return c and c.name or "Owner" end
+local function evening(from, climbs)
+  owner, lines = nil, {}
+  for _, c in ipairs(all) do for k = #c.bag, 1, -1 do if c.bag[k].entry > 41000 then table.remove(c.bag, k) end end c.with, c.seat, c.taken, c.rides = nil, nil, nil, nil end
+  visitor = { x = -13190, y = 345 }
+  cora.memory.party.ward = "Owner"
+  run(30)
+  tell(anna, from)
+  local near
+  for _ = 1, 30 * 60 do
+    run(1)
+    for _, c in ipairs(all) do
+      if c.seat and not c.seat.rides then c.seat = nil end
+      if c.seat then c.seat.taken = true c.x, c.y = c.seat.x, c.seat.y end
+    end
+    local d = visitor.with
+    if visitor.seat then visitor.x, visitor.y = visitor.seat.x, visitor.seat.y
+    elseif climbs and d and d.rides and not d.taken and dist(d, visitor) <= 5 then
+      near = near or now
+      if now - near > 5 then visitor.seat, d.taken = d, true end
+    end
+    if said("the evening is over", "Anna") then break end
+  end
+  return said("party: ride: Owner is in"), said("party: ride: out of the arena")
+end
+local is_in, is_out = evening("begin all", true)
+both = said("party: lap of honour with ")
+expect(both and is_in and is_out and both.at < is_in.at and is_in.at < is_out.at and is_in.who == is_out.who and visitor.seat and dist(visitor, PIT) > dist(GATE, PIT), "after the lap with the runner-up the guest of honour sits in, and both are out of the arena", (both and both.at or "-") .. " " .. (is_in and is_in.at or "-") .. " " .. (is_out and is_out.at or "-"))
+expect(said("cries: Owner! ", "Anna") and said("Make way!", "Anna"), "and is told what to do", "")
+wb.board_player, wb.vehicle, wb.leave_vehicle = nil, nil, nil
+used = {}
+is_in, is_out = evening("begin all dry", false)
+expect(not is_in and is_out and said("Owner did not get in") and not said("party: lap of honour with "), "who does not climb in is waited for a while, then the winner rides alone; no runner-up without the client for it", is_out and is_out.at)
+local wasted = 0
+for _, u in ipairs(used) do if u.entry ~= 44413 then wasted = wasted + 1 end end
+expect(wasted == 0, "a rehearsal uses up neither rockets nor launchers", wasted)
+-- A winner of the other side takes the guest along, if the realm lets the two into one group; if not, the last of the guest's own side to
+-- fall drives, with a machine of their own.
+for i, c in ipairs(all) do
+  c.was_arm = c.arm
+  if i > 3 and i ~= 5 and i ~= 7 then c.race = 2 elseif i > 3 then c.arm = 0.01 end
+end
+for _, k in ipairs({ 5, 7 }) do all[k].bag[#all[k].bag + 1] = { guid = "own" .. k, entry = 44413, count = 1 } end
+local clear = table.remove
+table.remove = function(t, k) if t[k] and string.find(tostring(t[k].guid), "^own") and t[k].count > 0 then return end return clear(t, k) end
+is_in, is_out = evening("begin all dry", true)
+expect(is_in and string.lower(is_in.who) == string.match(said("won by", "Anna").text, "won by (%a+)"), "a winner of the other side drives the guest, where the realm allows it", is_in and is_in.who)
+split = true
+is_in, is_out = evening("begin all dry", true)
+split = false
+table.remove = clear
+local victor = string.match(said("won by", "Anna").text, "won by (%a+)")
+victor = string.upper(string.sub(victor, 1, 1)) .. string.sub(victor, 2)
+expect(is_in and (is_in.who == all[5].name or is_in.who == all[7].name) and victor ~= is_in.who and said("party: ride: out of the arena", victor), "and where it does not, one of the guest's own side drives them, and the winner rides out as well", (is_in and is_in.who or "-") .. " " .. victor)
+for _, c in ipairs(all) do c.with, c.seat, c.taken, c.race, c.arm = nil, nil, nil, nil, c.was_arm end
+visitor, cora.memory.party.ward = nil, nil
+run(60)
 
 tell(anna, "begin all")
 run(1)
