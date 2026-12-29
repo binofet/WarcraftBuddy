@@ -159,10 +159,27 @@ local PIECE_REFUSAL = { [1] = true, [2] = true, [3] = true, [8] = true, [10] = t
                   [63] = true, [64] = true, [67] = true, [80] = true, [86] = true, [88] = true }
 local NEVER_USABLE = { [10] = true, [11] = true }
 
-local function worn_in(obs, slot, even_broken)
+-- The worn piece of each slot, counted once for each list of items: improves asks
+-- worn_in for every piece held on every tick, and each ask walked all of them
+-- (210,017 samples on the wear loop and 52,301 here in the 28 Dec profiles --
+-- the most of any lines in the brains). The engine leaves the list the same table
+-- until something held changes (the C++ side compares what is held and reuses the
+-- table), so the count stands from tick to tick, the way bag_room counts bag room.
+local worn_of, worn_whole_of, worn_list
+local function worn_scan(obs)
+  if worn_list == obs.items then return end
+  worn_of, worn_whole_of, worn_list = {}, {}, obs.items
   for _, item in ipairs(obs.items) do
-    if item.worn and item.slot == slot and (even_broken or not class.broken(item)) then return item end   -- a broken one is as none
+    if item.worn then
+      local slot = item.slot
+      if worn_of[slot] == nil then worn_of[slot] = item end
+      if not class.broken(item) and worn_whole_of[slot] == nil then worn_whole_of[slot] = item end
+    end
   end
+end
+local function worn_in(obs, slot, even_broken)
+  worn_scan(obs)
+  return (even_broken and worn_of or worn_whole_of)[slot]
 end
 
 -- Can this character use it at all, now?
@@ -322,8 +339,15 @@ end
 -- stock (Ice Cold Milk at 21): it is drunk, but not counted on.
 local DRINK_BELOW = 15
 
+-- What we hold of a kind, counted once for each list of items and level, the way
+-- bag_room counts bag room: the questions come every tick (needs, the counter,
+-- what to buy) and each one walked every piece held (73,989 samples on this line
+-- in the 28 Dec profiles). The engine leaves the list the same table until
+-- something held changes, and obs.level is ours to watch, so the count stands.
+local stock_of, stock_level, stock_kind, stock_n
 local function stock(obs, kind)
   if kind == "drink" and water.stock then return water.stock(obs) end
+  if stock_of == obs.items and stock_level == obs.level and stock_kind == kind then return stock_n end
   local n = 0
   for _, item in ipairs(all_items(obs)) do
     if carried(item) and provision(item.entry) == kind and (item.required_level or 0) <= obs.level then
@@ -331,6 +355,7 @@ local function stock(obs, kind)
       if not f or (f.item_level or obs.level) >= obs.level - DRINK_BELOW then n = n + item.count end
     end
   end
+  stock_of, stock_level, stock_kind, stock_n = obs.items, obs.level, kind, n
   return n
 end
 
