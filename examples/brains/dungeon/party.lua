@@ -797,7 +797,8 @@ function go(obs, place, why)
     local ship = include("crossing").way(obs, here)   -- or from where the ship sets us down
     if type(inns) == "table" or ship and ship.road then
       local side = ({ [2] = true, [5] = true, [6] = true, [8] = true, [10] = true })[obs.race] and "horde" or "alliance"
-      local on = include("road").by(obs, place, here.outside, ship and ship.road or inns[side], say)
+      local on, hold = include("road").by(obs, place, here.outside, ship and ship.road or inns[side], say, ship and ship.road and true)
+      if hold then memory.waited = obs.tick return end
       if on then place, why = on, "by the road" end
     end
   end
@@ -6309,11 +6310,13 @@ end
 -- The class of one of us that has no spell to raise the dead and could buy it
 -- ("v" in what it lacks to begin), or nil. A global, for shopping() below it.
 function raiseless(obs)
-  if string.find(camp.start_lacks(obs), "v", 1, true) then return obs.class end
+  local lacks = camp.start_lacks(obs)
+  local raised = include("ask").raiser(obs, lacks)      -- one of us does: then only the healer's lack counts
+  if not raised and string.find(lacks, "v", 1, true) then return obs.class end
   for _, m in ipairs(obs.party or {}) do
     local h, unit = memory.heard[string.lower(m.name or "")], m.unit and obs.units[m.unit]
     if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "v", 1, true) and type(h.time) == "number" and obs.time - h.time < 15 and
-       unit and unit.class then return unit.class end
+       (not raised or h.role == "healer") and unit and unit.class then return unit.class end
   end
 end
 
@@ -7474,15 +7477,16 @@ function shopping(obs)
   end
   if memory.start_shop ~= nth then
     local mine = camp.start_lacks(obs)
-    local function take(name, letters)
+    local raised = include("ask").raiser(obs, mine)
+    local function take(name, letters, role)
       if type(letters) ~= "string" or letters == "-" then return end
-      if string.find(letters, "[abrv]") then need, lacking = true, true elseif string.find(letters, "t", 1, true) then small = true end
+      if string.find(letters, raised and role ~= "healer" and "[abr]" or "[abrv]") then need, lacking = true, true elseif string.find(letters, "t", 1, true) then small = true end
       kinds = kinds .. (string.find(letters, "a", 1, true) and "a" or "") .. (string.find(letters, "t", 1, true) and "t" or "")
       who[#who + 1] = name .. ":" .. letters .. " (to begin)"
     end
     take(me, mine)
     for peer, h in pairs(memory.heard) do
-      if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 then take(peer, h.start) end
+      if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 then take(peer, h.start, h.role) end
     end
   end
   local march = not party.raid and not party.escort and not party.once and include("crossing").marching(obs, here)

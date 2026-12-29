@@ -26,6 +26,19 @@ expect(run({ x = 1500, y = 0, z = 0 }, 20) == false, "the answer comes later: le
 late = 0
 partial = true
 expect(run({ x = 1500, y = 0, z = 0 }) == false, "only part of the way known, and that deadly: left out")
+-- No way there at all: from Auberdine to Felwood (29 Dec 2026).
+level = 20
+local real = wb.path
+local ends = 400
+wb.path = function(x, y, z) asked = asked + 1 return { partial = true, length = 900, points = { { 0, 0, 0 }, { ends, y, z } } } end
+expect(run({ x = 1500, y = 0, z = 0 }) == false and #said == 1 and string.find(said[1], "ends 1100 yards short", 1, true), "no way there: left out", table.concat(said))
+got = run({ x = 1500, y = 0, z = 0, after = { x = 50, y = 0, z = 0 } }, 20)
+expect(type(got) == "table" and got.x == 50, "and on to the next", got)
+ends = 1300
+expect(type(run({ x = 1500, y = 0, z = 0 }, 20)) == "table" and #said == 0, "it ends in the stop's own town, by a lift: walked", table.concat(said))
+wb.path = function() asked = asked + 1 return nil, "no path" end
+expect(type(run({ x = 1500, y = 0, z = 0 }, 20)) == "table", "no answer from the planner: walked as before")
+wb.path = real
 partial, level = false, 36
 got = run({ x = 1500, y = 0, z = 0 }, 30)
 expect(type(got) == "table" and asked == 1 and #said == 0, "seven levels above: walked, and asked once", asked)
