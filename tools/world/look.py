@@ -1,10 +1,10 @@
 """Run by Blender, off the graphics card: pictures of a scene that world.py wrote.
 
-  blender -b --python look.py -- SCENE.glb OUT [above[=yards]] [eye[=degrees[,x,y,z]]] [hide=walking mesh,characters]
+  blender -b --python look.py -- SCENE.glb OUT [above[=yards]] [eye[=degrees[,x,y,z]]] [hide=walking mesh,characters] [clip=run[,seconds]]
 
 OUT-above.png looks down on the whole, or on so many yards round the spot; OUT-eye.png is what a person sees who stands at the spot, or
 at x,y,z in the game's coordinates, and looks `degrees` round from north by way of west, as the game counts. SIZE=1600x900, SAMPLES=16
-and THREADS=8 may be set. Sun, sky and fog are the game's own of that hour, where the
+and THREADS=8 may be set. clip: how all who can move look so far into that movement; without it, as they stand. Sun, sky and fog are the game's own of that hour, where the
 scene has them; seen from above there is no fog.
 """
 import json
@@ -43,6 +43,15 @@ for m in bpy.data.materials:                    # the light painted on rooms is 
 for name in next((w[5:].split(",") for w in wanted if w.startswith("hide=")), []):
     for o in (bpy.data.objects[name], *bpy.data.objects[name].children_recursive):
         o.hide_render = True
+
+clip, _, when = next((w[5:] for w in wanted if w.startswith("clip=")), "").partition(",")
+for o in [o for o in bpy.data.objects if o.type == "ARMATURE"]:
+    tracks = o.animation_data.nla_tracks if o.animation_data else []
+    if o.animation_data:
+        o.animation_data.action = None
+    for t in tracks:                            # the importer makes one of each clip
+        t.is_solo, t.mute = False, not clip or t.name.rsplit(" ", 1)[-1] != clip
+scene.frame_set(int(at := float(when or 0) * scene.render.fps), subframe=at % 1)
 
 light, fog = about.get("light"), about.get("room_fog") or about.get("light")
 linear = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
@@ -137,7 +146,7 @@ def shoot(name, at, to):
 
 for w in wanted:
     what, _, more = w.partition("=")
-    more = [float(v) for v in more.split(",")] if more and what != "hide" else []
+    more = [float(v) for v in more.split(",")] if more and what not in ("hide", "clip") else []
     if what == "above":
         camera.data.angle = math.radians(35)
         far = (more[0] if more else about["radius"]) / math.tan(camera.data.angle / 2) * wide / high * .8

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stays with a character and tells whoever listens what the world round it consists of, piece by piece, as it moves.
 
-  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR]
+  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR] [--moving]
 
 Each 33-yard square of ground with what stands on it, each room of a building and each dressed figure is a GLB file of its own, made
 once and kept in ~/.cache/wb-world/pieces (they hold the game's own models and textures: they stay on this machine). A program such as
@@ -14,6 +14,10 @@ Unreal connects to the port on this machine and gets one JSON object a line: fir
   {"figure": guid, "name": .. or "creature": its number, "dead": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..] from there on, "ms": time left on it}
   {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes from there along the path in that time; no path: stands there
   {"left": guid}
+
+With --moving the file of one who is alive holds a skeleton and up to three clips to play round and round, `stand`, `walk` and `run`; each says
+in its extras how many `seconds` it takes and, where the model knows it, the `speed` it is made for in yards a second (times the figure's
+`size`). While there is a path, play the clip whose speed is the nearer to the path's, faster or slower by as much as they differ.
 
 Places are the game's own (x north, y west, z up, in yards): put a file's root at `at`. A line sent back, {"follow": "Name"}, changes who
 is followed. Only what our characters see is known; it listens to one of them, as the stream's cameras do, and presses nothing.
@@ -60,15 +64,15 @@ def squares_near(x, y, radius):
 
 class Pieces:
     """Makes the files. Everything here runs in one thread of its own."""
-    def __init__(self, game, folder, detail, mesh_dir=None):
-        self.game, self.detail, self.mesh_dir = game, detail, mesh_dir
+    def __init__(self, game, folder, detail, mesh_dir=None, moving=False):
+        self.game, self.detail, self.mesh_dir, self.moving = game, detail, mesh_dir, moving
         code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "live", "world", "../portraits/dress", "../portraits/client_files"))
-        self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}"          # made another way, they are other files
+        self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}{'-moving' * moving}"          # made another way, they are other files
         self.folder.mkdir(parents=True, exist_ok=True)
         self.first, self.maps, self.tiles, self.meshes, self.made, self.seconds = None, {}, {}, {}, 0, 0.0
 
     def world(self, number, at, hour=12, radius=math.inf):
-        w = World(self.game, number, at, radius, self.detail, hour, like=self.first)
+        w = World(self.game, number, at, radius, self.detail, hour, like=self.first, moving=self.moving)
         self.first = self.first or w
         return w
 
@@ -181,7 +185,7 @@ class Pieces:
             self.first.dresser = w.dresser      # opening the wardrobe takes a second, once
             if not made:
                 return None
-            w.scene.node(who.get("race") or who["character"], w.root, made[0])
+            w.put(who.get("race") or who["character"], w.root, (made[0], 1), clips="")
             note.write_text(str(made[1]))
             self.keep(name, lambda: w)
         return str(file), float(note.read_text())
@@ -364,6 +368,7 @@ def main():
     a.add_argument("--port", type=int, default=7331)
     a.add_argument("--detail", type=int, default=512)
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
+    a.add_argument("--moving", action="store_true")
     a.add_argument("--folder", type=Path, default=Path.home() / ".cache/wb-world/pieces")
     o = a.parse_args()
     if o.folder.resolve().is_relative_to(REPO):
@@ -371,7 +376,7 @@ def main():
     os.nice(19)
     from client_files import Game
     try:
-        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir)))
+        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir, o.moving)))
     except KeyboardInterrupt:
         pass
 

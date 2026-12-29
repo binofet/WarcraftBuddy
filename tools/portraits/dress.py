@@ -1,4 +1,5 @@
-"""A character with what it wears, standing: every mesh where the pose holds it, with its picture, for render.py."""
+"""A character with what it wears, standing: every mesh where the pose holds it, with its picture, for render.py; or on its bones, with the
+model's own movements."""
 import base64
 import struct
 
@@ -17,6 +18,8 @@ SHIRT = 4
 LAYERS = SHIRT, LEGS, FEET, WRISTS, HANDS, CHEST, ROBE, WAIST, TABARD
 ORDER = "chest", "legs", "feet", "wrists", "hands", "waist", "head", "shoulders", "back", "main_hand", "off_hand"      # what can be seen
 STAND, DEATH, DEAD, CLOSED = 0, 1, 6, 15        # AnimationData.dbc
+CLIPS = {"stand": STAND, "walk": 4, "run": 5}
+NOTHING = (0, 0, 0), (0, 0, 0, 1), (1, 1, 1)     # a bone that is not moved, turned or stretched
 RIGHT_FINGERS, LEFT_FINGERS = range(8, 13), range(13, 18)               # a model's key bones
 AT_SHIELD, AT_RIGHT, AT_LEFT, AT_SHOULDERS, AT_HEAD = 0, 1, 2, (6, 5), 11      # a model's attachments; the shoulders left, right
 SAME = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
@@ -40,48 +43,120 @@ class Pose:
                     break
                 which = rows[which][4]
             return which
+        # 0x20: its keys are in this file. Where it is, how long in seconds, and how many yards a second it goes (0: the model does not say).
+        self.clips = {name: (i, rows[i][2] / 1000, struct.unpack_from("<f", model, at + 64 * i + 8)[0]) for name, number in CLIPS.items()
+                      if (i := find(number)) is not None and rows[i][3] & 0x20}
         stand, closed, t = find(STAND) or 0, find(CLOSED), 0
-        if dead:                                                         # 0x20: its keys are in this file; at the end of dying it lies too
+        if dead:                                                         # at the end of dying it lies too
             stand, t = next(((k, t) for k, t in ((find(DEAD), 0), (find(DEATH), 1 << 31)) if k is not None and rows[k][3] & 0x20), (stand, 0))
         n, at = self.moves.many(0x2C)
-        self.bones, grip = [], set()
+        self.bones, self.own, grip = [], [], set()
         for i in range(n):
             o = at + 88 * i
             key, parent = struct.unpack_from("<i", model, o)[0], struct.unpack_from("<h", model, o + 8)[0]
             if key in fingers or parent in grip:
                 grip.add(i)
-            self.moves.which = closed if i in grip and closed is not None else stand
-            turn = self.moves.keys(o + 36, "4h")
-            turn = turn[0], turn[1], [[(v + 32768 if v < 0 else v - 32767) / 32767 for v in q] for q in turn[2]]
-            (x, y, z, w), d = self.moves.at(turn, t, (0, 0, 0, 1)), self.moves.at(self.moves.keys(o + 16, "3f"), t, (0, 0, 0))
-            s, p = self.moves.at(self.moves.keys(o + 56, "3f"), t, (1, 1, 1)), struct.unpack_from("<3f", model, o + 76)
+            held = i in grip and closed is not None
+            d, (x, y, z, w), s = (self.moves.at(track, t, none) for track, none in zip(self.tracks(o, closed if held else stand), NOTHING))
+            p = struct.unpack_from("<3f", model, o + 76)
             k = (x * x + y * y + z * z + w * w) ** .5 or 1
             x, y, z, w = x / k, y / k, z / k, w / k
+            self.own.append((parent if 0 <= parent < i else None, p, (d, (x, y, z, w), s), None if held else o))
             r = [[(1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y - z * w) * s[1], 2 * (x * z + y * w) * s[2]],
                  [2 * (x * y + z * w) * s[0], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z - x * w) * s[2]],
                  [2 * (x * z - y * w) * s[0], 2 * (y * z + x * w) * s[1], (1 - 2 * (x * x + y * y)) * s[2]]]
             own = [[*row, a + b - row[0] * p[0] - row[1] * p[1] - row[2] * p[2]] for row, a, b in zip(r, p, d)]
             self.bones.append(after(self.bones[parent], own) if 0 <= parent < i else own)
 
-    def hook(self, kind):
-        """Where a thing of this kind is fastened; None where the model has no such place."""
+    def tracks(self, bone, which):
+        """How a bone is moved, turned and stretched in one of the model's movements. bone: where it is in the file."""
+        self.moves.which = which
+        turn = self.moves.keys(bone + 36, "4h")
+        return (self.moves.keys(bone + 16, "3f"), (turn[0], turn[1], [[(v + 32768 if v < 0 else v - 32767) / 32767 for v in q] for q in turn[2]]),
+                self.moves.keys(bone + 56, "3f"))
+
+    def place(self, kind):
+        """(bone, place on it) where a thing of this kind is fastened; None where the model has no such place."""
         n, at = self.moves.many(0xF0)
         for i in range(n):
             number, bone = struct.unpack_from("<IH", self.model, at + 40 * i)
             if number == kind:
-                x, y, z = struct.unpack_from("<3f", self.model, at + 40 * i + 8)
-                return after(self.bones[bone], [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z]])
+                return bone, struct.unpack_from("<3f", self.model, at + 40 * i + 8)
         return None
+
+    def hook(self, kind):
+        """The same as a matrix, as it stands."""
+        if not (there := self.place(kind)):
+            return None
+        bone, (x, y, z) = there
+        return after(self.bones[bone], [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z]])
+
+
+class Rig:
+    """One skeleton for a model and all that is fastened to it. joints: (the joint it hangs on or None, where it is in the model at rest,
+    (moved from there, turned, stretched) as it stands). clips: {name: (seconds, yards a second, [(joint, 0 moved, 1 turned or 2 stretched,
+    whether it jumps from key to key, times in seconds, values)])}."""
+    def __init__(self):
+        self.joints, self.clips = [], {}
+
+    def add(self, pose, under=None, at=(0, 0, 0)):
+        """Its first joint. under, at: the joint it is fastened to, and where on the model; such a thing keeps still itself."""
+        first = len(self.joints)
+        for parent, pivot, rest, _ in pose.own:
+            self.joints.append((under if parent is None else first + parent, tuple(a + b for a, b in zip(pivot, at)), rest))
+        for name, (which, seconds, speed) in (pose.clips if under is None else {}).items():
+            out = []
+            for joint, (_, _, rest, bone) in enumerate(pose.own):
+                for path, track in enumerate(pose.tracks(bone, which)) if bone is not None else ():      # a closed hand stays closed
+                    times, values = self.through(pose.moves, track, seconds * 1000, NOTHING[path])
+                    if len(times) > 1 or max(abs(a - b) for a, b in zip(values[0], rest[path])) > 1e-6:       # else it is as at rest: float dust
+                        jumps = struct.unpack_from("<H", pose.model, bone + (16, 36, 56)[path])[0] == 0
+                        out.append((joint, path, jumps and len(times) > 1, [t / 1000 for t in times], values))
+            self.clips[name] = seconds, speed, out
+        return first
+
+    @staticmethod
+    def through(moves, track, long, none):
+        """The keys from the beginning to the end of a movement; a track with a round of its own is repeated until then."""
+        turn, times, values = track
+        if len(values) < 2:
+            return [0], [values[0] if values else none]
+        keys = {t + k * turn: v for k in range(int(long // turn) + 1 if turn else 1) for t, v in zip(times, values) if t + k * turn < long}
+        keys[0], keys[long] = moves.at(track, 0, none), moves.at((0, times, values) if not turn else track, long, none)
+        whole = lambda v: [c / (sum(c * c for c in v) ** .5 or 1) for c in v] if len(v) == 4 else list(v)
+        return sorted(keys), [whole(keys[t]) for t in sorted(keys)]
+
+
+def numbers(text, form):
+    data = base64.b64decode(text)
+    return struct.unpack(f"<{len(data) // struct.calcsize(form)}{form}", data)
+
+
+def known(name, part):
+    """What a part of a model is, wherever it stands."""
+    on, corners = numbers(part["on"], "f"), numbers(part["triangles"], "H")
+    return {"name": name, "uv": [on[i:i + 2] for i in range(0, len(on), 2)], "tris": [corners[i:i + 3] for i in range(0, len(corners), 3)],
+            **{k: part[k] for k in ("texture", "blend", "bright", "mirror", "seen", "colour")}}
+
+
+def boned(name, model, first, at=(0, 0, 0)):
+    """The model's parts at rest, and which joints hold each corner. first: the model's first joint in the rig."""
+    for part in model["parts"]:
+        points, normals, bones, weights = (numbers(part[k], f) for k, f in (("points", "f"), ("normals", "f"), ("bones", "B"), ("weights", "B")))
+        fours = lambda v: [v[i:i + 4] for i in range(0, len(v), 4)]
+        shares = []
+        for w in map(list, fours(weights)):                              # they make a whole
+            w[w.index(max(w))] += 255 - sum(w)
+            shares.append(w)
+        yield {**known(name, part), "verts": [[points[i + k] + at[k] for k in range(3)] for i in range(0, len(points), 3)], "normals": [normals[i:i + 3] for i in range(0, len(normals), 3)],
+               "joints": [[first + b if w else 0 for b, w in zip(*both)] for both in zip(fours(bones), shares)], "weights": shares}
 
 
 def meshes(name, model, pose, base):
     """The model's parts as they stand, base being where the whole of it is."""
-    def numbers(text, form):
-        data = base64.b64decode(text)
-        return struct.unpack(f"<{len(data) // struct.calcsize(form)}{form}", data)
     for part in model["parts"]:
         points, normals, bones, weights = (numbers(part[k], f) for k, f in (("points", "f"), ("normals", "f"), ("bones", "B"), ("weights", "B")))
-        on, corners, where, away = numbers(part["on"], "f"), numbers(part["triangles"], "H"), [], []
+        where, away = [], []
         for i in range(len(points) // 3):
             m = [[0] * 4 for _ in range(3)]
             for k in range(4):
@@ -92,13 +167,13 @@ def meshes(name, model, pose, base):
             m, p, n = after(base, m), points[3 * i:3 * i + 3], normals[3 * i:3 * i + 3]
             where.append([sum(m[r][c] * p[c] for c in range(3)) + m[r][3] for r in range(3)])
             away.append([sum(m[r][c] * n[c] for c in range(3)) for r in range(3)])
-        yield {"name": name, "verts": where, "normals": away, "uv": [on[i:i + 2] for i in range(0, len(on), 2)],
-               "tris": [corners[i:i + 3] for i in range(0, len(corners), 3)], **{k: part[k] for k in ("texture", "blend", "bright", "mirror", "seen", "colour")}}
+        yield {**known(name, part), "verts": where, "normals": away}
 
 
 class Wardrobe:
-    def __init__(self):
-        self.game = Game()
+    def __init__(self, moving=False):
+        """moving: who is alive comes on their bones, with their movements: `rig` beside the parts."""
+        self.game, self.moving = Game(), moving
         self.sections, self.text = self.game.raw("CharSections")
         self.hair, self.beards, self.hides = (self.game.raw(t)[0] for t in ("CharHairGeosets", "CharacterFacialHairStyles", "HelmetGeosetVisData"))
 
@@ -213,14 +288,16 @@ class Wardrobe:
             skins[2] = "Item\\ObjectComponents\\Cape\\" + text(info[3]) + ".blp"
         fingers = [f for place, slot, _ in held if slot != SHIELD for f in (RIGHT_FINGERS if place == "main_hand" else LEFT_FINGERS)]
         pose = Pose(self.game.read(name + ".m2"), fingers, dead)
-        out = list(meshes("body", self.game.model(name, skins, shapes), pose, SAME))
+        model, rig = self.game.model(name, skins, shapes), Rig() if self.moving and not dead else None
+        out = list(boned("body", model, rig.add(pose)) if rig else meshes("body", model, pose, SAME))
 
         def fasten(what, folder, file, skin, kind):
-            if (at := pose.hook(kind)) is None:
+            if (there := pose.place(kind)) is None:
                 return
             file = f"Item\\ObjectComponents\\{folder}\\{file}"
             model = self.game.model(file, {2: f"Item\\ObjectComponents\\{folder}\\{skin}.blp"})
-            out.extend(meshes(what, model, Pose(self.game.read(file + ".m2")), at))
+            own = Pose(self.game.read(file + ".m2"))
+            out.extend(boned(what, model, rig.add(own, *there), there[1]) if rig else meshes(what, model, own, pose.hook(kind)))
         stem = lambda text: text.rsplit(".", 1)[0]
         if HEAD in worn and (file := stem(worn[HEAD][1](worn[HEAD][0][1]))):
             fasten("helm", "Head", f"{file}_{ending}{'MF'[gender]}", worn[HEAD][1](worn[HEAD][0][3]), AT_HEAD)
@@ -233,4 +310,4 @@ class Wardrobe:
             if text(info[1]):
                 fasten("shield" if slot == SHIELD else "weapon", "Shield" if slot == SHIELD else "Weapon", stem(text(info[1])), text(info[3]),
                        AT_SHIELD if slot == SHIELD else AT_RIGHT if place == "main_hand" else AT_LEFT)
-        return {"parts": out, "head": [r[3] for r in pose.hook(AT_HEAD) or SAME]}
+        return {"parts": out, "head": [r[3] for r in pose.hook(AT_HEAD) or SAME], **({"rig": rig} if rig else {})}
