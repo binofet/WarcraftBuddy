@@ -23,7 +23,14 @@ assert len(ir) == 16, len(ir)
 # the whole pass: every board, the instance rows among them, and the notes each has now
 with tempfile.TemporaryDirectory() as d:
     os.makedirs(d + '/site/data')
-    o = B.once(d + '/')
+    os.makedirs(d + '/kept')                              # an empty kept of its own: the notes below are this test's, not the host's
+    old = os.environ.get('WB_KEPT_DIR')
+    os.environ['WB_KEPT_DIR'] = d + '/kept'
+    try:
+        o = B.once(d + '/')
+    finally:
+        os.environ.pop('WB_KEPT_DIR')
+        if old is not None: os.environ['WB_KEPT_DIR'] = old
     ids = [b['id'] for b in o['boards']]
     assert len(ids) == 29 and len(set(ids)) == 29 and -72720 in ids and -132821 in ids and -36 in ids, len(ids)
     assert all(b['notes'] == [] for b in o['boards'])
