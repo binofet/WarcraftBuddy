@@ -311,11 +311,16 @@ local function lines(p, a)
   return n
 end
 
+-- What a water is known by: its key (a place found by looking round, or read from the board), else the entry of its
+-- pool, else where it lies. Never nil: a water with a key and no entry stopped the whole tick here, again and again
+-- (Drahil, 28 and 29 Dec 2026: "attempt to concatenate a nil value", 29,910 times, standing still).
+local function wkey(w) return tostring(w.key or w.entry or string.format("%.0f %.0f", w.x or 0, w.y or 0)) end
+
 -- A few points a tick, from the middle outward: the first place from where every line would lie in water, else the best
 -- of all. The place; nil while looking; false when there is none.
 local function look(obs, s, water)
   local l = s.look
-  local wk = water.key or water.entry
+  local wk = wkey(water)
   if not l or l.entry ~= wk then l = { entry = wk, i = 0 } s.look = l end
   for _ = 1, 3 do
     local ring, turn = math.floor(l.i / 16) + 1, l.i % 16
@@ -627,9 +632,9 @@ local function work_line(obs, s, o)
   local spot = s.spot
   if spot and spot.map ~= obs.map then s.spot, spot = nil, nil end       -- a place that takes the line is kept
   if not spot then
-    if s.water and (s.water.map ~= obs.map or waits(s, obs, "water " .. (s.water.key or s.water.entry))) then s.water = nil end
+    if s.water and (s.water.map ~= obs.map or waits(s, obs, "water " .. wkey(s.water))) then s.water = nil end
     if not s.water and o.water then
-      if waits(s, obs, "water " .. o.water.entry) then return done() end      -- looked all round already
+      if waits(s, obs, "water " .. wkey(o.water)) then return done() end      -- looked all round already
       s.water = o.water
     elseif not s.water then
       if waits(s, obs, "water") then return done() end
@@ -639,14 +644,14 @@ local function work_line(obs, s, o)
     end
     s.doing = "to the water"
     if apart(obs, s.water) > AROUND then
-      if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. (s.water.key or s.water.entry), 60, "cannot get there") s.water = nil end
+      if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. wkey(s.water), 60, "cannot get there") s.water = nil end
       return true
     end
     if obs.moving then wb.stop() return true end
     local p = o.spot
     if p and waits(s, obs, "place " .. p.key) then p = nil end
     p = p or look(obs, s, s.water)
-    if p == false then later(s, obs, "water " .. (s.water.key or s.water.entry), 60, "no place to fish from") s.water = nil return true end
+    if p == false then later(s, obs, "water " .. wkey(s.water), 60, "no place to fish from") s.water = nil return true end
     if not p then return true end
     s.spot = p
     say(string.format("a place %.0f yd off at %.0f %.0f %.0f, %d of %d lines would lie in water", apart(obs, p), p.x, p.y, p.z, p.lines or LINES, LINES))
