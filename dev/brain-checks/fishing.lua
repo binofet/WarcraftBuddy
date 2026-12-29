@@ -416,4 +416,9 @@ wb.use_object = function(g)
 end
 run(400)
 expect(said("nothing caught there"), "a dry place is left alone", log())
+-- A water kept with a key and no entry (found by looking round, or read from the board) is fished like any other.
+angler({ x = 0 })
+memory.fishing = { on = true, water = { key = "25 0", x = 25, y = 0, z = 3, map = 0 } }
+run(200)
+expect(w.casts > 0, "a water with a key and no entry is fished", w.casts)
 if bad > 0 then error(bad .. " wrong") end
