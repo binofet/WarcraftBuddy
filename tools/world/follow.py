@@ -11,7 +11,7 @@ Unreal connects to the port on this machine and gets one JSON object a line: fir
   {"light": {..}, "room_fog": {..} or null}                     see light.py
   {"piece": id, "layer": "terrain" | "water" | "buildings" | "walking mesh", "file": path, "at": [x, y, z]}
   {"gone": id}
-  {"figure": guid, "name": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..], "ms": time left on it}
+  {"figure": guid, "name": .. or "creature": its number, "dead": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..], "ms": time left on it}
   {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes along the path in that time; no path: stands there
   {"left": guid}
 
@@ -61,7 +61,7 @@ class Pieces:
     """Makes the files. Everything here runs in one thread of its own."""
     def __init__(self, game, folder, detail, mesh_dir=None):
         self.game, self.detail, self.mesh_dir = game, detail, mesh_dir
-        code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "world"))
+        code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "live", "world", "../portraits/dress", "../portraits/client_files"))
         self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}"          # made another way, they are other files
         self.folder.mkdir(parents=True, exist_ok=True)
         self.first, self.maps, self.tiles, self.made, self.seconds = None, {}, {}, 0, 0.0
@@ -162,17 +162,17 @@ class Pieces:
         return self.keep(name, make)
 
     def figure(self, who, being):
-        """(file, size) of a dressed character; None where it cannot be dressed."""
+        """(file, size) of a dressed character or a creature; None where it cannot be made or there is nothing to see."""
         w = self.world(0, (0, 0, 0))
-        look = json.dumps([who["race"], being.look(), being.worn(), being.fields.get(live.SCALE), being.fields.get(live.OWN_DISPLAY)], sort_keys=True)
+        look = json.dumps([w.looks(who, being), being.fields.get(live.SCALE), being.fields.get(live.DISPLAY)])
         name = "figure-" + hashlib.sha256(look.encode()).hexdigest()[:16]
         file, note = self.folder / f"{name}.glb", self.folder / f"{name}.size"
         if not (file.exists() and note.exists()):
-            made = w.figure({**who, "character": who["character"]}, being)
+            made = w.figure(who, being)
             self.first.dresser = w.dresser      # opening the wardrobe takes a second, once
             if not made:
                 return None
-            w.scene.node(who["race"], w.root, made[0])
+            w.scene.node(who.get("race") or who["character"], w.root, made[0])
             note.write_text(str(made[1]))
             self.keep(name, lambda: w)
         return str(file), float(note.read_text())
@@ -302,28 +302,34 @@ class Follower:
                 return
 
     async def beings(self, view, spot, work):
-        """Our characters in view: who left, who moved, and one of those who came, the nearest: dressing takes half a second, and the
+        """Our characters and the creatures in view: who left, who moved, and one of those who came, the nearest: dressing takes half a second, and the
         ground and the others' ways are not to wait for a crowd. True while there are more."""
         there = {}
         for guid, b in list(view.beings.items()):
-            if b.kind == live.PLAYER and b.at and math.dist(b.place(view.now)[0], spot) <= self.radius:
+            if b.kind in (live.PLAYER, live.CREATURE) and b.at and math.dist(b.place(view.now)[0], spot) <= self.radius:
                 there[guid] = b
-        if any(g not in self.names for g in there):
+        if any(b.kind == live.PLAYER and g not in self.names for g, b in there.items()):
             self.names.update({c["guid"]: c for c in await asyncio.to_thread(self.people)})
         for guid in [k[1] for k in self.state if k[0] == "figure" and k[1] not in there]:
             self.say(("figure", guid), None)
         dressed = False
         for guid, b in sorted(there.items(), key=lambda t: (('figure', t[0]) not in self.state, math.dist(t[1].at, spot))):
-            if guid not in self.names:          # not one of ours
+            if b.kind == live.CREATURE:
+                who = {"character": f"creature {b.fields.get(live.ENTRY)}"}
+                called = {"creature": b.fields.get(live.ENTRY)}
+            elif guid in self.names:
+                who = self.names[guid]
+                called = {"name": who["character"]}
+            else:                               # not one of ours
                 continue
             way = self.way(b, view.now)
-            before, looks = self.state.get(("figure", guid)), [b.look(), sorted(b.worn().items())]
+            before, looks = self.state.get(("figure", guid)), World.looks(who, b)
             if not before or before["looks"] != looks:
                 if dressed:
                     return True
                 dressed = True
-                made = await work(self.pieces.figure, self.names[guid], b)
-                self.say(("figure", guid), {"figure": guid, "name": self.names[guid]["character"], "file": made and made[0], "size": made[1] if made else 1,
+                made = await work(self.pieces.figure, who, b)
+                self.say(("figure", guid), {"figure": guid, **called, "dead": b.dead(), "file": made and made[0], "size": made[1] if made else 1,
                                             "looks": looks, "begun": b.path and b.path[0], "place": [b.at, b.facing], **way})
             elif (before["begun"], before["place"]) != (b.path and b.path[0], [b.at, b.facing]):
                 before.update(way, begun=b.path and b.path[0], place=[b.at, b.facing])       # and so for those who come later

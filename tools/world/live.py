@@ -12,9 +12,9 @@ import time
 REPO = Path(__file__).resolve().parent.parent.parent
 BUS, BATCH = 0x31424257, 0x31435053                                 # "WBB1", "SPC1"
 BEGIN, END, ENTITY, MOVE, VALUES, DESTROY, CLEAR = 1, 2, 3, 4, 5, 9, 10
-PLAYER = 4
+CREATURE, PLAYER = 3, 4
 # Places in an entity's fields, as src/game/update_fields.h counts them; the worn things others see are from the same client's list.
-SCALE, RACE_CLASS, HEALTH, LEVEL, DISPLAY, OWN_DISPLAY, MOUNT, SKIN, BEARD, GENDER, WORN = 0x04, 0x17, 0x18, 0x36, 0x43, 0x44, 0x45, 0x99, 0x9A, 0x9B, 0x11B
+ENTRY, SCALE, RACE_CLASS, HEALTH, LEVEL, HELD, DISPLAY, OWN_DISPLAY, MOUNT, STATE, SKIN, BEARD, GENDER, WORN = 3, 4, 0x17, 0x18, 0x36, 0x38, 0x43, 0x44, 0x45, 0x4F, 0x99, 0x9A, 0x9B, 0x11B
 PLACES = {0: "head", 2: "shoulders", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrists", 9: "hands", 14: "back", 15: "main_hand", 16: "off_hand"}
 
 
@@ -47,6 +47,19 @@ class Being:
         skin = self.fields.get(SKIN, 0)
         # Not the unit's own gender: a druid in another shape has none.
         return (self.fields.get(GENDER, 0) & 1, *(skin >> k & 255 for k in (0, 8, 16, 24)), self.fields.get(BEARD, 0) & 255)
+
+    def dead(self):
+        """Lies there: no health left (what is 0 is not in a snapshot), or it only looks dead."""
+        return not self.fields.get(HEALTH) or bool(self.fields.get(STATE, 0) & 0x20)
+
+    def shape(self):
+        """The number of a creature's look, also of a player who has taken another shape; None for a player as they are."""
+        seen = self.fields.get(DISPLAY)
+        return seen if self.kind == CREATURE or seen != self.fields.get(OWN_DISPLAY) else None
+
+    def held(self):
+        """What a creature has in its right and its left hand."""
+        return tuple(self.fields.get(HELD + i, 0) for i in (0, 1))
 
     def worn(self):
         return {place: item for slot, place in PLACES.items() if (item := self.fields.get(WORN + 2 * slot))}
