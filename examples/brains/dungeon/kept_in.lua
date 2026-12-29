@@ -116,10 +116,10 @@ function M.step(obs, here, foes, raises, stays, say, out, tell)
       end
     end
     if mine then
-      if type(memory.run) ~= "table" then memory.run = {} end
-      if type(memory.run.vain) ~= "table" then memory.run.vain = {} end
-      free = free and not memory.run.vain[tostring(memory.stop or 0)]
-      memory.run.vain[tostring(memory.stop or 0)] = true
+      local run = type(memory.run) == "table" and memory.run or {}
+      if type(run.vain) ~= "table" then run.vain = {} end
+      free = free and not run.vain[tostring(memory.stop or 0)]
+      run.vain[tostring(memory.stop or 0)] = true
       if free then memory.kept_all = obs.time tell("all out") end
     elseif all and tell then
       memory.run.vain[tostring(memory.stop or 0)] = true
