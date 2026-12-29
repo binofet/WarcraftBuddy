@@ -12,6 +12,7 @@ local function look(t, o)
   local obs = { tick = t, time = 1000 + t / 4, guid = "me", class = o.class or 1, health = o.mine or 1000, power = o.power or 0, in_combat = o.combat or false, party = { { guid = "bex", name = "bexhil", health = o.his or 877 } },
     units = { { guid = "f1300012c70000c3", entry = 4807, name = "Blackfathom Myrmidon", hostile = true, dead = false, health = o.its or 2529, max_health = 2529, level = 22,
                 unit_flags = 0x80000, target = o.on or "bex", distance = 4, x = o.at or 4, y = 0, z = 0 } } }
+  if o.away then obs.units = {} end
   return #field.engaged(obs, field.ours(obs)), obs
 end
 local function stand(from, to, o) local n for t = from, to do n = look(t, o) end return n end
@@ -33,9 +34,32 @@ anew() for t = 1, 400 do look(t, { his = 90000 - t }) end
 expect(look(401, { his = 80000 }) == 1, "ours hurt all along: a fight")
 anew() stand(1, 260) stand(400, 420)
 expect(look(421) == 1, "not asked for a while (another road taken): counted anew")
+-- On us and off again, by our own few steps (Gardan's five, Scholomance, 28 and 29 Dec 2026).
+local function flicker(on, off, to, o, back)
+  anew() local n, t = 0, 1
+  while t <= to do
+    for _ = 1, on do n = n + (look(t, back) > 0 and 1 or 0) t = t + 1 end
+    for _ = 1, off do look(t, o) t = t + 1 end
+  end
+  return n, look(t, back)
+end
+local n, last = flicker(1, 7, 800, { away = true })
+expect(last == 0 and n <= 12 and #said == 1, "in view one tick of eight: none after twenty-two seconds, said once", n .. " " .. last .. " " .. #said)
+n, last = flicker(1, 7, 800, { on = "0" })
+expect(last == 0 and n <= 12, "looking at nobody between: the same", n .. " " .. last)
+n, last = flicker(2, 130, 1000, { away = true })
+expect(last == 0 and n <= 2, "gone half a minute each time, there again unhurt: none at the second time", n .. " " .. last)
+anew() look(1) for t = 2, 120 do look(t, { away = true }) end
+expect(look(121, { at = 9 }) == 1, "it comes back from elsewhere: a fight, counted anew")
+anew() look(1) for t = 2, 120 do look(t, { away = true }) end
+expect(look(121, { its = 2000 }) == 1, "it comes back hurt: a fight")
+anew() look(1) for t = 2, 120 do look(t, { away = true, combat = t == 60 }) end
+expect(look(121) == 1, "we were in combat between: a fight")
+memory.no_fight = { tick = 121, foes = { f1300012c70000c3 = { since = 1, health = 2529 }, other = { since = 1, health = 5 } }, health = {} }
+expect(pcall(look, 122) and memory.no_fight.foes.other == nil, "a count kept from before this rule: no error")
 -- Bloodrage once a minute (Guxdan, all the 28 minutes), Life Tap: our own doing.
 anew() wb.auras = function(g) return g == "me" and { { spell = 29131 } } or {} end
-local n = 0 for t = 1, 1000 do local f = look(t, { mine = t % 240 < 40 and 960 or 1013 }) if f == 0 then n = n + 1 end end
+n = 0 for t = 1, 1000 do local f = look(t, { mine = t % 240 < 40 and 960 or 1013 }) if f == 0 then n = n + 1 end end
 expect(n > 900, "Bloodrage's cost every minute: no fight all the same", n)
 anew() wb.auras = nil
 n = 0 for t = 1, 1000 do local f = look(t, { class = 9, mine = t % 80 < 40 and 654 or 854, power = t % 80 < 40 and 900 or 700 }) if f == 0 then n = n + 1 end end

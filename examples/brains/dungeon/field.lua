@@ -285,6 +285,12 @@ local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- reached the other. The moment any of ours is struck or in combat, or it
 -- loses health, it counts again.
 local STOOD = 88     -- ticks: twenty-two seconds
+-- Out of our sight or off us for a moment it is counted on, if we find it where it stood and
+-- unhurt; elsewhere, or hurt, it is counted anew. (Gardan's five, Scholomance: an Acolyte on
+-- another floor, on us at one end of a few steps and not at the other. Each time the fight was
+-- over and he went back, to the anchor or to rest, and each time the count began again: 467 fights
+-- of half a second, 32 to 80 s apart, 28 December 2026 22:08 to 02:53; some 180, two seconds
+-- apart, on the 29th, 13:34 to 13:53. Led aside by hand and standing still, he had the line after twenty-two seconds.)
 -- Our own doing is no wound: Bloodrage takes 53 health once a minute, and
 -- Guxdan pressed it all those 28 minutes; Life Tap turns health into mana.
 local RAGE = { [2687] = true, [29131] = true }
@@ -429,10 +435,11 @@ local function set_aside(obs, ours)
     if not unit.is_player and unit.target and health[unit.target] ~= nil then
       seen[unit.guid] = true
       local f = v.foes[unit.guid]
-      if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health then
-        v.foes[unit.guid] = { since = obs.tick, health = unit.health }
+      if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health or
+         f.gone and (f.x ~= unit.x or f.y ~= unit.y) then
+        v.foes[unit.guid] = { since = obs.tick, health = unit.health, x = unit.x, y = unit.y }
       else
-        f.health = unit.health
+        f.health, f.x, f.y, f.gone = unit.health, unit.x, unit.y, nil
         if not f.out and obs.tick - f.since >= STOOD then
           f.out = true
           wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and us out of combat: it cannot come to us, we go on",
@@ -441,7 +448,9 @@ local function set_aside(obs, ours)
       end
     end
   end
-  for guid in pairs(v.foes) do if not seen[guid] then v.foes[guid] = nil end end
+  for guid, f in pairs(v.foes) do
+    if not seen[guid] then if type(f) == "table" and f.x then f.gone = true else v.foes[guid] = nil end end
+  end
   return v.foes
 end
 
