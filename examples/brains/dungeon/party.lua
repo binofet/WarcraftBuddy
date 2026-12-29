@@ -1743,6 +1743,7 @@ local function recover(obs)
         if not best or d < best then spot, best = p, d end
       end
     end
+    if spot and include("unseen").step(obs, died, spot, function(text) say(obs, text) end) then return end
     if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
     return
   end
