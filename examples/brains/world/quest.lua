@@ -862,6 +862,9 @@ local function gather(obs)
         q.opened[object.guid] = obs.tick + 2400
         return false
       elseif walked == "there" then
+        -- From the saddle the server refuses it (64), and three of those left it for twenty minutes: Zagdan by the
+        -- mausoleum of quest 1819, 29 Dec 2026, refused twice riding, let in at once on foot.
+        if wb.mounted and wb.mounted() then wb.dismount() return true end
         -- Three tries that the server never answers or that leave it as it was: twenty minutes without.
         q.opens = q.opens or {}
         q.opens[object.guid] = (q.opens[object.guid] or 0) + 1
@@ -884,6 +887,8 @@ local function gather(obs)
   end
   return false
 end
+
+M.gather = function(obs) return gather(obs) end   -- for class_trip.lua
 
 -- Whether a creature can be fought at all, and is not a fight we would lose.
 -- The highest level worth pulling. Who loses to a single creature takes one level
@@ -1354,6 +1359,25 @@ local function meant(quest, objective, name)
   return yes, true
 end
 
+-- The things to use for a quest whose creature stands nowhere (quest_callers.lua), where they stand on our map; nil for
+-- any other quest.
+local callers
+function M.callers(id)
+  if not callers then
+    local ok, found = pcall(include, "quest_callers")
+    if not ok or type(found) ~= "table" then found = include("world/quest_callers") end
+    callers = found
+  end
+  if not callers[id] then return nil end
+  local list = {}
+  for _, entry in ipairs(callers[id]) do
+    for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 24) or {}) do
+      list[#list + 1] = { entry = entry, x = p.x, y = p.y, z = p.z }
+    end
+  end
+  return list
+end
+
 local function places(obs, quest, add)
   local q = store()
   if quest.complete then
@@ -1385,8 +1409,14 @@ local function places(obs, quest, add)
     if not o.done and o.kind == "creature" then
       local spawns = wb.spawns and wb.spawns(o.id, 40) or {}
       for _, p in ipairs(spawns) do add(obs.map, p.x, p.y, p.z) end
+      local things = #spawns == 0 and M.callers(quest.id)
       if #spawns > 0 then
         known = true
+      elseif things then
+        for _, p in ipairs(things) do add(obs.map, p.x, p.y, p.z) end
+        known = true
+        q.placed = q.placed or {}
+        q.placed[quest.id] = true            -- on another map too: no search for what stands nowhere
       else
         for _, p in ipairs(q.spots[o.id] or {}) do add(p.map, p.x, p.y, p.z) end
         -- Counted under another entry than the one that stands there.
