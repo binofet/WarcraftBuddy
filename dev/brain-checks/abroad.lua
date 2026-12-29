@@ -33,7 +33,8 @@ local function add(name, class, level, more)
     invite = function() end, leave_party = function() end, spellbook = function() return { { id = 355 } } end,
     items = function() return c.shield == false and {} or { { entry = 2446, inventory_type = 14, worn = true } } end,
     transports = function() return {} end, board = function() end, alight = function() end, riding = function() return c.aboard end,
-    kept = function() return copy(c.file or {}) end, keep = function(k) c.file = copy(k) end }
+    -- Been in the dungeons once: only a quest calls here (company.lua, `unasked`).
+    kept = function() local k = copy(c.file or {}) k.been = k.been or { wc = true, dm = true, stocks = true, smlib = true, rfk = true, gnomer = true, rfc = true } return k end, keep = function(k) c.file = copy(k) end }
   for k, v in pairs(more or {}) do c[k] = v end
   all[string.lower(name)] = c
   order[#order + 1] = c
