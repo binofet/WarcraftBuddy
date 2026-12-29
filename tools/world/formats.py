@@ -168,7 +168,9 @@ def _water(data):
             n = (wide + 1) * (long + 1)
             bits = int.from_bytes(data[there:there + (wide * long + 7) // 8], "little") if there else -1
             heights = struct.unpack_from(f"<{n}f", data, points) if points and form != 2 else (low,) * n
-            sheets.append(Thing(kind=kind, x=x, y=y, wide=wide, long=long, heights=heights,
+            # How deep it is, 0 to 1, where the file says so; without, it counts as deep.
+            deep = data[points + 4 * n * (form == 0):][:n] if points and form in (0, 2) else b""
+            sheets.append(Thing(kind=kind, x=x, y=y, wide=wide, long=long, heights=heights, deep=[d / 255 for d in deep] or [1] * n,
                                 there=[bool(bits >> j & 1) for j in range(wide * long)]))
         out.append(sheets)
     return out
@@ -186,6 +188,7 @@ def _old_water(data, at, size):
             heights = [min(h, high) for _, h in struct.iter_unpack("<If", data[begin + 8:begin + 656])]
             sheets.append(Thing(kind=kind, x=0, y=0, wide=8, long=8, heights=[low] * 81 if kind == 14 else heights,       # the sea is flat
                                 there=[f & 15 != 15 for f in data[begin + 656:begin + 720]]))
+            sheets[-1].deep = [1] * 81 if kind > 14 else [data[begin + 8 + 8 * i] / 255 for i in range(81)]
             begin += 804
     return sheets
 
@@ -240,7 +243,8 @@ def building(data):
     for name, x, y, z, a, b, c, d, scale, blue, green, red, _ in rows("I3f4ff4B", p.get("MODD", b"")):
         doodads.append(Thing(name=text_at(p["MODN"], name & 0xFFFFFF), at=(x, y, z), turn=(a, b, c, d), scale=scale, colour=(red, green, blue)))
     return Thing(groups=groups, ambient=(ambient[2], ambient[1], ambient[0]), flags=flags, materials=materials, doodads=doodads,
-                 sets=[(first, many) for _, first, many, _ in rows("20s3I", p.get("MODS", b""))])
+                 sets=[(first, many) for _, first, many, _ in rows("20s3I", p.get("MODS", b""))],
+                 fogs=[(colour, end, end * start) for _, _, _, _, _, _, end, start, colour, *_ in rows("I3f2f2fI2fI", p.get("MFOG", b""))])
 
 
 def room(data, root):
@@ -249,6 +253,7 @@ def room(data, root):
     _, _, flags, *box = struct.unpack_from("<3I6f", data, at)
     outer = struct.unpack_from("<H", data, at + 40)[0]              # the pieces before the ones that are wholly inside
     liquid = struct.unpack_from("<I", data, at + 52)[0]
+    fog = data[at + 48]                                            # the first of up to four
     p = pieces(data, at + 68)
     parts = [Thing(first=first, many=many, last=last, material=material)
              for *_, first, many, _, last, _, material in rows("6hI3H2B", p.get("MOBA", b""))]
@@ -257,7 +262,7 @@ def room(data, root):
     if inside and "MOCV" in p:
         begin = parts[outer - 1].last + 1 if 0 < outer <= len(parts) else 0
         colours = [_light(r, g, b, a, i < begin) for i, (b, g, r, a) in enumerate(rows("4B", p["MOCV"]))]
-    return Thing(inside=inside, box=(tuple(box[:3]), tuple(box[3:])), points=rows("3f", p.get("MOVT", b"")), normals=rows("3f", p.get("MONR", b"")),
+    return Thing(inside=inside, fog=fog, box=(tuple(box[:3]), tuple(box[3:])), points=rows("3f", p.get("MOVT", b"")), normals=rows("3f", p.get("MONR", b"")),
                  on=rows("2f", p.get("MOTV", b"")), triangles=[i for i, in rows("H", p.get("MOVI", b""))], parts=parts, colours=colours,
                  doodads=[i for i, in rows("H", p.get("MODR", b""))], water=_pool(p["MLIQ"], liquid, root.flags, flags) if "MLIQ" in p else None)
 
