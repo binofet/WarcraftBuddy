@@ -6809,6 +6809,11 @@ local function clear(obs, foes, goal)
     if first == "wait" then memory.waited = obs.tick return end
     if first then set_phase(obs, "walk") return go(obs, first, "to one who came with the boss") end
   end
+  if not goal and stop and stop.rouse and not stop.boss and obs.map == here.map and near(obs, stop, 9) then memory.run.roused_at = memory.stop end
+  if not goal and stop and stop.rouse and not stop.boss and obs.map == here.map and memory.run.roused_at == memory.stop then
+    local first = include("rouse").left(obs, stop, say)
+    if first then set_phase(obs, "walk") return go(obs, first, "to one that lets us by, and must fall") end
+  end
   if not goal and stop and stop.click and obs.map == here.map then
     local first = include("lever").left(obs, stop, say)
     if first == "wait" then memory.waited = obs.tick return end
@@ -10124,6 +10129,7 @@ function decide(obs)
       for _, u in ipairs(obs.units or {}) do if u.entry == st.turns_into then u.entry = st.boss end end
     end
   end
+  if here and obs.map == here.map then include("rouse").mark(obs, here, leading and here.stops[memory.stop] or nil) end   -- neutral until struck, and this stop's to kill
   -- Our hearthstone under way was `memory.stone` until 2026-12-26, where the
   -- warlock's file keeps the tick of its Healthstone: with a stone refused left
   -- there, every tick under 40% health failed until death (Degvar, 00:23:56).
