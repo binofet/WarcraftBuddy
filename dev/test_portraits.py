@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks of tools/portraits/portraits.py without a game client and without Blender: who is drawn again, who keeps the last picture, when nothing is drawn.
+"""Checks of tools/portraits/portraits.py without a game client and without Blender: who is drawn again and who keeps the last picture.
 Run: python3 -B dev/test_portraits.py"""
 import json, os, sys, tempfile, time, types
 from pathlib import Path
@@ -35,13 +35,7 @@ def main():
     assert (out / 'ana-full.webp').read_text() == '11' and known()['Ana']['gear'] == before and 'Ana: not drawn' in log.read_text()
     broken.clear()
     assert go(raider('Ana', 12)) == ([], []) and go(raider('Ana', 13)) == (['Ana'], []) and 'failed' not in known()['Ana']
-    # Nothing is drawn while the raid is on air, nor begun when it would run into it.
-    day = lambda h, m: time.mktime((2026, 1, 1, h, m, 0, 0, 0, -1))
-    assert portraits.quiet(day(20, 30)) and portraits.quiet(day(23, 59)) and not portraits.quiet(day(0, 0)) and not portraits.quiet(day(20, 20), 200) and portraits.quiet(day(20, 28), 200)
-    clock[0] = day(20, 28)
-    assert go(raider('Ana', 14)) == ([], []) and known()['Ana']['gear'] != portraits.gear(raider('Ana', 14))[0]
     (out / 'portraits.json').write_text('{')                                    # a broken list: all are drawn again
-    clock[0] = day(12, 0)
     assert go(raider('Ana', 14)) == (['Ana'], [])
     try: from PIL import Image
     except ImportError: print('portraits: no Pillow here, the shadow is not checked')

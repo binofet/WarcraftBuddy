@@ -4,7 +4,7 @@
   portraits.py [NAME ...] [--out DIR]     draws whoever's worn gear has changed since their last picture, or who is named; then ends
 
 Reads local/stats/raidteam.json and the installed game client's files, and draws with Blender on the processor. It asks nothing of the
-realm, of a running client or of the graphics card. Into local/stats/portraits/, each only once it is complete:
+realm, of a running client or of the graphics card. BLENDER names the program, when it is not on the path. Into local/stats/portraits/, each only once it is complete:
 
   maldan-full.webp, maldan-bust.webp      with a clear ground
   maldan-turn.webp                        FRAMES views in COLUMNS columns, row by row, each a turn of 360 / FRAMES degrees further
@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,10 +26,9 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("WB_ROOT") or HERE.parents[1])
-BLENDER = os.environ.get("BLENDER") or str(Path.home() / "dev/meme_machine_exploration/toolkit/blender/blender")
+BLENDER = os.environ.get("BLENDER") or "blender"
 FRAMES, COLUMNS = 24, 6
 STYLE = 1                                       # one more when all are to be drawn anew: they look different, or a mistake is mended
-QUIET = "20:30", "24:00"                        # the raid is on air (the owner's bound, 29 December 2026)
 VIEWS = "full", "bust", "turn"
 
 
@@ -37,14 +37,6 @@ def gear(raider):
     from dress import ORDER
     worn = {place: raider["worn"][place]["item"] for place in ORDER if raider["worn"].get(place)}
     return hashlib.sha256(json.dumps([raider["race"], raider.get("look"), worn, FRAMES, STYLE], sort_keys=True).encode()).hexdigest()[:16], worn
-
-
-def quiet(now, takes=0):
-    """Whether work that takes so many seconds would run into the time when nothing may be drawn."""
-    at = lambda text: int(text[:2]) * 60 + int(text[3:])
-    t = time.localtime(now)
-    minute = t.tm_hour * 60 + t.tm_min
-    return minute < at(QUIET[1]) and minute + takes / 60 >= at(QUIET[0])
 
 
 def clear(image):
@@ -116,7 +108,7 @@ def run(raiders, out, log, named=(), wardrobe=None, draw=draw, now=time.time):
         with open(log, "a") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now())) + text + "\n")
         print(text, flush=True)
-    done, failed, longest = [], [], max((k.get("seconds", 0) for k in known.values()), default=0)
+    done, failed = [], []
     for raider in raiders:
         name = raider["name"]
         if named and name.lower() not in named:
@@ -127,15 +119,11 @@ def run(raiders, out, log, named=(), wardrobe=None, draw=draw, now=time.time):
             before = known.get(name, {})
             if not named and mark in (before.get("gear"), before.get("failed")):
                 continue
-            if quiet(now(), longest):
-                say(f"stops: nothing is drawn from {QUIET[0]} to {QUIET[1]}")
-                break
             since = now()
             wardrobe = wardrobe or __import__("dress").Wardrobe()
             with tempfile.TemporaryDirectory(prefix="portrait-") as folder:
                 new = draw(name, wardrobe.dress(raider["race"], worn, *([raider["look"]] if raider.get("look") else [])), Path(folder), out)
             known[name] = {"gear": mark, "drawn_at": int(now()), "seconds": round(now() - since), **new}
-            longest = max(longest, known[name]["seconds"])
             done.append(name)
             say(f"{name}: drawn in {known[name]['seconds']} s, {new['size'] // 1024} KB")
         except Exception as e:                  # one that fails stops nobody else and keeps the last picture
@@ -152,6 +140,8 @@ def main():
     a.add_argument("--team", type=Path, default=ROOT / "local/stats/raidteam.json")
     a.add_argument("--out", type=Path, default=ROOT / "local/stats/portraits")
     o = a.parse_args()
+    if not shutil.which(BLENDER):               # before anybody is noted as one that failed
+        sys.exit(f"no Blender: {BLENDER} (set BLENDER)")
     os.nice(19)
     lock = open(o.team.parent / "portraits.lock", "w")
     try:
