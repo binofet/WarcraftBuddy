@@ -42,6 +42,22 @@ class Being:
         a, b = points[-2:] if len(points) > 1 else (points[-1],) * 2
         return points[-1], math.atan2(b[1] - a[1], b[0] - a[0]) if a[:2] != b[:2] else self.facing
 
+    def way(self, now):
+        """Where it is, which way it looks, and what is left of its path from there: the places still to come, and the time."""
+        at, facing = self.place(now)
+        begin, long, points = self.path or (0, 0, ())
+        left = max(0, begin + long - now)
+        if not left:
+            return at, facing, [], 0
+        gone, rest = sum(math.dist(a, b) for a, b in zip(points, points[1:])) * min(1, max(0, (now - begin) / long)), list(points[1:])
+        for a, b in zip(points, points[1:]):
+            step = math.dist(a, b)
+            if gone < step:
+                break
+            gone -= step
+            rest.pop(0)
+        return at, facing, [at, *rest], left
+
     def look(self):
         """(gender, skin, face, hair, its colour, beard), as tools/portraits/dress.py wants it."""
         skin = self.fields.get(SKIN, 0)

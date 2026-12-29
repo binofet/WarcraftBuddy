@@ -181,6 +181,9 @@ def check_live():
     assert v.whole and ana.place(v.now) == ((1, 2, 3), 1.5)
     assert ana.look() == (1, 1, 2, 3, 4, 5) and ana.worn() == {'head': 22267, 'main_hand': 24069}      # a druid in another shape too
     assert bor.place(5000) == ((5, 0, 0), 0) and near(bor.place(7000)[0], (10, 5, 0)) and near((bor.place(9999)[1],), (math.pi / 2,))
+    at, _, rest, left = bor.way(5000); assert (at, rest[0], len(rest), rest[-1][:2], left) == ((5, 0, 0), (5, 0, 0), 3, bor.path[2][-1][:2], bor.path[0] + bor.path[1] - 5000)
+    at, _, rest, left = bor.way(7000); assert len(rest) == 2 and rest[0] == at and near(at, (10, 5, 0)) and bor.way(99999)[2:] == ([], 0)     # what lies behind is not told
+    assert ana.way(v.now) == ((1, 2, 3), 1.5, [], 0)
     v.take(batch(7, (live.VALUES, 1, struct.pack('<2HHI', 1, 0, live.WORN, 5)), (live.MOVE, 2, struct.pack('<I4fB3x', 0, 4, 5, 6, .5, 0)), (live.DESTROY, 9, b'')))
     assert ana.worn()['head'] == 5 and bor.place(6000) == ((4, 5, 6), .5) and not v.lost
     v.take(batch(9, (live.DESTROY, 1, b'')))
@@ -272,6 +275,9 @@ def check_following(folder):
     ground = opened(Path(files['0-ground-512-512']).read_bytes())
     assert 'translation' not in ground['nodes'][2] or ground['nodes'][2]['translation'] == [0, 0, 0]       # its corner is its root
     assert pieces.made == 3 and pieces.piece('0-ground-512-512', (0, 0, 10), 13) == files['0-ground-512-512'] and pieces.made == 3
+    bare, _ = pieces.wanted(0, (-50, -5, 10), 5, 13)                              # a dungeon has places without ground, and one walks there all the same
+    assert {k: (v[0], v[2]) for k, v in bare.items()} == {'0-mesh-512-513': ('walking mesh', (-SQUARE, 0, 0))}
+    assert Path(pieces.piece('0-mesh-512-513', (-SQUARE, 0, 0), 13)).exists()
     pieces.figure = lambda who, b: (who['character'] + '.glb', 1.5)
 
     class Stream:
