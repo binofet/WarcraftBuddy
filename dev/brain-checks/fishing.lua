@@ -421,4 +421,14 @@ angler({ x = 0 })
 memory.fishing = { on = true, water = { key = "25 0", x = 25, y = 0, z = 3, map = 0 } }
 run(200)
 expect(w.casts > 0, "a water with a key and no entry is fished", w.casts)
+-- A kept water from before keys (memory survives a reload): dropped, and the round looks for one anew (Voktok, 29 Dec: 600 errors).
+angler({ x = 5 })
+memory.fishing = { on = true, wsearch = { map = 0, x = 5, y = 0, z = 3, i = 0, found = { x = 25, y = 0, z = 3, map = 0 } } }
+run(200)
+expect(w.casts > 0 and said("found by looking round") and not said("at 25 0"), "a kept water without a key is dropped and looked for anew", log())
+-- The same old shape on the board: a note water without a key is not taken; the round looks for one anew.
+angler({ x = -100 })
+boards.fishing = { Muradin = { water = { x = 25, y = 0, z = 3, map = 0 }, caught = "Raw Brilliant Smallfish" } }
+run(200)
+expect(said("found by looking round") and not said("at 25 0"), "an old board water without a key is looked for anew", log())
 if bad > 0 then error(bad .. " wrong") end
