@@ -6,6 +6,7 @@
 
   --radius 80        yards round the spot (rooms of a building: in every direction, up and down too)
   --mesh             add the walking mesh our characters use (its folder: --mesh-dir or WB_NAV_DIR)
+  --lines            and the edges of its triangles, as lines; there are glTF readers that refuse a file with lines in it
   --characters       add every character of ours who is there now, in what they wear; --markers: as plain markers
   --detail 2048      points along a 33-yard square of ground at the spot, fewer further off; 2048 is the textures' own fineness
   --hour 12.5        the hour of the light; default: now, as on the realm
@@ -68,17 +69,22 @@ def clear_where(image, alpha):
 
 
 class World:
-    def __init__(self, game, number, at, radius, detail=2048, hour=12):
+    def __init__(self, game, number, at, radius, detail=2048, hour=12, like=None):
+        """like: another one, whose opened files this one uses too."""
         self.game, self.number, self.at, self.radius, self.detail = game, number, at, radius, detail
         row, text = game.row("Map", number)
         self.name = text(row[1])
-        self.scene = gltf.Scene(map=number, map_name=self.name, origin=list(at), radius=radius, unit="yard", axes="under `world`: x north, y west, z up")
-        self.light = Light(game).at(number, at, hour)
+        self.scene = gltf.Scene(map=number, map_name=self.name, origin=list(at), radius=radius if math.isfinite(radius) else None, unit="yard", axes="under `world`: x north, y west, z up")
+        self.lights = like.lights if like else Light(game)
+        self.light = self.lights.at(number, at, hour)
         if self.light:
             self.scene.doc["asset"]["extras"]["light"] = self.light
         self.root = self.scene.node("world", turn=formats.turn(0, -90))
         self.layers, self.images, self.models, self.roots, self.rooms = {}, {}, {}, {}, {}
-        self.missing, self.count, self.dresser = {}, {}, None
+        self.missing, self.count, self.dresser, self.meshes = {}, {}, None, {}
+        if like:
+            for name in ("images", "models", "roots", "rooms", "missing", "meshes", "dresser"):
+                setattr(self, name, getattr(like, name))
 
     # ---- small things
 
@@ -260,27 +266,34 @@ class World:
 
     # ---- buildings
 
-    def building(self, b):
+    def opened(self, b):
+        """A building's name, its root and its rooms by number."""
         key = b.name.lower().rsplit(".", 1)[0]
-        s = self.scene
-        try:
-            root = self.roots.get(key) or formats.building(self.game.read(b.name))
-        except FileNotFoundError as e:
-            return self.lacks(b.name, e)
-        self.roots[key] = root
-        short, node, light, there = key.rsplit("\\", 1)[-1], None, {}, set()
-        for i in range(root.groups):
-            if (key, i) not in self.rooms:
+        if key not in self.roots:
+            try:
+                self.roots[key] = root = formats.building(self.game.read(b.name))
+            except FileNotFoundError as e:
+                self.lacks(b.name, e)
+                self.roots[key] = None
+            for i in range(root.groups if self.roots[key] else 0):
                 try:
-                    self.rooms[key, i] = formats.room(self.game.read(f"{key}_{i:03}.wmo"), root)
+                    self.rooms.setdefault(key, {})[i] = formats.room(self.game.read(f"{key}_{i:03}.wmo"), root)
                 except FileNotFoundError as e:
                     self.lacks(f"{key}_{i:03}.wmo", e)
-                    self.rooms[key, i] = None
-            room = self.rooms[key, i]
-            if not room or self.away(b, room) > self.radius:
+        return key, self.roots[key], self.rooms.get(key, {})
+
+    def building(self, b, only=None):
+        """A building as far as the radius goes; or one room of it, with those of its things no room before it has."""
+        key, root, rooms = self.opened(b)
+        if not root:
+            return
+        s = self.scene
+        short, node, light, there = key.rsplit("\\", 1)[-1], None, {}, set()
+        for i, room in rooms.items():
+            if only is not None and i != only or self.away(b, room) > self.radius:
                 continue
             node = node if node is not None else s.node(short, self.layer("buildings"), at=self.here(b.at), turn=b.turn)
-            there.update(room.doodads)
+            there.update(room.doodads if only is None else set(room.doodads).difference(*(rooms[k].doodads for k in rooms if k < i)))
             if room.inside and room.fog < len(root.fogs) and self.away(b, room) == 0:        # the spot is in it
                 colour, end, start = root.fogs[room.fog]
                 self.scene.doc["asset"]["extras"]["room_fog"] = {"fog": rgb(colour), "fog_end": end, "fog_start": start}
@@ -321,15 +334,19 @@ class World:
 
     # ---- ours
 
-    def walking(self, folder):
+    def walking(self, folder, wanted=None, lined=False):
+        """wanted(x, y, z): whether the triangle with its middle there is; without it, those within the radius. lined: with their edges."""
         kinds = {}
+        wanted = wanted or (lambda *p: math.dist(p, self.at) <= self.radius)
         for c, r in self.tiles():
             file = Path(folder) / f"{self.number:03}{r:02}{c:02}.mmtile"
             if not file.exists():
                 self.lacks(file.name, "no walking mesh there")
                 continue
-            for points, flags, _ in formats.walking(file.read_bytes()):
-                if math.dist([sum(p[i] for p in points) / 3 for i in range(3)], self.at) <= self.radius:
+            if file not in self.meshes:
+                self.meshes[file] = formats.walking(file.read_bytes())
+            for points, flags, _ in self.meshes[file]:
+                if wanted(*(sum(p[i] for p in points) / 3 for i in range(3))):
                     kinds.setdefault(flags, []).extend(points)
         s = self.scene
         for flags, points in sorted(kinds.items()):
@@ -338,11 +355,12 @@ class World:
             corners = [own.setdefault(p, len(own)) for p in points]
             points = [(x, y, z + LIFT) for x, y, z in map(self.here, own)]
             look = s.material("walking mesh " + name, colour=colour, alpha="BLEND", both=True, unlit=True)
-            lines = s.material("walking mesh lines " + name, colour=(*colour[:3], 1), unlit=True)
             at = {"POSITION": s.points(points, True)}
             mesh = s.mesh("walking mesh " + name, [(at, s.corners(corners), look)])
-            edges = {tuple(sorted(e)) for i in range(0, len(corners), 3) for e in zip(corners[i:i + 3], corners[i + 1:i + 3] + corners[i:i + 1])}
-            s.doc["meshes"][mesh]["primitives"].append({"attributes": at, "indices": s.corners([v for e in sorted(edges) for v in e]), "material": lines, "mode": 1})
+            if lined:
+                edges = {tuple(sorted(e)) for i in range(0, len(corners), 3) for e in zip(corners[i:i + 3], corners[i + 1:i + 3] + corners[i:i + 1])}
+                s.doc["meshes"][mesh]["primitives"].append({"attributes": at, "indices": s.corners([v for e in sorted(edges) for v in e]), "mode": 1,
+                                                            "material": s.material("walking mesh lines " + name, colour=(*colour[:3], 1), unlit=True)})
             s.node("walking mesh " + name, self.layer("walking mesh"), mesh, flags=flags)
             self.add("triangles of the walking mesh", len(corners) // 3)
 
@@ -449,6 +467,7 @@ def main():
     a.add_argument("--detail", type=int, default=2048)
     a.add_argument("--hour", type=float, default=time.localtime().tm_hour + time.localtime().tm_min / 60)
     a.add_argument("--mesh", action="store_true")
+    a.add_argument("--lines", action="store_true")
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
     a.add_argument("--characters", action="store_true")
     a.add_argument("--markers", action="store_true")
@@ -478,7 +497,7 @@ def main():
     w = World(Game(), o.map, o.at, o.radius, o.detail, o.hour)
     w.build()
     if o.mesh:
-        w.walking(o.mesh_dir)
+        w.walking(o.mesh_dir, lined=o.lines)
     if o.characters or o.markers:
         there = {c["character"]: c for c in people if c["map"] == o.map and math.dist(c["position"], o.at) <= o.radius}
         beings = {} if o.markers else live.seen({n: c["guid"] for n, c in there.items()})
