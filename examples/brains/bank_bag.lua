@@ -8,7 +8,7 @@
 --     near    yards from where we stand to the banker and to the vendor; how far a town's round goes, too
 --     go      function(obs, place, within) -> "there" | "going" | anything else for no way
 --
--- One bag at a time, and only with no free place left in the bank. A sack of this kind held already is hung
+-- One bag at a time, and only with no free place left in the bank. A bag held already is hung
 -- before one is bought. Each purchase is sent once and waited for; one without a clear receipt ends it with
 -- a line in the log, and it is not begun again on this map while as many places are bought. By hand this
 -- was done for thirty characters on 28 December 2026, in Ironforge: most of the new bags were full at once.
@@ -22,11 +22,24 @@ local BESIDE = 4                     -- yards: stock_up.lua's, for a vendor; a b
 
 local function apart(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
 
--- A sack we hold: among our goods, not hanging in a place on us (slots 19 to 22 of 255).
+-- A bag we hold for the bank: among our goods, not hanging in a place on us (slots 19 to 22 of 255). A sack first,
+-- else the largest plain bag; that only with all four places on us taken and none of them by a smaller plain bag,
+-- where it would do more good. (28 December 2026: two raiders with full banks and 0 and 2 free places before a
+-- dungeon carried three backpacks of 16, and one of the two could not pay for a place and a new sack.)
 local function spare_bag()
+  local best, hung, least
   for _, i in ipairs(wb.items() or {}) do
-    if i.entry == M.SACK and not i.worn and not (i.bag == 255 and i.slot and i.slot >= 19 and i.slot <= 22) then return i end
+    local f = wb.item(i.entry)
+    local size = f and f.class == 1 and f.subclass == 0 and f.slots or nil
+    if i.bag == 255 and i.slot and i.slot >= 19 and i.slot <= 22 then
+      hung = (hung or 0) + 1
+      if size and size < (least or size + 1) then least = size end
+    elseif not i.worn then
+      if i.entry == M.SACK then return i end
+      if size and size > (best and best.size or 0) then best = { size = size, item = i } end
+    end
   end
+  if best and hung == 4 and best.size <= (least or best.size) then return best.item end
 end
 
 -- Beside whoever `is` names: the unit, once we stand there; else nil and whether there is still a way.
