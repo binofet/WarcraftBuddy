@@ -73,16 +73,18 @@ local function scene(who, ticks, opt)
   memory.outrun = opt.memory
   memory.run.outran = opt.outran
   local mine = who == "Degdan" and ME or "0000000000000401"
-  local first
+  local first, last
   for t = 1, ticks do
-    local o = obs_of(50000 + t, mine, who == "Degdan" and 1 or 5, { x = 258, y = 58, z = 110, moving = opt.moving ~= false, power = 0, level = 60 })
+    local o = obs_of(50000 + t, mine, who == "Degdan" and 1 or 5, { x = 258, y = 58, z = 110, moving = opt.moving ~= false, power = 0, level = 60, in_combat = not opt.calm })
+    if opt.outside and t >= opt.outside then o.map = 0 end
     local function add(guid, entry, name, x, y, z, fights)
       local d = math.sqrt((x - o.x) ^ 2 + (y - o.y) ^ 2)
       o.units[#o.units + 1] = { guid = guid, entry = entry, name = name, x = x, y = y, z = z, distance = d, level = 58, health = 4000, max_health = 4000, hostile = true,
                                 target = fights and ME or nil, unit_flags = fights and 0x80000 or 0, in_view = true, reach = 1.5, facing = 0, moving = fights, casting_spell = 0 }
     end
-    add("F130002D3E000078", opt.boss and 10503 or 11582, "Scholomance Dark Summoner", 256, 62, 110, true)
-    for i, p in ipairs(PLACES) do if i <= (opt.awake or 6) then add("F1300028F500000" .. i, 10485, "Risen Aberration", p[1], p[2], opt.level or 96, true) end end
+    local unseen = opt.unseen and t >= opt.unseen
+    if not unseen then add("F130002D3E000078", opt.boss and 10503 or 11582, "Scholomance Dark Summoner", 256, 62, 110, true) end
+    for i, p in ipairs(PLACES) do if not unseen and i <= (opt.awake or 6) then add("F1300028F500000" .. i, 10485, "Risen Aberration", p[1], p[2], opt.level or 96, true) end end
     if opt.barred then add("F1300028EC000099", 10476, "Scholomance Necrolyte", 205, 56, 129, false) end
     if not opt.alone then for i, p in ipairs(STAND) do add("F1300028EC00001" .. i, 10476, "Scholomance Necrolyte", p[1], p[2], 110, false) end end
     for i, n in ipairs({ "Degdan", "Degmir", "Degzan", "Degvar", "Degbel" }) do
@@ -94,10 +96,12 @@ local function scene(who, ticks, opt)
       if n ~= who and who == "Degdan" then on_message(n, string.format("hi 289 %s 0 0 0 1 0 0 - 0", n == "Degmir" and "healer" or "damage")) end
     end
     if opt.word and t == 14 then on_message(opt.word, "outrun") end
+    if opt.back and t == opt.back then on_message("Degdan", "no outrun") end
     decide(o)
+    last = memory.branch == "out before they come"
     if not first and memory.branch == "out before they come" then first = t end
   end
-  return first
+  return first, last
 end
 local function words() local n = {} for _, s in ipairs(told) do local to = string.match(s, "^(%a+): outrun$") if to then n[string.lower(to)] = true end end return n end
 local all = function() return table.concat(said, " | ") end
@@ -126,4 +130,17 @@ expect(scene("Degdan", 30, { memory = "x" }), "memory of another shape: no error
 expect(scene("Degmir", 30, { word = "Degdan" }), "the healer goes at the leader's word", all())
 expect(not scene("Degmir", 30, { word = "Degbel" }), "not at another's", all())
 expect(not scene("Degmir", 30), "nor by themselves", all())
+-- To its end (Nordan's five, Scholomance, 28 Dec 2026, 21:23:14 to 21:23:36).
+local _, still = scene("Degdan", 120, { unseen = 40 })
+expect(still, "none of them in view any more: the tank walks on", all())
+_, still = scene("Degmir", 60, { word = "Degdan", calm = true })
+expect(still, "the healer out of combat: goes all the same", all())
+_, still = scene("Degmir", 60, { word = "Degdan", unseen = 20 })
+expect(still, "nor does it stop where it sees none of them", all())
+_, still = scene("Degmir", 40, { word = "Degdan", back = 30 })
+expect(not still, "the leader's word that we stay: it stays", all())
+_, still = scene("Degmir", 100, { word = "Degdan" })
+expect(not still, "no word for fifteen seconds: no farther", all())
+scene("Degdan", 60, { outside = 40 })
+expect(has("the run goes on") and not memory.outrun, "outside: said, and over", all())
 if bad > 0 then error("failed: " .. bad) end

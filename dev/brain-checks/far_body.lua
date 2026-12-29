@@ -17,8 +17,9 @@ local function scene(opt)
   said, told, went = {}, {}, {}
   for k in pairs(inc) do inc[k] = nil end
   local x, healer = 0, opt.who ~= "Degbel"
+  local other = opt.stand_in   -- we are of a class that raises, but not the healer
   local to, members
-  wb = setmetatable({ name = opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
+  wb = setmetatable({ name = opt.stand_in and "Degbel" or opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
     tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
     move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if g == TANK then to = opt.off - (near or 0) elseif g == ROGUE then to = near - opt.two end return true end, stop = function() to = nil end,
     path = function(tx, ty, tz) return { length = (opt.round or 1) * math.abs(tx - x), partial = opt.partial or false, points = { { tx, ty, tz } } } end,
@@ -29,7 +30,7 @@ local function scene(opt)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   local camp = include("camp")
   local known = camp.known
-  camp.known = function(name) if name == "Resurrection" then return healer and 2006 or nil end return known(name) end
+  camp.known = function(name) if name == "Ancestral Spirit" then return other and 2008 or nil end if name == "Resurrection" then return healer and 2006 or nil end return known(name) end
   camp.press = function(_, name) told[#told + 1] = "pressed " .. tostring(name) return true end
   include("dungeon/camp").known, include("dungeon/camp").press = camp.known, camp.press   -- the raise's own copy here
   on_input("instance smarm")
@@ -69,6 +70,12 @@ local function scene(opt)
                      dead = true, distance = e, x = -opt.two, y = 0, z = e < 60 and 0 or nil, level = 32 }
     end
     members = o.party
+    if other then
+      o.guid, o.class = "000000000000015D", 7
+      memory.heard["degmir"] = { time = tick / 4, map = MAP, role = "healer", dead = other == true, z = 0 }
+      o.party[2] = { name = "Degmir", guid = HEAL, online = true, in_view = true, health = other == true and 0 or 883, max_health = 883, power = 900, max_power = 900, power_type = 0,
+                     dead = other == true, distance = d, x = opt.off, y = 0, z = 0, level = 32 }
+    end
     decide(o)
   end
   return x
@@ -118,4 +125,13 @@ expect(math.abs(x) > 30 and has("pressed Resurrection", told), "two far apart an
 -- One near that three raises failed on does not keep us from the far one.
 x = scene({ off = 69, two = 20, speed = 1.75, ticks = 200, mem = { raise_refused = { [ROGUE] = 3 } } })
 expect(x > 5, "the near one given up: to the far one", x .. " " .. table.concat(said, " | "))
+-- Tank and healer dead, and another of us can raise (Nordan's five, Scholomance, 28 Dec 2026, 21:29:19).
+x = scene({ off = 121, speed = 1.75, foe = 80, stand_in = true })
+expect(x < 1 and has("degdan: cannot raise", told) and not has("degdan: release", told), "the healer dead too: who else can raise says it cannot come", x .. " " .. table.concat(told, " | "))
+x = scene({ off = 121, speed = 1.75, foe = 80, stand_in = true, fight = true })
+expect(has("degdan: cannot raise", told), "held in combat: the same", x .. " " .. table.concat(told, " | "))
+x = scene({ off = 121, speed = 1.75, stand_in = true })
+expect(x > 50 and not has("degdan: cannot raise", told), "and goes itself where the way is safe", x .. " " .. table.concat(said, " | "))
+x = scene({ off = 121, speed = 1.75, foe = 80, stand_in = "healer lives" })
+expect(not has("cannot raise", told), "the healer alive: it is the healer's to say", table.concat(told, " | "))
 if bad > 0 then error("failed: " .. bad) end
