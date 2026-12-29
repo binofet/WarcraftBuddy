@@ -3,7 +3,7 @@
 -- over ground too dangerous for the party. Southshore to the Scarlet
 -- Monastery: straight on it is the Alterac mountains, ogres and Syndicate of
 -- level 35 to 40 (Thrall, 2026-12-25: by Silverpine and Tirisfal, as players
--- of that level go).
+-- of that level go). The same from where a ship sets us down (across.<side>.road).
 --
 -- Which place is next is read from where we stand: the nearest leg's far
 -- end. It never turns back on a leg already walked, unless we were set down

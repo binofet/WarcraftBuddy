@@ -794,9 +794,10 @@ function go(obs, place, why)
     if by then place, why = by, "by the gap" end
     -- To the door from a far inn: by the places its row names (road.lua).
     local inns = type(here.hearth_out) == "table" and here.hearth_out.inn
-    if type(inns) == "table" then
+    local ship = include("crossing").way(obs, here)   -- or from where the ship sets us down
+    if type(inns) == "table" or ship and ship.road then
       local side = ({ [2] = true, [5] = true, [6] = true, [8] = true, [10] = true })[obs.race] and "horde" or "alliance"
-      local on = include("road").by(obs, place, here.outside, inns[side], say)
+      local on = include("road").by(obs, place, here.outside, ship and ship.road or inns[side], say)
       if on then place, why = on, "by the road" end
     end
   end

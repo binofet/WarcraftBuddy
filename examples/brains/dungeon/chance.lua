@@ -540,7 +540,7 @@ end
 function M.last()
   local d = memory.dungeon_memory
   local c = type(d) == "table" and sound(d.chance)
-  return c and c.over and { key = c.key, why = c.over, done = c.done == true, bosses = c.bosses or 0 } or nil
+  return c and c.over and { key = c.key, why = c.over, done = c.done == true, bosses = c.bosses or 0, inside = c.began == true } or nil
 end
 
 function M.begin(names, key)

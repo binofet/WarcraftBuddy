@@ -179,6 +179,15 @@ M.instances.mara = {
   levels = { 45, 52 },
   name = "Maraudon", map = 349,
   outside = { map = 1, door = { x = -1482.0, y = 2617.6, z = 75.7 }, meet = { x = -1461.0, y = 2614.0, z = 76.5 }, unchecked = true },
+  -- Of ours of 45 to 54 seventy stood in the Eastern Kingdoms and nine on Kalimdor (28 Dec, 23:10): over by the ship
+  -- (crossing.lua), then on foot by the places of `road` (road.lua), as from so far the planner sees no whole way.
+  -- Each leg is whole by the client's map, 11,600 yards for the Horde, about 13,000 for the Alliance. The Horde go by
+  -- Sun Rock Retreat, the Alliance keep 140 yards from its guards (published spawns). NOT WALKED YET.
+  across = {
+    horde = { by = { x = 1331, y = -4649, z = 54 }, road = { map = 1, x = 1331, y = -4649, z = 54, by = { { x = 966, y = 924, z = 105 } } } },
+    alliance = { by = { x = 6420.4, y = 822.8, z = 6.2 }, road = { map = 1, x = 6420.4, y = 822.8, z = 6.2,
+                 by = { { x = 2720, y = -400, z = 108 }, { x = 1403, y = 1410, z = 125 }, { x = 484, y = 1708, z = 25 } } } },
+  },
   exit = { x = 1007.0, y = -460.0, z = -43.3 },
   stops = {
     { boss = 13282, name = "Noxxion", x = 1130.4, y = -191.3, z = -80.0 },
