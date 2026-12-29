@@ -15,6 +15,8 @@
 -- upper Spire): pressed once, those who hold him come, and he after them. He
 -- stands there before and after, and the altar shows nothing of it: done when he
 -- is dead. Pressed again only if nothing at all has come.
+-- Or it makes them come for ever (`stills`; the Larva Spewer, Maraudon): struck
+-- until it is gone or can be struck no more, and on. It opens nothing.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -150,6 +152,7 @@ function M.pull(obs, stop, use)
     return false
   end
   if open then use.say(obs, "done: " .. stop.name) return false end
+  if stop.stills and t.first and not ready then use.say(obs, "done: " .. stop.name) return false end
   if stop.lit and lever and not ready then
     if type(t.burns) ~= "number" or obs.tick < t.burns or obs.in_combat then t.burns = obs.tick end
     if not stop.opens and obs.tick - t.burns >= QUIET then use.say(obs, "done: " .. stop.name) return false end
