@@ -1533,7 +1533,12 @@ local function worked_out(obs, side, stalled)
   -- Where every town of the map is for lower levels than ours, nothing is to be had by staying: then a seen one comes last
   -- too, not never. Bexgor and Puxgor (33, 32) came to the Draenei's isles for their riding lesson at 07:23 and
   -- 06:31 on 27 Dec, and were still there at 05:30 the next day: Nijel's Point was refused them every hour as seen.
-  local last = memory.life.seen_last == true or towns_outgrown(obs, side)
+  -- Nor for one in broken gear that earns nothing here (stalled) and so cannot have it mended: Kulnus (31) in Dustwallow, whose
+  -- creatures are of 36 and over, gained nothing from 05:01 to 10:03 on 29 Dec, died 12 times and had 47 copper, while
+  -- Refuge Pointe was refused it every hour as seen. Not for everybody stalled: 1,146 newcomers were refused a ride so.
+  local e = memory.errands
+  local ruined = stalled and type(e) == "table" and (e.broken or e.ragged) and true or false
+  local last = memory.life.seen_last == true or ruined or towns_outgrown(obs, side)
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) + (last and M.sighted(obs, hub) and LAST_OF_ALL or 0) end
   local here_best, there_best, there_hub
   for _, hub in ipairs(side.hubs or {}) do

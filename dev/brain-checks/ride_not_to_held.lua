@@ -68,6 +68,19 @@ do
   expect(ask(1000) == nil, "a town here for a level to come: as before")
   side.hubs[3] = nil
 end
+-- In broken gear and earning nothing here: a seen town over there is better than staying (Kulnus, 29 Dec), a calm one better still.
+do
+  board.dunhil = { seen = { ["Tarren Mill"] = 100000, ["The Sepulcher"] = 100000 } }
+  side.hubs[3] = { name = "Freewind Post", map = 1, x = -5478, y = -2460, z = 89, from = 30, to = 40 }      -- for a level to come
+  local function ask(gear, stalled) memory.life, memory.errands, said = {}, gear, {} return name(life.worked_out(o(1000, 1, 0, 0), side, stalled)) end
+  expect(ask({ ragged = true }, true) == "Tarren Mill" and said[1] and said[1]:find("a ride to Tarren Mill, though", 1, true), "in rags, nothing earned, both seen: the ride all the same", said[1])
+  expect(ask({ broken = true }, true) == "Tarren Mill", "the weapon broken: the same")
+  expect(ask({}, true) == nil and ask(nil, true) == nil, "whole gear: no ride to a seen town, as before")
+  expect(ask({ ragged = true }, false) == nil, "in rags but earning here: as before")
+  board.dunhil.seen["The Sepulcher"] = nil
+  expect(ask({ ragged = true }, true) == "The Sepulcher", "one of them calm: that one")
+  memory.errands, side.hubs[3] = nil, nil
+end
 -- Just landed, by Tarren Mill's side of the map.
 board.dunhil = { seen = { ["Tarren Mill"] = 100000 } }
 memory.life = {}
