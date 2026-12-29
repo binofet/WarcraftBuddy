@@ -7,7 +7,8 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE / "tools/world"), str(HERE / "tools/portraits")]
 sys.dont_write_bytecode = True
 import flat, gltf, table
-from PIL import Image
+try: from PIL import Image
+except ImportError: Image = None
 
 
 def near(a, b, by=1e-4):
@@ -52,17 +53,20 @@ def holed():
     return i
 
 
-def check_cutting():
+def check_edges():
     assert sorted(flat.blocks([[1, 1, 0], [1, 1, 0], [0, 0, 1]])) == [(0, 0, 2 / 3, 2 / 3), (2 / 3, 2 / 3, 1, 1)]
+    piece = flat.Maker.rounded([(-99, -99, 0), (99, -99, 0), (0, 99, 0)], 10, 5, 5)
+    assert all(math.hypot(*c[:2]) <= 10.001 for c in piece) and near([area([(piece, [(0, i, i + 1) for i in range(1, len(piece) - 1)])])], [math.pi * 100], 1)
+    assert flat.Maker.rounded([(0, 0, 6), (1, 0, 6), (0, 1, 7)], 10, 5, 5) == []
+
+
+def check_cutting():
     leaf = scene(lambda s, w: sheet(s, w, "leaf", s.material("leaf", s.picture(holed(), "leaf"), alpha="MASK", cut=.5, both=True), many=2))
     m = flat.Maker()
     corners, faces = leaf.shapes[0].solid(16, m.cells)
     assert near([area([(corners, faces)])], [2], .02) and leaf.lost == {"with holes, cut out": 1}               # half of 2 by 2
     assert all(0 <= c[6] <= .5 + 1e-6 and 0 <= c[7] <= 1 for c in corners) and all(c[0] <= -.499 or -.002 <= c[0] <= .501 for c in corners)
     assert m.paint(leaf.shapes[0].picture[0]).getpixel((15, 3))[1] > 190        # no dark edge from what was clear
-    piece = flat.Maker.rounded([(-99, -99, 0), (99, -99, 0), (0, 99, 0)], 10, 5, 5)
-    assert all(math.hypot(*c[:2]) <= 10.001 for c in piece) and near([area([(piece, [(0, i, i + 1) for i in range(1, len(piece) - 1)])])], [math.pi * 100], 1)
-    assert flat.Maker.rounded([(0, 0, 6), (1, 0, 6), (0, 1, 7)], 10, 5, 5) == []
 
 
 def check_looks():
@@ -162,7 +166,9 @@ def check_room(folder):
 
 
 if __name__ == "__main__":
-    check_cutting(); check_looks(); check_pages(); check_around()
+    check_edges(); check_around()
+    if Image: check_cutting(); check_looks(); check_pages()
+    else: print("table: no Pillow here, the pictures are not checked")
     with tempfile.TemporaryDirectory() as folder:
         check_room(Path(folder))
     print("table: all checks pass")
