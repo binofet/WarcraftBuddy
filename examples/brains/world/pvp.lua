@@ -104,6 +104,12 @@ local function guarded(obs, s)
   return false
 end
 
+-- Nor on the way to have broken gear mended (errands.lua).
+local function mending(obs)
+  local errands = include("errands")
+  return type(errands) == "table" and errands.mending ~= nil and errands.mending(obs) == true
+end
+
 function M.step(obs, go)
   local s = store()
   if M.protected(obs) then s.foe = nil return false end
@@ -137,7 +143,7 @@ function M.step(obs, go)
   -- a war came of it (26 Dec 09:37). On the hunt one that strikes a mate is company.fight's.
   local struck = struck_us(obs, s)
   -- Nor on the ground of a service while its truce lasts, by one who was told of it (brawl_ground.lua, 27 Dec).
-  if not struck and (memory.brawl_ground and include("brawl_ground").truce(obs) or include("company").on() or guarded(obs, s)) then
+  if not struck and (memory.brawl_ground and include("brawl_ground").truce(obs) or include("company").on() or guarded(obs, s) or mending(obs)) then
     s.foe = nil
     return false
   end

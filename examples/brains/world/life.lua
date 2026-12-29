@@ -2636,7 +2636,9 @@ local function live(obs, side)
   end
   s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said, s.foe_at = nil, nil, nil, nil, nil, nil
   if include("lifts").aboard(obs) then return "travel" end           -- on a lift: only off it again
-  if slip_out(obs, side) then return "travel" end
+  -- In rags, with the money and a mender to go to: nothing is begun before that, no ride away, no company, no quest.
+  local rags = errands.mending(obs)
+  if (not rags or s.leaving) and slip_out(obs, side) then return "travel" end
   if flee(obs, side) then return "travel" end
   if company.fight(obs, engage) then return "fight" end        -- one target for all of a company (company.lua)
   if pvp.step(obs, walk) then return "fight" end
@@ -2649,10 +2651,10 @@ local function live(obs, side)
       if unit.guid == s.foe and not unit.dead and engage(obs, unit) then return "fight" end
     end
   end
-  local friend = not sick(obs) and band.assist(obs)        -- sick, we help nobody: a quarter of our strength
+  local friend = not rags and not sick(obs) and band.assist(obs)        -- sick, we help nobody: a quarter of our strength
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
-  if band.close(obs, walk) then return "travel" end
-  if band.meet(obs, walk) then return "travel" end
+  if not rags and band.close(obs, walk) then return "travel" end
+  if not rags and band.meet(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
   -- (Where even the graveyard kills us, the hearthstone before that.)
   local hb = s.healer_bad
@@ -2663,15 +2665,15 @@ local function live(obs, side)
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
   -- aboard, errands weighed the zeppelin's own vending machines).
   if not memory.life.ride and include("ride").stray(obs) then return "travel" end
-  if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
+  if (memory.life.ride and not rags or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
   -- Just off a ride: to the nearest town of our level before anything else
   -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
   -- Not on the way to a mount: Dundan, 32 gold, off the zeppelin in Orgrimmar
   -- by its riding trainer, was sent to Freewind Post (25 Dec).
-  if not obs.in_combat and include("over_sea").step(obs, walk) then return "travel" end      -- finished ones first (over_sea.lua)
+  if not rags and not obs.in_combat and include("over_sea").step(obs, walk) then return "travel" end      -- finished ones first (over_sea.lua)
   if s.landed and mount.bound(obs) then s.landed, s.landed_said, s.landed_stuck = nil, nil, nil end
-  if s.landed and not obs.in_combat then
+  if s.landed and not rags and not obs.in_combat then
     local hub = next_hub(obs, side, nil, true)
     if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
       s.landed = nil
@@ -2707,12 +2709,13 @@ local function live(obs, side)
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if company.go(obs, walk) then return "quest" end
-  if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
+  if not rags and not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   -- Before errands too: Dunbel walked to a mender sick, in broken gear, and a
   -- bear of 12 killed it at 16. Resurrection Sickness: three-quarters of our strength gone for up to ten
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   if sit_out(obs, s) then return "rest" end
+  if rags and errands.step(obs, quest.keep(obs), 100) then return "errand" end
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   -- A walk to an honor seller, once begun, is seen through before the errands: Urkbel, 49, in broken gear with two

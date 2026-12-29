@@ -709,6 +709,22 @@ end
 -- Beyond this, a planned way that ends short only ran out of search.
 local FAR_PLAN = 400
 
+-- In rags: three pieces of armour gone, or the weapon, and not mended since; and the purse pays for all of it.
+-- Looked at on the gear itself: m.ragged is only as new as the errands' last turn.
+local rags_obs, rags_was
+local function in_rags(obs, m)
+  if rags_obs == obs then return rags_was end
+  local gone, arm = 0, false
+  for _, item in ipairs(obs.items or {}) do
+    if item.worn and (item.max_durability or 0) > 0 and item.durability <= 0 then
+      if item.slot < 15 then gone = gone + 1 elseif item.slot == (obs.class == 3 and 17 or 15) then arm = true end
+    end
+  end
+  local ragged = gone >= 3 or gone > 0 and m.ragged or arm
+  rags_obs, rags_was = obs, ragged and not m.unpaid and (obs.money or 0) > 0 and obs.money >= M.repair_estimate(obs) or false
+  return rags_was
+end
+
 local ABSENT = { [14846] = true, [14847] = true, [32836] = true }
 
 local function look_up(obs, m)
@@ -737,6 +753,7 @@ local function look_up(obs, m)
   end
   add(wb.services(CLASS_TRAINER, obs.class, 4), true)
   add(wb.services(VENDOR + REPAIRS, 0, 8), false)
+  if in_rags(obs, m) then add(wb.services(REPAIRS, 0, 8), false) end     -- the eight nearest traders may all be bakers
   -- A hunter short of pet food with no seller of it among those: the eight
   -- nearest traders of a town can all be smiths and bakers, the butcher the
   -- ninth. Five hunters bought fruit, a mushroom and fish for themselves
@@ -1625,16 +1642,23 @@ M._serves = serves
 M.last = nil
 local LAST = 10000
 
+-- In rags and able to pay: the nearest one who mends, however far, and closed ground or not. Of 2,131 characters 18 wore
+-- three broken pieces or more (29 Dec, 09:53); 6 of the 7 of them who could pay and were in no dungeon party had no mender
+-- to go to: the nearest further than REACH, or their own town closed for the hour, and that hour begun anew for as long as
+-- one of ours saw an enemy player there. They fought on: Lalhil (35), with 6 gold, died 5 times from 09:07 to 09:47. A death to
+-- a player costs no durability; one to a creature does. One that we were killed on the way to comes after the others.
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
+  local rags = wanted.repair == "urgent" and in_rags(obs, m)
   -- An urgent repair is not shut out by closed ground we stand in ourselves: the danger is here already. Zagbel, in rags, taken by
   -- the stone to Tarren Mill, closed to it since 12 minutes, passed the smith 170 yd off and died six times more (Tirion, 27 Dec).
   local inside = wanted.repair == "urgent" and M.closed and M.closed(obs, obs)
   for entry, npc in pairs(m.npcs) do
     -- One that killed us on the way at this level is for when we are near (see M.step).
     local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and travel.distance(obs, npc) > 150
-    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and not (inside and npc.mends) and M.closed(obs, npc)
-    if npc.map == obs.map and not shut and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
+    local mender = rags and npc.mends
+    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and not ((inside or mender) and npc.mends) and M.closed(obs, npc)
+    if npc.map == obs.map and not shut and not npc.camp and (mender or not deadly_way) and (mender or not rags) and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
         -- Urgent supplies walk as far as an urgent repair: Elngor (shaman 21),
@@ -1643,17 +1667,28 @@ local function choose(obs, wanted, cap)
         local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink" or need == "sell") and 1500) or REACH[need]
         if cap and how ~= "urgent" then reach = math.min(reach, cap) end
         if not npc.stock and not npc.grocer and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
+        if mender and need == "repair" then reach = math.huge end
         if serves(obs, npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
           use = use + (how == "weak" and 10 or 100)
         end
       end
       if use > 0 then
-        local s = far - use + (M.last and wanted.repair ~= "urgent" and M.last(obs, npc) and LAST or 0)
+        local s = far - (mender and 0 or use) + (mender and deadly_way and LAST or 0) + (M.last and wanted.repair ~= "urgent" and M.last(obs, npc) and LAST or 0)
         if not best or s < score then best, score = npc, s end
       end
     end
   end
   return best
+end
+
+-- True while in rags with somewhere to have it mended: life.lua begins nothing else meanwhile.
+local mending_obs, mending_was
+function M.mending(obs)
+  local m = state()
+  if obs.dead or obs.ghost or not in_rags(obs, m) then return false end
+  if m.job then return m.job.rags == true end
+  if mending_obs ~= obs then mending_obs, mending_was = obs, not cooling(obs, "repair") and choose(obs, { repair = "urgent" }) ~= nil end
+  return mending_was
 end
 
 M.choose, M.trip_trainer = choose, function(obs, m) return trip_trainer(obs, m) end   -- for dev/brain-checks/pet_food_bought.lua
@@ -1726,7 +1761,9 @@ end
 local function give_up(obs, job, why)
   wb.log("errand to " .. (job.name or job.entry) .. " given up: " .. why)
   if job.trip then job.trip.why = why end
-  for need in pairs(job.wanted) do state().cool[need] = obs.tick + 720 end
+  for need in pairs(job.wanted) do
+    if not (job.rags and need == "repair") then state().cool[need] = obs.tick + 720 end      -- in rags the next mender is tried at once
+  end
   finish(obs, job, 2400)
   return homeward(obs, job)
 end
@@ -2357,6 +2394,24 @@ function house(obs, m, keep)
   return m.housing == true
 end
 
+-- In rags: by the hearthstone, where a mender stands nearer to our inn than the nearest one does to us; and where none is to
+-- be had on foot. True when it was pressed.
+local function stone_to_mender(obs, m, npc)
+  local map, x, y
+  if wb.home then map, x, y = wb.home() end
+  if npc and not (map == obs.map and x) then return false end
+  if npc then
+    local here, there = travel.distance(obs, npc), math.huge
+    for entry, n in pairs(m.npcs) do
+      if n.mends and n.map == map and not n.camp and not out_of_reach(n) and not cooling(obs, entry) then
+        there = math.min(there, math.sqrt((n.x - x) ^ 2 + (n.y - y) ^ 2))
+      end
+    end
+    if there >= here then return false end
+  end
+  return travel.home(obs, "in rags, " .. (npc and "a mender by our inn" or "and no mender to walk to"))
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
@@ -2366,14 +2421,22 @@ function M.step(obs, keep, reach)
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job, room = m.job, making_room(obs, m)
-  if job then away.waits(m, away_with) elseif away.step(obs, m, away_with, not room) then return true end
+  if job then away.waits(m, away_with) elseif (m.far or not in_rags(obs, m)) and away.step(obs, m, away_with, not room) then return true end
   if not job and not room and post(obs, m) then return true end
-  if not job and not room and house(obs, m, keep) then return true end
+  if not job and not room and not in_rags(obs, m) and house(obs, m, keep) then return true end
   if not job then
-    if memory.trades and (memory.trades.job or memory.trades.making) and not room then return trades.step(obs, reach) end
-    if obs.tick % 4 ~= 0 then return false end
+    local rags = not room and in_rags(obs, m)
+    if memory.trades and (memory.trades.job or memory.trades.making) and not room and not rags then return trades.step(obs, reach) end
+    if obs.tick % 4 ~= 0 and not rags then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)
+    rags = rags and wanted.repair == "urgent"
+    if rags and stone_to_mender(obs, m, npc) then return true end
+    if rags and not npc then
+      if not m.no_mender then m.no_mender = true wb.log("in rags: no mender to go to from here, and no hearthstone") end
+      npc = choose(obs, (function() local w = {} for k, v in pairs(wanted) do if k ~= "repair" then w[k] = v end end return w end)(), reach)
+      rags = false
+    end
     -- Lessons overdue and no trainer near: a training trip (below).
     local trip
     if wanted.train and not (npc and npc.teaches) then
@@ -2385,7 +2448,11 @@ function M.step(obs, keep, reach)
     for need, how in pairs(wanted) do
       if serves(obs, npc, need) then why[#why + 1] = need else wanted[need] = nil end
     end
-    job = { entry = npc.entry, since = obs.tick, wanted = wanted, name = wb.creature_name(npc.entry) }
+    job = { entry = npc.entry, since = obs.tick, wanted = wanted, name = wb.creature_name(npc.entry), rags = rags and npc.mends or nil }
+    if job.rags then
+      m.no_mender = nil
+      wb.log(string.format("in rags: to %s, %.0f yd", job.name or npc.entry, travel.distance(obs, npc)))
+    end
     m.job = job
     if trip then
       job.trip = { at = obs.tick, level = m.trip_level, role = m.trip_for }
@@ -2411,7 +2478,8 @@ function M.step(obs, keep, reach)
     for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end
   end
   if job.trip and obs.tick - job.since > TRIP_LONG then return give_up(obs, job, "timed out (40 minutes)") end
-  if not job.trip and obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
+  -- (In rags as long as it takes: travel.to says when it gets no nearer.)
+  if not job.trip and not job.rags and obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
   local unit
   for _, u in ipairs(obs.units) do
     if u.entry == job.entry and not u.dead then unit = u break end
@@ -2492,6 +2560,7 @@ function M.step(obs, keep, reach)
       end
       -- Set down on the way, a trip is worth what can still be walked in its time: Menethil to Ironforge is 7,410 yd,
       -- and five of the residents' trips by there ended as they landed (Tirion, 27 Dec: Wyndan, for Plate Mail).
+      if job.rags then worth = math.huge end
       if job.trip and job.trip.flew then worth = math.max(worth, (TRIP_LONG - (obs.tick - job.since)) * TRIP_PACE) end
       if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
@@ -2504,7 +2573,7 @@ function M.step(obs, keep, reach)
       job.steps = obs.moving and (job.steps or 0) + 1 or 0
       if job.steps >= 4 then
         job.measured = true
-        if (obs.move_remaining or 0) > travel.distance(obs, npc) * 2.5 + 150 then
+        if not job.rags and (obs.move_remaining or 0) > travel.distance(obs, npc) * 2.5 + 150 then
           wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, obs.move_remaining))
           return not finish(obs, job, 2400)
         end
@@ -2679,6 +2748,7 @@ function M.explain(obs)
       if npc.camp then why[#why + 1] = "camp" end
       if cooling(obs, entry) then why[#why + 1] = "cooling" end
       if out_of_reach(npc) then why[#why + 1] = "out of reach" end
+      if M.closed and M.closed(obs, npc) then why[#why + 1] = "closed ground" end
       if npc.killed_on_way then why[#why + 1] = "killed on way " .. npc.killed_on_way end
       wb.log(string.format("errands: %s %.0f yd serves {%s}%s%s", wb.creature_name(entry) or entry,
         travel.distance(obs, npc), table.concat(serve, " "), #why > 0 and " not: " or "", table.concat(why, " ")))
