@@ -1151,7 +1151,16 @@ local function stone_home(obs)
     memory.home_by = nil
     return false
   end
-  if obs.in_combat or obs.dead or obs.ghost then return false end
+  if obs.in_combat and not m.fight or obs.dead or obs.ghost then return false end
+  if m.fight then   -- out of a fight without a blow (stand_off.lua): struck, we defend ourselves
+    if type(m.health) == "number" and obs.health < m.health then
+      if obs.casting_spell == 8690 and rawget(wb, "cancel") then wb.cancel(8690) end
+      say(obs, "struck: not home by the hearthstone now")
+      m.failed = true
+      return false
+    end
+    m.health = obs.health
+  end
   if type(m.at) == "number" and obs.tick >= m.at and obs.tick - m.at < 60 then memory.waited = obs.tick return true end
   local stone
   for _, item in ipairs(camp.holdings(obs)) do
@@ -4959,8 +4968,17 @@ function lead_fight(obs, foes)
   -- another, 104 seconds, Mennu two yards from the tank and 17 or more from the anchor, so
   -- "not come"; the tank pressed nothing, the others, told "pull", shot nothing.)
   -- The wait over, and none came: to them, but not into a crowd nor after one out of our reach (stand_off.lua).
-  if not (obs.rooted and #come == 0) and (leash.ticks < (risky > 2 and 720 or 200) or
-     not him and #come == 0 and leash.ticks < 9999 and party and not party.escort and not party.once and include("stand_off").step(obs, here, foes, leash, risky, say)) then
+  local stand = not him and #come == 0 and not obs.rooted and leash.ticks >= (risky > 2 and 720 or 200) and leash.ticks < 9999 and party and not party.escort and
+                not party.once and include("stand_off").step(obs, here, foes, leash, risky, say, {
+                  party = party, me = me, raid = party.raid, now = memory.now or 0, tell_all = tell_all, stone = stone_home, holdings = camp.holdings,
+                  over = function() memory.home_by = nil end,
+                  back = function(h) return h.map == here.outside.map and field.gap(h, here.outside.meet) <= door_walk(here) end,
+                  begin = function(o) memory.home_by = { since = o.tick, map = o.map, x = o.x, y = o.y, n = 0, fight = true } end })
+  if stand == "stone" then
+    memory.waited, memory.branch = obs.tick, "home by the stone out of a fight"
+    return
+  end
+  if not (obs.rooted and #come == 0) and (leash.ticks < (risky > 2 and 720 or 200) or stand) then
     if #come > 0 then foes = come
     elseif risky > 0 then
       leash.ticks = leash.ticks + (held and 0 or 1)
@@ -9873,7 +9891,7 @@ function on_message(peer, text)
     local t = memory.last_tick
     local m = memory.home_by
     if type(t) == "number" and not (type(m) == "table" and type(m.since) == "number" and t >= m.since and t - m.since <= 360) then
-      memory.home_by = { since = t, n = 0, heard = true }   -- where we stand is filled in at the next tick
+      memory.home_by = { since = t, n = 0, heard = true, fight = words[2] == "fight" or nil }   -- where we stand is filled in at the next tick
     end
   elseif words[1] == "in" and party and peer == party[1] and not leading then
     local key = words[2]
