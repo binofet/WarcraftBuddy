@@ -48,9 +48,22 @@ def quiet(now, takes=0):
 
 
 def clear(image):
-    """Without the last breath of shadow at the border, which would show as an edge on another ground."""
+    """The shadow on the ground runs out before the border, where it would show as an edge on another ground. The raider stays as drawn."""
+    from PIL import Image, ImageChops
     image = image.convert("RGBA")
-    image.putalpha(image.getchannel("A").point([max(0, round((a - 20) * 255 / 235)) for a in range(256)]))
+    r, g, b, alpha = image.split()
+    w, h = image.size
+    wide = h * .08                              # chosen by eye, 29 December 2026
+    ramp = [[round(255 * min(1, min(i, n - 1 - i) / wide)) for i in range(n)] for n in (w, h)]
+    across, down = Image.new("L", (w, 1)), Image.new("L", (1, h))
+    across.putdata(ramp[0])
+    down.putdata(ramp[1])
+    fade = ImageChops.multiply(across.resize((w, h)), down.resize((w, h)))
+    dark = ImageChops.lighter(ImageChops.lighter(r, g), b).point([255 if v < 24 else 0 for v in range(256)])
+    thin = alpha.point([255 if v < 230 else 0 for v in range(256)])
+    shadow = ImageChops.multiply(dark, thin)    # clear and black: the shadow is, a raider is not
+    alpha = Image.composite(ImageChops.multiply(alpha, fade), alpha, shadow)
+    image.putalpha(alpha.point([max(0, round((a - 6) * 255 / 249)) for a in range(256)]))
     return image
 
 

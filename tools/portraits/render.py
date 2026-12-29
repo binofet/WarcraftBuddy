@@ -181,7 +181,10 @@ if "full" in wanted:
     take("full", middle, high, WIDE, FULL)
 if "bust" in wanted:
     head = Vector(data["head"])
-    take("bust", head + Vector((0, .06, -.13)) * size, 1.08 * size, 1, BUST)
+    low, up = head.z - .67 * size, head.z + .41 * size
+    if data["race"] == "Gnome":                             # nearly all head: from below the shoulders to the top of what is on it
+        low, up = head.z - 1.0 * size, max(up, max(v[2] for n, v in solid if n in ("body", "helm")) + .08 * size)
+    take("bust", Vector((head.x, head.y + .06 * size, (low + up) / 2)), up - low, 1, BUST)
 if "turn" in wanted:
     for i in range(FRAMES):
         stand.rotation_euler[2] = 2 * math.pi * i / FRAMES

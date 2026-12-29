@@ -194,4 +194,4 @@ class Wardrobe:
             if text(info[1]):
                 fasten("shield" if slot == SHIELD else "weapon", "Shield" if slot == SHIELD else "Weapon", stem(text(info[1])), text(info[3]),
                        AT_SHIELD if slot == SHIELD else AT_RIGHT if place == "main_hand" else AT_LEFT)
-        return {"parts": out, "head": [r[3] for r in pose.hook(AT_HEAD)]}
+        return {"race": race, "parts": out, "head": [r[3] for r in pose.hook(AT_HEAD)]}
