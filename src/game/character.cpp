@@ -549,6 +549,24 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         }
       }
       return;
+    case op::SMSG_MONSTER_MOVE_TRANSPORT: {   // Whom, on what, i8 seat, then as above in the frame of what carries it.
+      Reader r(body);
+      const uint64_t whom = r.packed_guid(), on = r.packed_guid();
+      const auto seat = static_cast<int8_t>(r.u8());
+      World::MonsterMove move;
+      const Entity* e = whom == self_.guid ? world_.find(on) : nullptr;
+      if (!e || (e->type != ObjectType::unit && e->type != ObjectType::player)) return;   // Not us, or moved about on a ship.
+      if (!World::read_monster_move(r, Loop::clock_ms(), &move) || move.spline.path.empty()) return;
+      WB_INFO(name(), "seated on %016llx, seat %d", static_cast<unsigned long long>(on), seat);
+      mover_.sit(on, seat, move.spline.path.back(), move.final_angle, move.spline.id, move.spline.duration_ms,
+                 [this, on](Vec3* at, float* facing) {
+                   const Entity* v = world_.find(on);
+                   if (!v || !v->has_position) return false;
+                   *at = v->position_at(Loop::clock_ms()), *facing = v->orientation;
+                   return true;
+                 });
+      return;
+    }
     case op::SMSG_PET_SPELLS: return on_pet_spells(body);
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
@@ -1741,6 +1759,20 @@ std::string Character::board(uint64_t guid, const std::vector<Vec3>& spots) {
   return "";
 }
 
+// Sent as asked: whether that player has a seat for us, is near enough and of our party is for the server to say, and
+// its refusal is silent. Its yes is the seat itself.
+std::string Character::board_player(uint64_t guid) {
+  if (state_ != State::in_world || !conn_) return "not in world";
+  Writer w(8);
+  w.u64(guid);
+  return conn_->send(op::CMSG_PLAYER_VEHICLE_ENTER, w) ? "" : "not sent";
+}
+
+std::string Character::leave_vehicle() {
+  if (state_ != State::in_world || !conn_) return "not in world";
+  return conn_->send(op::CMSG_REQUEST_VEHICLE_EXIT, ByteView{}) ? "" : "not sent";
+}
+
 std::string Character::deck_walk(const std::vector<Vec3>& spots) {
   if (!mover_.riding()) return "not aboard";
   if (spots.empty()) return "nowhere to walk to";
@@ -2237,6 +2269,9 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return true;
   };
   book_view_.riding = [this]() { return mover_.riding(); };
+  book_view_.vehicle = [this](int* seat) { return mover_.vehicle(seat); };
+  book_view_.board_player = [this](uint64_t guid) { return board_player(guid); };
+  book_view_.leave_vehicle = [this]() { return leave_vehicle(); };
   book_view_.self_field = [this](uint32_t index) {
     const Entity* me = world_.find(self_.guid);
     return me ? me->u32(static_cast<uint16_t>(index)) : 0u;
@@ -4669,6 +4704,17 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "deck") {
     std::string why = deck_walk(spots(rest));
     return why.empty() ? "walking\n" : why + "\n";
+  }
+  if (verb == "vehicle") {   // vehicle | vehicle <guid of the player to ride with> | vehicle out
+    uint64_t guid = 0;
+    int seat = -1;
+    if (rest.empty()) {
+      guid = mover_.vehicle(&seat);
+      return guid ? strf("on %016llx, seat %d\n", static_cast<unsigned long long>(guid), seat) : "in no vehicle\n";
+    }
+    if (rest != "out" && !parse_guid(rest, &guid)) return "usage: vehicle [<guid>|out]\n";
+    std::string why = guid ? board_player(guid) : leave_vehicle();
+    return why.empty() ? "asked\n" : why + "\n";
   }
   if (verb == "alight") {   // Alone, or the place ashore and then the points on deck to walk by.
     std::vector<Vec3> by = spots(rest);

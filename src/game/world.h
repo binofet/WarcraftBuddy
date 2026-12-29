@@ -199,6 +199,15 @@ class World {
   bool apply_player_move(ByteView body, uint64_t now_ms, bool landed = false);
   // SMSG_MONSTER_MOVE.
   bool apply_monster_move(ByteView body, uint64_t now_ms);
+  // What follows the names in it and in SMSG_MONSTER_MOVE_TRANSPORT. No path: a stop.
+  struct MonsterMove {
+    Vec3 from;
+    uint8_t kind = 0;
+    float final_angle = 0;
+    bool has_final_angle = false;
+    Spline spline;
+  };
+  static bool read_monster_move(Reader& r, uint64_t now_ms, MonsterMove* move);
   // SMSG_AURA_UPDATE (one slot) and SMSG_AURA_UPDATE_ALL (every slot).
   bool apply_auras(ByteView body, bool all, uint64_t now_ms);
   // SMSG_ATTACKERSTATEUPDATE, SMSG_SPELLNONMELEEDAMAGELOG, SMSG_SPELLHEALLOG.

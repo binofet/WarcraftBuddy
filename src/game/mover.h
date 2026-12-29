@@ -38,7 +38,7 @@ class Mover {
   };
 
   Mover(Loop& loop, Hooks hooks) : loop_(loop), hooks_(std::move(hooks)) {}
-  ~Mover() { loop_.cancel(timer_); }
+  ~Mover() { loop_.cancel(timer_), loop_.cancel(done_timer_); }
 
   // The server placed us: login, teleport, map change. Ends any move quietly.
   // new_map: we arrived on another map. A root from the old one does not follow us there, and
@@ -99,7 +99,13 @@ class Mover {
   void on_deck(const Vec3& offset, float facing) { ride_offset_ = offset, ride_facing_ = facing; }
   // Steps off to `at`, a place on the ground beside the transport.
   void alight(const Vec3& at);
-  uint64_t riding() const { return ride_guid_; }
+  uint64_t riding() const { return seat_ < 0 ? ride_guid_ : 0; }   // A boat, a zeppelin, a lift; never a seat.
+  // The server sat us in a seat of somebody's vehicle (a sidecar): we go where `where` says the vehicle is, at `offset`
+  // on it, and the server knows it without our word. It holds until the server moves us out again, see carry().
+  // spline, ms: the way into the seat, whose end the server wants to hear of.
+  void sit(uint64_t vehicle, int8_t seat, const Vec3& offset, float facing, uint32_t spline, uint64_t ms,
+           std::function<bool(Vec3*, float*)> where);
+  uint64_t vehicle(int* seat = nullptr) const { return seat && (*seat = seat_), seat_ < 0 ? 0 : ride_guid_; }
   // Walks about on the transport we ride: `path` in its own frame, from where we stand on it, at walking pace, with
   // the messages a player's client sends there. Ends like any move: arrived, stopped, held, or carried to another map.
   // `ashore`, when given, is the place on the ground to step off to from the last point, provided the transport still
@@ -136,6 +142,7 @@ class Mover {
   uint64_t report_every() const;   // Milliseconds between two position reports on the way.
   bool deck_advance(float seconds);   // Along deck_; true when a point of it was passed.
   void leave_transport();
+  void spline_done(uint32_t id, uint64_t after_ms);
   void order(const char* what);
 
   Loop& loop_;
@@ -149,6 +156,8 @@ class Mover {
   bool ashore_wanted_ = false;
   Vec3 ashore_, ashore_from_;      // Where to step off to, and where the transport lay when that was asked.
   std::function<bool(Vec3*, float*)> ride_where_;
+  int8_t seat_ = -1;               // On a vehicle: which seat of it. -1: none.
+  Loop::TimerId done_timer_ = 0;
   struct Order { const char* what; uint64_t ms; uint32_t flags; };
   std::vector<Order> orders_;  // At most ten.
   uint64_t guid_ = 0;

@@ -3663,6 +3663,74 @@ static void test_taxi() {
 }
 
 // A walk on the deck of a ship that sails and turns under us: aboard, about, and off again.
+// Riding along in a player's sidecar: seated by the server, carried by the vehicle, put down again.
+static void test_ride_along() {
+  Loop loop;
+  struct Said { uint32_t opcode; MovementInfo info; uint32_t tail; };
+  std::vector<Said> said;
+  Mover mover(loop, Mover::Hooks{[&](uint32_t opcode, ByteView body) {
+                                   Reader r(body);
+                                   Said s{opcode, {}, 0};
+                                   CHECK(r.packed_guid() == 7);
+                                   if (opcode == op::CMSG_FORCE_MOVE_ROOT_ACK || opcode == op::CMSG_FORCE_MOVE_UNROOT_ACK) s.tail = r.u32();
+                                   CHECK(read_movement_info(r, &s.info));
+                                   if (opcode == op::CMSG_MOVE_SPLINE_DONE) s.tail = r.u32();
+                                   CHECK(r.done());
+                                   said.push_back(s);
+                                   return true;
+                                 },
+                                 [] { return 1234u; }, nullptr, nullptr, nullptr});
+  auto run = [&](uint64_t ms) { loop.after(ms, [&] { loop.stop(); }); loop.run(); };
+  auto root = [&](bool on) {
+    Writer w(16);
+    w.u8(1).u8(7).u32(on ? 1 : 2);
+    CHECK(mover.handle(on ? op::SMSG_FORCE_MOVE_ROOT : op::SMSG_FORCE_MOVE_UNROOT, w));
+  };
+  // The way into the seat as the server words it: a path in the vehicle's frame, facing its bow at the end.
+  Writer w(64);
+  w.u8(0).f32(3).f32(0).f32(0).u32(55).u8(4).f32(0).u32(0).u32(40).u32(1).f32(0.5f).f32(-1).f32(0.25f);
+  Reader r(w);
+  World::MonsterMove move;
+  CHECK(World::read_monster_move(r, 1000, &move) && r.done() && move.spline.id == 55 && move.spline.duration_ms == 40 &&
+        move.has_final_angle && distance(move.spline.path.back(), {0.5f, -1, 0.25f}) == 0);
+
+  Vec3 bike{100, 200, 10};
+  float turn = 0;
+  auto where = [&](Vec3* at, float* facing) { *at = bike, *facing = turn; return true; };
+  mover.place(7, {103, 200, 10}, 1);
+  CHECK(mover.vehicle() == 0);
+  root(true);
+  mover.sit(99, 1, move.spline.path.back(), move.final_angle, move.spline.id, move.spline.duration_ms, where);
+  int seat = -1;
+  CHECK(mover.vehicle(&seat) == 99 && seat == 1 && mover.riding() == 0);   // No boat: nothing of the boats' applies.
+  CHECK(said.size() == 2 && said[1].opcode == op::MSG_MOVE_HEARTBEAT && said[1].info.transport == 99 &&
+        said[1].info.flags == (moveflag::kOnTransport | moveflag::kRoot) && distance(said[1].info.transport_offset, {0.5f, -1, 0.25f}) == 0);
+  run(60);
+  CHECK(said.size() == 3 && said[2].opcode == op::CMSG_MOVE_SPLINE_DONE && said[2].tail == 55 && said[2].info.transport == 99);
+  // Driven off: we are where the vehicle is, and say nothing. No walk, no stepping off by ourselves.
+  bike = {500, -300, 40}, turn = 1.5707963f;
+  CHECK(distance(mover.position(), {501, -299.5f, 40.25f}) < 0.01f && std::fabs(mover.orientation() - turn) < 0.01f);
+  mover.alight({0, 0, 0});
+  CHECK(!mover.follow({{501, -299, 40}, {510, -299, 40}}) && !mover.board(98, {0, 0, 0}, where) && mover.vehicle() == 99);
+  run(1100);
+  CHECK(said.size() == 3);
+
+  // Out: the root ends, and the server moves us to the ground beside it.
+  root(false);
+  Entity self;
+  self.position = {501, -299.5f, 40.25f};
+  self.spline.id = 56, self.spline.start_ms = Loop::clock_ms(), self.spline.duration_ms = 40;
+  self.spline.path = {self.position, {503, -300, 40}};
+  mover.carry(self);
+  CHECK(mover.vehicle() == 0 && !mover.rooted());
+  run(60);
+  CHECK(said.back().opcode == op::CMSG_MOVE_SPLINE_DONE && said.back().tail == 56 && said.back().info.flags == 0 &&
+        distance(said.back().info.position, {503, -300, 40}) < 0.01f);
+  run(420);   // The body is ours again a moment after such a path ends.
+  CHECK(mover.follow({{503, -300, 40}, {510, -300, 40}}));
+  mover.stop();
+}
+
 static void test_deck_walk() {
   Loop loop;
   struct Said { uint32_t opcode; MovementInfo info; uint64_t ms; };
@@ -5269,6 +5337,7 @@ int main() {
 
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
+  test_ride_along();
   test_primitives();
   test_srp6_roundtrip();
   test_realm_list();

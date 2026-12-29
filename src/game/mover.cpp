@@ -97,6 +97,10 @@ void Mover::carry(const Entity& self) {
   const Spline path = self.spline;   // Empty: the server stopped us where we are.
   // Held from here, so that whoever hears the walk end cannot begin another
   // under the carry.
+  if (seat_ >= 0) {   // Out of the seat: the server puts us down beside the vehicle.
+    leave_transport();
+    spline_done(path.id, path.duration_ms);
+  }
   carry_.position = from;
   carry_.spline = path;
   if (moving()) end(false, "moved by the server");
@@ -140,7 +144,9 @@ bool Mover::held() {
 
 void Mover::reset() {
   loop_.cancel(ride_timer_);
-  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr;
+  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr, seat_ = -1;
+  loop_.cancel(done_timer_);
+  done_timer_ = 0;
   loop_.cancel(timer_);
   loop_.cancel(land_timer_);
   timer_ = land_timer_ = 0;
@@ -169,7 +175,7 @@ void Mover::write_info(Writer& w) const {
   if (flags_ & moveflag::kOnTransport) {
     write_packed(w, ride_guid_);
     w.f32(ride_offset_.x).f32(ride_offset_.y).f32(ride_offset_.z).f32(ride_facing_);
-    w.u32(hooks_.ticks()).u8(0xff);   // Transport time; no seat.
+    w.u32(hooks_.ticks()).u8(static_cast<uint8_t>(seat_));   // Transport time; 0xff: no seat.
   }
   // A swimmer states its pitch; the server reads it whenever the flag is set, and drops
   // the whole packet as malformed without it.
@@ -245,6 +251,12 @@ void Mover::advance() {
   uint64_t now = Loop::clock_ms();
   uint64_t elapsed = now - last_ms_;
   last_ms_ = now;
+  if (seat_ >= 0) {
+    Vec3 at;
+    float turn = 0;
+    if (ride_where_(&at, &turn)) orientation_ = ride_facing_, position_ = to_world(at, turn, ride_offset_, &orientation_);
+    return;
+  }
   if (!carry_.spline.path.empty()) {
     position_ = carry_.position_at(now);
     if (!carry_.spline.active(now)) {
@@ -442,7 +454,7 @@ bool Mover::follow(std::vector<Vec3> path) {
 }
 
 bool Mover::board(uint64_t transport, const Vec3& offset, std::function<bool(Vec3*, float*)> where) {
-  if (!placed() || held() || !where) return false;
+  if (!placed() || held() || !where || seat_ >= 0) return false;
   if (moving()) end(false, "boarding");
   ride_guid_ = transport;
   ride_offset_ = offset;
@@ -560,12 +572,45 @@ bool Mover::deck_walk(std::vector<Vec3> path, const Vec3* ashore) {
 
 void Mover::leave_transport() {
   loop_.cancel(ride_timer_);
-  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr;
+  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr, seat_ = -1;
   flags_ &= ~moveflag::kOnTransport;
 }
 
+void Mover::sit(uint64_t vehicle, int8_t seat, const Vec3& offset, float facing, uint32_t spline, uint64_t ms,
+                std::function<bool(Vec3*, float*)> where) {
+  if (!placed() || seat < 0 || !where) return;
+  if (moving()) end(false, "seated by the server");
+  leave_transport();
+  order("seated");
+  carry_.spline = {};
+  carry_end_ms_ = 0;
+  ride_guid_ = vehicle, seat_ = seat, ride_offset_ = offset, ride_facing_ = facing, ride_where_ = std::move(where);
+  flags_ = (flags_ & moveflag::kRoot) | moveflag::kOnTransport;
+  advance();
+  // The root came before the seat, and our answer to it still spoke of the ground: the server keeps our last word,
+  // and takes our place on the vehicle from it.
+  send_move(op::MSG_MOVE_HEARTBEAT);
+  spline_done(spline, ms);
+}
+
+// Into a seat and out of it the server moves us along a path and waits to hear that it is over: until then it
+// passes no root or unroot of ours on to those who watch us.
+void Mover::spline_done(uint32_t id, uint64_t after_ms) {
+  loop_.cancel(done_timer_);
+  done_timer_ = loop_.after(after_ms + 1, [this, id] {
+    done_timer_ = 0;
+    if (!placed()) return;
+    advance();
+    Writer w(64);
+    write_packed(w, guid_);
+    write_info(w);
+    w.u32(id);
+    hooks_.send(op::CMSG_MOVE_SPLINE_DONE, w);
+  });
+}
+
 void Mover::alight(const Vec3& at) {
-  if (!ride_guid_) return;
+  if (!ride_guid_ || seat_ >= 0) return;
   if (!deck_.empty()) end(false, "off the transport");
   if (!ride_guid_) return;
   leave_transport();

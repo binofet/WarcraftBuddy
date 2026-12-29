@@ -171,6 +171,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<bool(Vec3* at, bool* walking)> deck;                           // Where we stand on it; false when not aboard.
   std::function<bool(uint64_t, const Vec3& world, Vec3* out)> deck_offset;     // A place in the world as the transport's frame has it now.
   std::function<uint64_t()> riding;
+  std::function<uint64_t(int* seat)> vehicle;             // Whose vehicle we sit on; 0: none.
+  std::function<std::string(uint64_t)> board_player;      // Asked for; empty when sent, else why not.
+  std::function<std::string()> leave_vehicle;
   // Our own bobber in the water: its guid (0: none), where it is, and how long ago the fish bit (-1: not yet).
   std::function<uint64_t(Vec3*, int64_t*)> bobber;
   // What matters beyond the unit slots of the observation, nearest first: living hostile creatures, creatures in a
