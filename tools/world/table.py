@@ -8,6 +8,7 @@ Work/live/control.sock. Start follow.py first, without --moving, with a radius n
 The table takes a whole tile at a time and fades from one to the next; nothing on it moves. A new tile is made when the followed one has
 walked a quarter of the radius from the middle, is somewhere else altogether, or more of what is near has come in; with --every also
 after so many seconds, to show where everybody is by then. In a room, what is more than a few yards over or under the followed one is cut off.
+It is made for the camera Cam_Watch: walls that one would see from behind are left out.
 It never works against the hand at the table: once something else lies there, or it was put away, this program ends.
 --dry makes the tiles ready and gives no orders.
 """
@@ -31,6 +32,8 @@ STEP = .25                                      # of the radius the followed one
 ROOM = 8                                        # yards over and under the followed one that are shown in a room; by eye
 QUIET = 2                                       # seconds without a new piece: what is near is there; by choice
 FADE = .8                                       # seconds, as in the room's own examples
+EYE = -.179, -1.89, .69                         # metres from the table's middle to its camera Cam_Watch, by the room's plan (WatchHouse.json, Sockets.json)
+TABLE = .32                                     # metres from the middle of a tile to its edge there (CAST-AND-WORLD.md)
 ANSWER = 8                                      # seconds to wait for the room, as its own control.py does
 
 
@@ -87,6 +90,13 @@ class Around:
 def put(at, facing=0, size=1):
     c, s = math.cos(facing) * size, math.sin(facing) * size
     return (c, -s, 0, at[0]), (s, c, 0, at[1]), (0, 0, size, at[2])
+
+
+def eye(radius, yaw):
+    """Where the table's camera is, in the game's yards from the middle of a tile that was turned."""
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    x, y, z = (v * radius / TABLE for v in EYE)
+    return c * x - s * y, c * y + s * x, z      # the room's x and y are the game's; it turns the other way round
 
 
 class Room:
@@ -161,7 +171,7 @@ class Table:
         spot, inside = a.middle(now), bool(a.fog)
         things = a.things(spot, self.radius, now)
         self.files = {f: s for f, s in self.files.items() if f in {t[0] for t in things}}
-        data, told = self.maker.tile([(self.scene(f), m) for f, m in things], self.radius, *(ROOM, ROOM) if inside else (None, None), spot)
+        data, told = self.maker.tile([(self.scene(f), m) for f, m in things], self.radius, *(ROOM, ROOM) if inside else (None, None), spot, eye=eye(self.radius, self.yaw))
         name = NAMES[self.count % len(NAMES)]
         self.count += 1
         self.room.ready(name, data)
