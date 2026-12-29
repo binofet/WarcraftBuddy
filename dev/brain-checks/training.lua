@@ -9,15 +9,15 @@ function include(n)
 end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
-local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local said, kept, told, used, cast, kept_calls = {}, nil, {}, {}, {}, 0
 local none = function() end
 local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal" }
 local function base(name, extra)
-  said, kept, told, used, cast = {}, nil, {}, {}, {}
+  said, kept, told, used, cast, kept_calls = {}, nil, {}, {}, {}, 0
   local t = {
     name = name,
     log = function(s) said[#said + 1] = s end,
-    keep = function(k) kept = k return true end, kept = function() return kept end,
+    keep = function(k) kept = k return true end, kept = function() kept_calls = kept_calls + 1 return kept end,
     spellbook = function() return {} end, spell_count = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     creature = function() return { type = 7, rank = 1 } end,
@@ -147,4 +147,10 @@ expect(string.find(camp.short_kinds(o), "p", 1, true) and string.find(camp.short
 camp, o = priest(25, 6100, nil, LIST, 3)
 kept = { trained = "x" }
 expect(camp.untrained(o), "a kept value of another shape: trains", "-")
+-- 8. The store is asked once for the trained level, not every tick: a character whose store has
+--    no trained asked it on every ask (the costliest single thing in the forty profiles, 5.1%).
+camp, o = priest(25, 10000, nil, LIST, 3)
+kept_calls = 0
+for _ = 1, 5 do camp.untrained(o) end
+expect(kept_calls <= 1, "the store asked once for the trained level, not every ask", kept_calls)
 if bad > 0 then error("failed: " .. bad) end
