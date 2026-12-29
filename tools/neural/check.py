@@ -277,6 +277,18 @@ with tempfile.TemporaryDirectory() as folder:
     with torch.inference_mode():
         one = plain.refusal.refuse(x, torch.tensor([fire, ice]), at[[0, 1], [fire, ice]]).sigmoid() > 0.5
     assert one.tolist() == [bool(veto[0, fire]), bool(veto[1, ice])]
+    # What the head withholds makes room for the next choice: of two on offer, the one it lets through is advised, and is sure.
+    torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=0.5, pressed={8: vocabulary}), head)
+    two = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
+    odds, at, x = two.odds(f["obs"], f["senses"])
+    with torch.inference_mode():
+        fear = two.refusal.refuse_each(x, at).sigmoid()[0, [ice, fire]].tolist()
+    assert fear[0] != fear[1], fear
+    two.threshold = sum(fear) / 2
+    pick = two.choose(f[:1], draw=np.ones(1))[0]
+    assert pick["spell"] == (FROSTBOLT if fear[0] < fear[1] else FIREBALL) and not pick["withheld"] and abs(pick["prob"] - 1) < 1e-6, pick
+    two.threshold = min(fear) / 2
+    assert two.choose(f[:1])[0]["withheld"] and two.advise(f[:1]) == [(0, 0, 0.0)]
     torch.save(dict(model=net.state_dict(), names=vocabulary[::-1], sight=False, threshold=0.5), head)
     try:
         serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
@@ -289,7 +301,7 @@ with tempfile.TemporaryDirectory() as folder:
     with torch.no_grad():
         both = net.refuse(b, torch.tensor([0, 1]), torch.tensor([1, 0]))
     assert both.shape == (2,) and torch.isfinite(both).all()
-print("serve.py withholds advice a refusal head expects refused, offers only what a class presses itself, and leans as told")
+print("serve.py offers the next choice for one a refusal head expects refused, only what a class presses itself, and leans as told")
 
 # The verdict of a run by coin: whole matches only, each life's yield in its own arm, matches as the unit.
 import verdict

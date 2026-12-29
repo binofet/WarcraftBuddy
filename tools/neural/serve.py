@@ -10,8 +10,8 @@ forward pass over them and answers each with an Advice: the spell the net
 would press now if it had to press one, at whom, and how sure it is. When to
 press stays with the Lua policy. Out of a fight it advises nothing (spell 0).
 With --refusal, a second net that predicts the server's refusal of a press
-withholds advice it expects to be refused (spell 0 again; counted as withheld), and only what a class's own policy
-presses is offered to it.
+takes what it expects to be refused off the offer, so that the next choice is advised; with nothing left, nothing
+is advised (spell 0 again; counted as withheld). And only what a class's own policy presses is offered to it.
 With --lean, the net's odds are pushed towards the choices that paid (lean.py).
 With --arms, advice is on or off for one life at a time by a coin, and every
 choice of either arm is logged (arms.py). With --draw as well, that share of the
@@ -42,7 +42,7 @@ ADVICE = struct.Struct("<IHHIfQQ")
 ADVICE_MAGIC, ADVICE_VERSION = 0x31564441, 1
 OBS_MAGIC, SENSES_MAGIC = 0x3153424F, 0x31534E53
 # What the net chose for a character: spell 0 for nothing; `prob` is how likely this spell was to be chosen
-# (1 unless some are drawn), `withheld` that the refusal head expects it refused, `drawn` that it was drawn.
+# (1 unless some are drawn), `withheld` that the refusal head let nothing through, `drawn` that it was drawn.
 PICK = np.dtype([("spell", "<u4"), ("target", "<u8"), ("sure", "<f4"), ("prob", "<f4"), ("withheld", "?"), ("drawn", "?")])
 
 
@@ -130,6 +130,10 @@ class Adviser:
             return out
         o, s = o[rows], s[rows]
         odds, targets, x = self.odds(o, s)
+        if self.refusal is not None:                       # What the head expects refused is not on offer: the next choice is.
+            veto = (self.refusal.refuse_each(x, targets).sigmoid() > self.threshold) & x["spell_mask"]
+            odds = odds.masked_fill(veto, 0)
+            odds = odds / odds.sum(1, keepdim=True).clamp_min(1e-30)
         some = odds.sum(1) > 0
         odds = torch.where(some[:, None], odds, 1.0)       # Drawn from all the same, and withheld below.
         first = slot = odds.argmax(1)
@@ -142,8 +146,7 @@ class Adviser:
         at = targets[torch.arange(len(rows)), slot]
         veto = np.zeros(len(rows), bool)
         if self.refusal is not None:
-            veto = (self.refusal.refuse(x, slot, at).sigmoid() > self.threshold).cpu().numpy()
-            veto |= ~some.cpu().numpy()
+            veto = ~some.cpu().numpy()                     # Nothing in the book that the head lets through.
             self.withheld += int(veto.sum())
         sure, prob, drawn, slot, at = (v.cpu().numpy() for v in (sure, prob, drawn, slot, at))
         for k, row in enumerate(rows):
@@ -162,7 +165,7 @@ def main():
     ap.add_argument("--minutes", type=float, default=60)
     ap.add_argument("--idle", type=float, default=300)
     ap.add_argument("--classes", default="")
-    ap.add_argument("--refusal", help="a refusal head (model.Refusal, with its threshold): advice it expects refused is withheld")
+    ap.add_argument("--refusal", help="a refusal head (model.Refusal, with its threshold): what it expects refused is not offered")
     ap.add_argument("--lean", help="lean.py's push on the odds")
     ap.add_argument("--arms", metavar="SEED", help="advice on or off per life by a coin of this seed; needs --log")
     ap.add_argument("--log", help="a new folder for the lives dealt and every choice; needs --arms")

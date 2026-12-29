@@ -194,6 +194,10 @@ M.instances.mara = {
   },
   exit = { x = 1007.0, y = -460.0, z = -43.3 },
   stops = {
+    -- It makes a larva about every forty seconds (Ragdan's five, 29 December 2026), and by the players'
+    -- comments on Wowhead (creature 13533) a click or a few on it ends that. Where it stands: the published
+    -- spawns. On the way: 505 yards from the door, 294 on to Noxxion, both whole by the offline map.
+    { name = "the Larva Spewer", click = 178559, stills = true, x = 937.8, y = -378.8, z = -50.3 },
     { boss = 13282, name = "Noxxion", x = 1130.4, y = -191.3, z = -80.0 },
     { boss = 12258, name = "Razorlash", x = 978.9, y = -10.2, z = -62.5 },
     { boss = 12236, name = "Lord Vyletongue", x = 748.9, y = -219.6, z = -47.7 },
