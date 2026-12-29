@@ -9779,6 +9779,7 @@ function decide(obs)
     end
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
+  if leading and party and not party.escort then field.tell_aside(obs, tell_all) end
   -- A pack on another floor awake, its way to us through all the rest: out before they come (outrun.lua).
   if here and party and not party.escort and not party.once and
      include("outrun").step(obs, here, foes, leading, say, function(text)
@@ -9923,6 +9924,7 @@ function on_message(peer, text)
                              told = type(was) == "table" and type(was.time) == "number" and (memory.now or 0) - was.time < 30 and was.told or nil }
     return
   end
+  if words[1] == "aside" and words[2] and party and peer == party[1] and not leading then field.told_aside(words[2], memory.now or 0) return end
   if words[1] == "sapno" then memory.sap_no = { guid = words[2], why = table.concat(words, " ", 3), time = memory.now or 0 } return end
   if words[1] == "hi" then
     local before = memory.heard[peer]

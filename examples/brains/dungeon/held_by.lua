@@ -104,12 +104,20 @@ local function note(obs)
     if u.guid and critter(u) then
       if u.dead or (u.health or 0) <= 0 or not field.in_fight(u) then list[u.guid] = nil
       else
-        local was = list[u.guid]
-        list[u.guid] = { x = u.x, y = u.y, z = u.z, name = u.name or tostring(u.entry), no = type(was) == "table" and was.no or nil }
+        local c = list[u.guid]
+        if type(c) ~= "table" then c = {} list[u.guid] = c end
+        c.x, c.y, c.z, c.name = u.x, u.y, u.z, u.name or tostring(u.entry)
       end
     end
   end
   return list
+end
+
+-- Tried on this very walk and no nearer for so long: that one is no more walked to. Taken up again later, it is counted afresh.
+local function no_nearer(obs, c, d)
+  if type(c.d) ~= "number" or type(c.at) ~= "number" or type(c.tick) ~= "number" or obs.tick - c.tick > 1 or obs.tick < c.tick or d < c.d - 1 then c.d, c.at = d, obs.tick end
+  c.tick = obs.tick
+  return obs.tick - c.at >= FAILED
 end
 
 -- The nearest of those not among the units shown: walked to where it was. True when this tick went to it.
@@ -127,9 +135,7 @@ local function go_back(obs, list, say)
   if way_seen(obs, near) then return false end
   local c = list[guid]
   -- Tried on this very walk, and nearer since? Taken up again later, it is counted afresh.
-  if type(c.d) ~= "number" or type(c.at) ~= "number" or type(c.tick) ~= "number" or obs.tick - c.tick > 1 or obs.tick < c.tick or near.d < c.d - 1 then c.d, c.at = near.d, obs.tick end
-  c.tick = obs.tick
-  if obs.tick - c.at >= FAILED or not obs.moving and not wb.move_to(near.x, near.y, near.z) then c.no = true return false end      -- no way there: not again
+  if no_nearer(obs, c, near.d) or not obs.moving and not wb.move_to(near.x, near.y, near.z) then c.no = true return false end      -- no way there: not again
   if memory.back_to ~= guid then
     memory.back_to = guid
     say(obs, string.format("%s, %.0f yards off, was in the fight and holds us in combat: back to it", near.name, near.d))
@@ -158,7 +164,7 @@ function M.step(obs, foes, shoots, fight, say, healer)
       others = others or not critter(u)
       if shoots and not (early and not critter(u)) and not M.evades(u) and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
          not (wb.sight and wb.sight(u.guid) == false) then at = u end
-      if critter(u) and (healer ~= true or not early) and (not small or u.distance < small.distance) and
+      if critter(u) and not (type(kept[u.guid]) == "table" and kept[u.guid].no) and (healer ~= true or not early) and (not small or u.distance < small.distance) and
          not way_seen(obs, u) then small = u end
     end
   end
@@ -170,6 +176,15 @@ function M.step(obs, foes, shoots, fight, say, healer)
   if not at and small then
     if (small.distance or 99) <= RANGE and (shoots or small.distance <= 5) and not (wb.sight and wb.sight(small.guid) == false) then at = small
     else
+      -- In a wall, or behind one: the same end as for one not shown. Whoever shoots has it from elsewhere, on our way.
+      -- (Sevsyn, Scholomance, 29 Dec 2026, 13:45:44 to 13:59:27: a Rat 3.4 yards off, "the closest reachable point is
+      -- 3.2 yd from it", and the party waited for the hunter; one shot from thirty yards killed it.)
+      local c = kept[small.guid]
+      if type(c) == "table" and no_nearer(obs, c, small.distance or 99) then
+        c.no = true
+        say(obs, string.format("%s holds us in combat, and thirty seconds brought us no nearer than %.0f yards: on without it", small.name or tostring(small.entry), small.distance or 0))
+        return false
+      end
       if not obs.moving and not wb.approach(small.guid, 3) then return false end
       memory.at_critter = obs.tick
       return true

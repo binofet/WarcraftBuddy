@@ -13,6 +13,7 @@ local function look(t, o)
     units = { { guid = "f1300012c70000c3", entry = 4807, name = "Blackfathom Myrmidon", hostile = true, dead = false, health = o.its or 2529, max_health = 2529, level = 22,
                 unit_flags = 0x80000, target = o.on or "bex", distance = 4, x = o.at or 4, y = 0, z = 0 } } }
   if o.away then obs.units = {} end
+  obs.map = o.map
   return #field.engaged(obs, field.ours(obs)), obs
 end
 local function stand(from, to, o) local n for t = from, to do n = look(t, o) end return n end
@@ -84,6 +85,29 @@ anew() blows = {} look(1, { its = 1000, combat = true }) look(8, { its = 1700, c
 expect(look(9, { its = 1500, combat = true }) == 1, "up a little and down again: a fight")
 memory.mended_itself = { on = { f1300012c70000c3 = 1 }, out = { f1300012c70000c3 = true }, map = nil, tick = 9 }
 expect(pcall(look, 10) and look(11) == 1, "kept insides of another shape: no error, a fight")
+-- Set aside, and then another's fight (Gardan's five, 29 Dec 2026, 13:57:20), by a client that tells the blows.
+anew() blows = {} stand(1, 110)
+blows = { { by = "another", to = "bex", kind = "melee" } }
+expect(look(111, { combat = true }) == 0 and stand(112, 200, { combat = true }) == 0, "another strikes us, it stands there unhurt: still none")
+expect(look(201, { combat = true, at = 9 }) == 1, "it has moved: a fight")
+anew() blows = {} stand(1, 110) expect(look(111, { combat = true, its = 2000 }) == 1, "hurt: a fight")
+anew() stand(1, 110) blows = { { by = "f1300012c70000c3", to = "me", kind = "spell" } }
+expect(look(111, { combat = true }) == 1, "a blow of its own: a fight")
+-- The leader's word, to one held in combat by it.
+anew() blows = {}
+expect(stand(1, 400, { combat = true }) == 1, "held in combat by it: a fight by our own count for ever")
+field.told_aside("f1300012c70000c3", 1000 + 400 / 4)
+expect(look(401, { combat = true }) == 0 and stand(402, 700, { combat = true }) == 0, "the leader has set it aside: none for us either")
+expect(look(701, { combat = true, its = 2400 }) == 1, "it is hurt: a fight")
+anew() field.told_aside("f1300012c70000c3", 900)
+expect(look(1, { combat = true }) == 1, "an old word: not heeded")
+anew() local words = {} stand(1, 110)
+for t = 111, 200 do local _, ob = look(t) field.tell_aside(ob, function(w) words[#words + 1] = w end) end
+expect(#words == 3 and words[1] == "aside f1300012c70000c3", "the leader says it every ten seconds", #words .. " " .. tostring(words[1]))
+look(201, { away = true, map = 1 })
+expect(next(memory.no_fight.foes) == nil, "on another map: those of the last are dropped")
+memory.told_aside = 7
+expect(pcall(look, 201), "a word of another shape: no error")
 wb.blows = nil
 memory = { no_fight = "x" }
 expect(pcall(look, 1) and pcall(look, 2), "kept thing of another shape: no error")
