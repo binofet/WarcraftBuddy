@@ -8,6 +8,7 @@
   --mesh             add the walking mesh our characters use (its folder: --mesh-dir or WB_NAV_DIR)
   --lines            and the edges of its triangles, as lines; there are glTF readers that refuse a file with lines in it
   --characters       add every character of ours who is there now, in what they wear; --markers: as plain markers
+  --moving           with both: who is alive comes on their bones, with the clips stand, walk and run that their model has
   --creatures        add the creatures the character sees now; at a spot: those the nearest of ours there sees
   --detail 2048      points along a 33-yard square of ground at the spot, fewer further off; 2048 is the textures' own fineness
   --hour 12.5        the hour of the light; default: now, as on the realm
@@ -70,7 +71,7 @@ def clear_where(image, alpha):
 
 
 class World:
-    def __init__(self, game, number, at, radius, detail=2048, hour=12, like=None):
+    def __init__(self, game, number, at, radius, detail=2048, hour=12, like=None, moving=False):
         """like: another one, whose opened files this one uses too."""
         self.game, self.number, self.at, self.radius, self.detail = game, number, at, radius, detail
         row, text = game.row("Map", number)
@@ -82,9 +83,9 @@ class World:
             self.scene.doc["asset"]["extras"]["light"] = self.light
         self.root = self.scene.node("world", turn=formats.turn(0, -90))
         self.layers, self.images, self.models, self.roots, self.rooms = {}, {}, {}, {}, {}
-        self.missing, self.count, self.dresser, self.meshes = {}, {}, None, {}
+        self.missing, self.count, self.dresser, self.meshes, self.moving = {}, {}, None, {}, moving
         if like:
-            for name in ("images", "models", "roots", "rooms", "missing", "meshes", "dresser"):
+            for name in ("images", "models", "roots", "rooms", "missing", "meshes", "dresser", "moving"):
                 setattr(self, name, getattr(like, name))
 
     # ---- small things
@@ -369,13 +370,22 @@ class World:
     def character(self, c, being=None):
         """One of ours: as they look and in what they wear, standing, when it is known; else a marker as tall as a person whose beak
         is where they look."""
-        mesh, size = (self.figure(c, being) if being else None) or (self.marker(c), 1)
-        self.scene.node(c["character"], self.layer("characters"), mesh, self.here(c["position"]), formats.turn(2, math.degrees(c["facing"] or 0)), size,
-                        **{k: c.get(k) for k in ("character", "race", "class", "level", "facing", "group")})
+        made = (self.figure(c, being) if being else None) or (self.marker(c), 1)
+        self.put(c["character"], self.layer("characters"), made, self.here(c["position"]), formats.turn(2, math.degrees(c["facing"] or 0)),
+                 **{k: c.get(k) for k in ("character", "race", "class", "level", "facing", "group")})
         self.add("characters")
 
+    def put(self, name, under, made, at=None, turn=None, clips=None, **extras):
+        """What figure() made, somewhere. clips: what the names of its movements begin with; default: its own name."""
+        shape, size = made
+        if isinstance(shape, tuple):
+            self.scene.moving(name, *shape, under, at, turn, size, name + " " if clips is None else clips, **extras)
+        else:
+            self.scene.node(name, under, shape, at, turn, size, **extras)
+
     def figure(self, c, being):
-        """The mesh of a character or a creature and its size, by tools/portraits/dress.py. Who looks the same shares it."""
+        """The mesh of a character or a creature and its size, by tools/portraits/dress.py. Who looks the same shares it. With --moving, for
+        who is alive: (mesh, its rig) and its size."""
         from PIL import Image
         import dress
         looks = self.looks(c, being)
@@ -384,7 +394,8 @@ class World:
         def make():
             s, by, own = self.scene, {}, []
             try:
-                parts = (self.wardrobe().creature(*looks[1:]) if looks[0] == "creature" else self.wardrobe().dress(looks[1], dict(looks[2]), *looks[3:]))["parts"]
+                dressed = self.wardrobe().creature(*looks[1:]) if looks[0] == "creature" else self.wardrobe().dress(looks[1], dict(looks[2]), *looks[3:])
+                parts = dressed["parts"]
             except (FileNotFoundError, ValueError, KeyError, IndexError, struct.error) as e:
                 return self.lacks(c["character"], f"not dressed: {e!r}")
             if not parts:                       # some are there for the realm only
@@ -402,9 +413,12 @@ class World:
                 last = p["verts"]
                 points = [[a + LAYER * layer * b for a, b in zip(v, n)] for v, n in zip(last, normals)]
                 shared = {"POSITION": s.points(points, True), "NORMAL": s.points(normals), "TEXCOORD_0": s.points(p["uv"])}
+                if "joints" in p:
+                    shared |= {"JOINTS_0": s.fours(p["joints"]), "WEIGHTS_0": s.fours(p["weights"], True)}
                 own.append((shared, s.corners([i for t in p["tris"] for i in t]), self.surface(name, p["blend"], True, p["blend"] > 2 or p.get("bright", False), colour=tuple(p["colour"]), seen=p["seen"],
                                                                                                     ghost=looks[0] == "creature" and p["seen"] < 1)))
-            return s.mesh(c["character"] if looks[0] == "creature" else f"{c['race']} {c['class']}", own)
+            mesh = s.mesh(c["character"] if looks[0] == "creature" else f"{c['race']} {c['class']}", own)
+            return (mesh, dressed["rig"]) if "rig" in dressed else mesh
         mesh = self.scene.once(("figure", looks), make)
         if mesh is None:
             return None
@@ -430,14 +444,14 @@ class World:
         made = self.figure({"character": f"creature {entry}"}, being)
         if made:
             at, facing = being.place(now)
-            self.scene.node(f"creature {entry}", self.layer("creatures"), made[0], self.here(at), formats.turn(2, math.degrees(facing)), made[1],
-                            entry=entry, level=being.fields.get(live.LEVEL), dead=being.dead())
+            self.put(f"creature {entry}", self.layer("creatures"), made, self.here(at), formats.turn(2, math.degrees(facing)),
+                     entry=entry, level=being.fields.get(live.LEVEL), dead=being.dead())
             self.add("creatures")
 
     def wardrobe(self):
         if not self.dresser:
             import dress
-            self.dresser = dress.Wardrobe()
+            self.dresser = dress.Wardrobe(self.moving)
         return self.dresser
 
     def marker(self, c):
@@ -494,6 +508,7 @@ def main():
     a.add_argument("--characters", action="store_true")
     a.add_argument("--creatures", action="store_true")
     a.add_argument("--markers", action="store_true")
+    a.add_argument("--moving", action="store_true")
     a.add_argument("--out", type=Path)
     words = sys.argv[1:]
     if "--at" in words[:-1]:                    # argparse takes a place that begins with a minus for an option
@@ -517,7 +532,7 @@ def main():
     if out.is_relative_to(REPO):
         sys.exit("not into the repository: the file holds the game's own models and textures")
     from client_files import Game
-    w = World(Game(), o.map, o.at, o.radius, o.detail, o.hour)
+    w = World(Game(), o.map, o.at, o.radius, o.detail, o.hour, moving=o.moving)
     w.build()
     if o.mesh:
         w.walking(o.mesh_dir, lined=o.lines)

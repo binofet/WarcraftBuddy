@@ -7,7 +7,7 @@ import struct
 class Scene:
     def __init__(self, **extras):
         self.doc = {"asset": {"version": "2.0", "generator": "WarcraftBuddy tools/world", "extras": extras}, "scene": 0, "scenes": [{"nodes": []}],
-                    "nodes": [], "meshes": [], "materials": [], "textures": [], "images": [], "samplers": [], "accessors": [], "bufferViews": []}
+                    "nodes": [], "meshes": [], "materials": [], "textures": [], "images": [], "samplers": [], "skins": [], "animations": [], "accessors": [], "bufferViews": []}
         self.blob = bytearray()
         self.known = {}
 
@@ -34,6 +34,45 @@ class Scene:
         if bounds:                              # as they are in the file, or a checker finds them wrong in the last place
             more = {k: list(struct.unpack(f"<{wide}f", struct.pack(f"<{wide}f", *v))) for k, v in more.items()}
         return self._add("accessors", {"bufferView": self.view(data, 34962), "componentType": 5126, "count": len(values), "type": f"VEC{wide}", **more})
+
+    def track(self, values, bounds=False):
+        """Numbers nobody draws: times (with their bounds, as glTF asks), places, turns, matrices."""
+        wide = len(values[0])
+        data = struct.pack(f"<{wide * len(values)}f", *(c for v in values for c in v))
+        whole = struct.unpack(f"<{wide * len(values)}f", data)
+        return self._add("accessors", {"bufferView": self.view(data), "componentType": 5126, "count": len(values), "type": {1: "SCALAR", 16: "MAT4"}.get(wide, f"VEC{wide}"),
+                                       **({"min": [min(whole)], "max": [max(whole)]} if bounds else {})})
+
+    def fours(self, values, shares=False):
+        """The joints that hold each corner; or their shares, 0 to 255."""
+        data = struct.pack(f"<{4 * len(values)}{'B' if shares else 'H'}", *(c for v in values for c in v))
+        return self._add("accessors", {"bufferView": self.view(data, 34962), "componentType": 5121 if shares else 5123, **({"normalized": True} if shares else {}), "count": len(values), "type": "VEC4"})
+
+    def moving(self, name, mesh, rig, under=None, at=None, turn=None, scale=None, clips="", **extras):
+        """A mesh on its bones, with bones and clips of its own; rig as in tools/portraits/dress.py. clips: what their names begin with."""
+        top = self.node(name, under, None, at, turn, scale, **extras)
+        first = len(self.doc["nodes"])
+        for i, (parent, pivot, (d, q, s)) in enumerate(rig.joints):
+            base = (0, 0, 0) if parent is None else rig.joints[parent][1]
+            self.node(f"bone {i}", top if parent is None else first + parent, None, [p - b + v for p, b, v in zip(pivot, base, d)], q)
+            if any(c != 1 for c in s):
+                self.doc["nodes"][-1]["scale"] = list(s)
+        binds = self.once(("binds", id(rig)), lambda: self.track([(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, *(-c for c in pivot), 1) for _, pivot, _ in rig.joints]))
+        skin = self._add("skins", {"joints": list(range(first, first + len(rig.joints))), "inverseBindMatrices": binds, "skeleton": top})
+        self.doc["nodes"][self.node(name + " shape", top, mesh)]["skin"] = skin
+        for clip, (seconds, speed, tracks) in rig.clips.items():
+            samplers, channels = [], []
+            for joint, path, jumps, times, values in tracks:
+                def keys():
+                    parent, pivot, _ = rig.joints[joint]
+                    base = (0, 0, 0) if parent is None else rig.joints[parent][1]
+                    return self.track([[p - b + v for p, b, v in zip(pivot, base, d)] for d in values] if path == 0 else values)
+                samplers.append({"input": self.once(("times", tuple(times)), lambda: self.track([(t,) for t in times], True)),
+                                 "output": self.once(("keys", id(rig), clip, joint, path), keys), "interpolation": "STEP" if jumps else "LINEAR"})
+                channels.append({"sampler": len(channels), "target": {"node": first + joint, "path": ("translation", "rotation", "scale")[path]}})
+            if channels:
+                self._add("animations", {"name": clips + clip, "samplers": samplers, "channels": channels, "extras": {"seconds": seconds, **({"speed": speed} if speed else {})}})
+        return top
 
     def shades(self, values):
         """Light on the corners, 0 to 1, linear; a fourth number is how solid it is."""
