@@ -400,4 +400,20 @@ run(1)
 memory.fishing.later["water 25 0"] = w.tick + 1000          -- the first water is waited out
 run(1)
 expect(memory.fishing.look and memory.fishing.look.entry == "27 0", "the second water is looked for under its own name", tostring(memory.fishing.look and memory.fishing.look.entry))
+-- Two waters on the board: one another fisherman is standing at now (he posted there a moment ago), and one he left a
+-- long while ago. This one goes to the one not taken, so the two do not stand on one spot.
+angler({ x = -100 })
+boards.fishing = {
+  Muradin = { water = { x = 25, y = 0, z = 3, map = 0, key = "25 0" }, caught = "Raw Brilliant Smallfish", at = w.time },
+  Thrall = { water = { x = 30, y = 0, z = 3, map = 0, key = "30 0" }, caught = "Raw Brilliant Smallfish", at = w.time - 5000 },
+}
+run(20)
+expect(said("at 30 0") and not said("at 25 0"), "two do not stand on one spot", log())
+-- A place that gives nothing: the line is pulled in and nothing lands. The water is left alone for a while.
+angler({ x = 5 })
+wb.use_object = function(g)
+  if w.line and g == w.line.guid and w.tick - w.line.at >= w.bite_at then w.pulls, w.line = w.pulls + 1, nil end   -- the pull, but nothing lands
+end
+run(400)
+expect(said("nothing caught there"), "a dry place is left alone", log())
 if bad > 0 then error(bad .. " wrong") end
