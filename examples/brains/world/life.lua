@@ -250,6 +250,25 @@ local function recover(obs)
   -- hours. So the healer at once; and if the way to one is no way, the next nearest, each once.
   -- (After a restart only the missing answer tells it.)
   local elsewhere = s.unanswered or type(s.died_map) == "number" and s.died_map ~= obs.map
+  -- In broken gear and killed by creatures: not up beside them with half our health and a weapon that is none, where the
+  -- healer sets us down on better ground. It wears the gear by a quarter, which broken gear has not; the sickness is sat
+  -- out. Fenbel (46, all ten pieces broken) rose by its body among the coyotes of the Badlands and was killed by them five
+  -- times from 10:57 to 11:10 on 29 Dec. All logs to that day, over level 20, nine deaths and more since the last repair, the
+  -- healer's ground over 150 yd from the body: dead again within half an hour 5,894 of 9,315 up by the body, 3,791 of 7,745
+  -- by the healer. From 75 to 150 yd the two do not differ by more than chance (594 of 898, 526 of 842): by the body, as
+  -- before. Asked once a death.
+  local gear = memory.errands
+  if not s.ruin_asked and corpse and corpse.same_map and not elsewhere and not s.by_players and not s.no_healer and not s.crowded and
+     type(gear) == "table" and (gear.broken or gear.ragged) then
+    local near = healer_pick(obs, s)
+    if near == "planning" then return end
+    s.ruin_asked = true
+    near = near and near.down
+    if near and math.sqrt((near.x - corpse.x) ^ 2 + (near.y - corpse.y) ^ 2) > 150 and healer_safe(obs, near) then
+      wb.log("in broken gear, and killed by creatures: not up beside them, to the spirit healer")
+      s.crowded = true
+    end
+  end
   local long = elsewhere or obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
@@ -2667,7 +2686,7 @@ local function live(obs, side)
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
   if s.died then s.camp_rose = M.camp_rise(obs, s) end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed, s.pick = nil, nil, nil, nil, nil end
-  s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut = nil, nil, nil, nil, nil
+  s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut, s.ruin_asked = nil, nil, nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs
     s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
