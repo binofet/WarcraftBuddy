@@ -1487,7 +1487,9 @@ function M.may_use(obs, object)
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
       elseif (w.lock_type == 10 or w.lock_type == 12) and quick_open(object) then
         return true
-      elseif (w.lock_type == 5 or w.lock_type == 13) and plain_open(object) then
+      -- 14: struck open by the Attacking every character knows (spell 8386 of the client's own
+      -- table; the Larva Spewer in Maraudon, lock 99, 29 December 2026).
+      elseif (w.lock_type == 5 or w.lock_type == 13 or w.lock_type == 14) and plain_open(object) then
         return true
       end
     end

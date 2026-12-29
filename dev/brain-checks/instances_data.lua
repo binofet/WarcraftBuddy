@@ -77,7 +77,7 @@ end
 local rfd, mara = data.instances.rfd, data.instances.mara
 expect(rfd and rfd.map == 129 and rfd.outside.map == 1 and not rfd.side and rfd.levels[1] == 37 and #rfd.stops == 5 and rfd.stops[1].click == 148917 and
        rfd.stops[1].brings == rfd.stops[2].boss and rfd.stops[2].boss == 7355 and rfd.stops[5].boss == 7358, "Razorfen Downs: map 129, the gong, Tuten'kash, to Amnennar", rfd and #rfd.stops)
-expect(mara and mara.map == 349 and mara.outside.map == 1 and not mara.side and mara.levels[1] == 45 and #mara.stops == 8 and mara.stops[8].boss == 12201,
+expect(mara and mara.map == 349 and mara.outside.map == 1 and not mara.side and mara.levels[1] == 45 and #mara.stops == 9 and mara.stops[1].stills and mara.stops[2].boss == 13282 and mara.stops[9].boss == 12201,
        "Maraudon: map 349, by the orange side, Noxxion to Princess Theradras", mara and #mara.stops)
 -- Uldaman: each altar is a lever with its own door, before what it wakes, and
 -- a door that opens on a death names one that dies on the way there.

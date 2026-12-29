@@ -4878,6 +4878,7 @@ function lead_fight(obs, foes)
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s healer=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked",
                            foes[1].name or foes[1].entry, hm and string.format("%.0f%%", hm * 100) or "-"))
+    include("one_by_one").began(foes[1], obs.map)
     include("events").out("fight_start", obs.time, { fight = r.pulls, first = foes[1].name or tostring(foes[1].entry), size = #foes })
     -- Another came first than the one we were pulling: said, with where the
     -- one we meant stood (dga Gnomeregan 2026-12-24 19:52:31, fight 34: a
@@ -6386,6 +6387,7 @@ local function clear(obs, foes, goal)
       memory.spots[memory.pull_spot] = math.max(memory.spots[memory.pull_spot] or 0, memory.run.most or 0)
       memory.pull_spot = nil
     end
+    local streams = obs.map == here.map and include("one_by_one").over(memory.run.most or 0, function(t) say(obs, t) end)
     memory.run.most = 0
     -- Where we stood is cleared ground; with more about, we go back there to
     -- rest, not on the floor of the pack we killed, where the others walk.
@@ -6395,7 +6397,7 @@ local function clear(obs, foes, goal)
     at = held or at
     if at then memory.cleared = at end
     if held then memory.settle = { at = at, since = obs.tick }      -- back to it, whoever is or is not in view
-    elseif obs.map == here.map and field.crowd(obs, 45) - include("let_go").count(obs, 45) >= 3 then
+    elseif not streams and obs.map == here.map and field.crowd(obs, 45) - include("let_go").count(obs, 45) >= 3 then
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
@@ -6670,6 +6672,9 @@ local function clear(obs, foes, goal)
         if #pack + #group < 4 and (memory.patrol_wait or 0) >= 160 then patrol, through, lurks = nil, nil, false end
       end
     end
+    -- Nor a wait for one of those that come for ever: the next is on its way (one_by_one.lua).
+    if include("one_by_one").is(patrol) then patrol, through, lurks = nil, nil, false end
+    if round and include("one_by_one").is(pack[1]) then round = false end
     if (patrol or round) and include("one_wait").over(obs) then patrol, through, round, lurks = nil, nil, false, false end
     if patrol and bars("near") then patrol, through, lurks = nil, nil, false end
     if round and not patrol then
@@ -6715,6 +6720,9 @@ local function clear(obs, foes, goal)
     -- full first, and fought well back on ground already cleared.
     local expect, own, near_by, seen, rise = field.expect(obs, pack, others)
     local joined = late_here(obs, pack[1])
+    -- One of those that come one by one, alone: no big pull for what came here before.
+    local met = obs.map == here.map and include("one_by_one").ground(obs, pack, others, near_by, field.to_spare)
+    if met then expect, joined, plan, anchor = 1, false, "hold", met end
     -- A boss in the pull, or beside it: the same as a pull of four (healer and
     -- casters full, the sheep and the sap) - Kam Deepfury with his cell,
     -- Rethilgore with three (2026-12-23).
@@ -6793,7 +6801,7 @@ local function clear(obs, foes, goal)
     end
     memory.big_wait = nil
     -- Those that stand and shoot do not come to us: round a corner (los.lua).
-    local hidden = obs.map == here.map and include("los").pull(obs, pack, others, say)
+    local hidden = not met and obs.map == here.map and include("los").pull(obs, pack, others, say)
     if hidden then plan, anchor = "far", hidden end
     memory.expect = expect   -- before the ways that open a fight without coming by here again
     if open_on(obs, pack, others) then return end
