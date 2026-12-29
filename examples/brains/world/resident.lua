@@ -1491,6 +1491,18 @@ local function steps(obs)
   return "life"
 end
 
+-- Called to a dungeon, or in one: out of a battleground's queue, or an invitation would hold a seat
+-- that nobody takes. A match under way is played out.
+local function out_of_queues(obs)
+  if obs.tick % 8 ~= 0 or in_field(obs) or not (include("company").on() or chance.on()) then return end
+  for _, f in ipairs(obs.battlefields or {}) do
+    if f.status == "queued" or f.status == "invited" then
+      wb.log("resident: out of the queue, a dungeon calls")
+      wb.bg_leave(f.type)
+    end
+  end
+end
+
 -- In a dungeon with four more the whole tick is the party's, as in alliance.lua and horde.lua. Without this
 -- each run a resident was called to was over in its first tick (29 Dec, 00:08 to 00:28: 25 of 25). True: it had the tick.
 local function dungeon(obs)
@@ -1518,6 +1530,7 @@ end
 -- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
 function decide(obs)
   unreleased.step(obs)
+  out_of_queues(obs)
   if dungeon(obs) then return end
   -- Emotes (emotes.lua, Jaina, #669): a cheer, a wave, a joke in town. It never takes the
   -- tick and presses no spell; a fault in it is said once and costs no tick either.
