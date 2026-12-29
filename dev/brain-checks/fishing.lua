@@ -9,6 +9,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local none = function() end
 local TEACHER, SELLER, STAFF, DAGGER, POLE = 5493, 5494, 1, 2, 6256
 local w, fishing, store
+local boards = {}                                          -- the shared fishing board, cleared with every world
 local function bags()
   local l = {}
   for _, i in ipairs(w.items) do l[#l + 1] = i end
@@ -16,6 +17,7 @@ local function bags()
 end
 local function find(guid) for _, i in ipairs(w.items) do if i.guid == guid then return i end end end
 local function world(o)
+  boards = {}
   w = { tick = 1000, time = 7200, x = -100, y = 0, z = 3, money = 5000, free = 5, skill = nil, max = 75, said = {}, casts = 0, pulls = 0, facing = 3, bite_at = 40, equips = 0,
         items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15, quality = 2 }, { guid = "dagger", entry = DAGGER, count = 1, worn = true, slot = 16, quality = 2 } } }
   for k, v in pairs(o or {}) do w[k] = v end
@@ -28,6 +30,9 @@ local function world(o)
     watched = function() return w.camera end,
     log = function(t) w.said[#w.said + 1] = t end,
     kept = function() return store end, keep = function(k) store = k return true end,
+    post = function(board, entry) boards[board] = boards[board] or {} boards[board][wb.name] = entry end,
+    posters = function(board) local l = {} for name in pairs(boards[board] or {}) do l[#l + 1] = name end return l end,
+    posted = function(board, name) return (boards[board] or {})[name] or {} end,
     items = bags, item_name = function(e) return e == 6291 and "Raw Brilliant Smallfish" or "thing " .. e end,
     item = function(e) return e == POLE and { class = 2, subclass = 20 } or e == 6291 and { class = 7, subclass = 8 } or { class = 2, subclass = 10 } end,
     skills = function() return w.skill and { { id = 356, value = w.skill, max = w.max } } or {} end,
@@ -234,7 +239,7 @@ local function angler(o)
   fishing.input("fish on")
 end
 -- The camera: told when a line lies in the water, not before; the trip is not over before one has had it.
-angler({ x = -900 })
+angler({ x = -100 })
 local early, held
 run(900, function() if w.line then held = true elseif w.showing and not held then early = w.x end end)
 expect(held and not early and w.showing == "fishing", "the camera is told once a line holds, not on the way", early)
@@ -337,14 +342,14 @@ expect(w.casts > 0, "until a person says so again", log())
 -- No water of ours in reach: neither the lesson nor the pole.
 world({ x = 5 })
 fishing.input("fish on")
-wb.spawns = function() return {} end
+wb.water = function() end
 run(1500)
 expect(w.money == 5000 and not w.skill, "no water in reach: nothing is paid for", w.money)
--- A water kept from before that is none of ours any more, or far from where the lesson took us.
+-- A water remembered from another map is not this map's: the fisherman looks round again for one near by.
 angler({ x = 0 })
-memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 0 } }
+memory.fishing = { on = true, water = { entry = 4574, x = -600, y = 0, z = 3, map = 1 } }
 run(200)
-expect(w.x >= 0 and w.casts > 0, "a water no longer in the list is forgotten: the near one", w.x)
+expect(w.x >= 0 and w.casts > 0, "a water from another map is forgotten: the near one", w.x)
 
 world({ x = -100, skill = 5, items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15 }, { guid = "pole", entry = POLE, count = 1 } } })
 pass(400)
@@ -370,4 +375,29 @@ world({ skill = 5, x = 0, items = { { guid = "staff", entry = STAFF, count = 1, 
 memory.fishing = { on = true }
 run(200)
 expect(w.casts >= 4, "an older store: works", log())
+-- A water another fisherman has already caught from is on the board: this one takes it and need not search.
+angler({ x = -100 })
+boards.fishing = { Muradin = { water = { x = 25, y = 0, z = 3, map = 0, key = "25 0" }, caught = "Raw Brilliant Smallfish" } }
+run(200)
+expect(said("at 25 0"), "the second one uses the first one's place", log())
+-- A water the board knows of, but across the continent: the fisherman does not walk to it.
+angler({ x = -100 })
+boards.fishing = { Muradin = { water = { x = 5000, y = 0, z = 3, map = 0, key = "5000 0" }, caught = "Raw Brilliant Smallfish" } }
+run(300)
+expect(not said("5000 0") and said("found by looking round"), "a board water beyond the reach is not walked to", log())
+-- No water at all: the search stops at the reach and the fisher waits, instead of growing rings for ever.
+angler({ x = -100 })
+wb.water = function() end
+run(5000)
+expect(said("water put off for 20 minutes"), "the search has an end and the fisher waits", log())
+-- Two waters on the board, neither carrying an entry of its own: each is looked for under its own name, not the first one's answer over again.
+angler({ x = -20 })
+boards.fishing = {
+  Muradin = { water = { x = 25, y = 0, z = 3, map = 0, key = "25 0" }, caught = "Raw Brilliant Smallfish" },
+  Thrall = { water = { x = 27, y = 0, z = 3, map = 0, key = "27 0" }, caught = "Raw Brilliant Smallfish" },
+}
+run(1)
+memory.fishing.later["water 25 0"] = w.tick + 1000          -- the first water is waited out
+run(1)
+expect(memory.fishing.look and memory.fishing.look.entry == "27 0", "the second water is looked for under its own name", tostring(memory.fishing.look and memory.fishing.look.entry))
 if bad > 0 then error(bad .. " wrong") end
