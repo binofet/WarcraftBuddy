@@ -232,6 +232,9 @@ def check_scene(folder):
     doc = opened(w.scene.bytes())
     pond = next(m for m in doc['meshes'] if m['name'].startswith('water'))
     assert 'COLOR_0' in pond['primitives'][0]['attributes']
+    assert all(p.get('mode', 4) == 4 for m in doc['meshes'] for p in m['primitives'])       # lines only when asked for
+    lined = world.World(w.game, w.number, w.at, w.radius, like=w); lined.walking(folder, lined=True)
+    assert sum(p.get('mode') == 1 for m in opened(lined.scene.bytes())['meshes'] for p in m['primitives']) == 1
     names = {n['name']: n for n in doc['nodes']}
     assert doc['asset']['extras']['origin'] == [-10, -10, 10] and doc['nodes'][0]['name'] == 'world'
     assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters']
@@ -245,6 +248,61 @@ def check_scene(folder):
     assert colour == (200, 100, 50)                                             # the road covers the grass, whatever its own fourth channel says
 
 
+def check_following(folder):
+    """A made-up stream in, a listener at the port: what is there, what moves, what goes, somebody else to follow."""
+    import asyncio, socket
+    import follow
+    near_ = follow.squares_near(-1, -1, 5)
+    assert set(near_) == {(511, 511), (511, 512), (512, 511), (512, 512)} and near_[512, 512] == 0 and near(near_.values(), near_.values())
+    pieces = follow.Pieces(Game(), folder / 'pieces', 64, folder)
+    wanted, fog = pieces.wanted(0, (-5, -5, 10), 10, 13.5)
+    assert fog is None and {k: v[0] for k, v in wanted.items()} == {'0-ground-512-512': 'terrain', '0-water-512-512-h13': 'water', '0-mesh-512-512': 'walking mesh'}
+    files = {k: pieces.piece(k, v[2], 13) for k, v in wanted.items()}
+    ground = opened(Path(files['0-ground-512-512']).read_bytes())
+    assert 'translation' not in ground['nodes'][2] or ground['nodes'][2]['translation'] == [0, 0, 0]       # its corner is its root
+    assert pieces.made == 3 and pieces.piece('0-ground-512-512', (0, 0, 10), 13) == files['0-ground-512-512'] and pieces.made == 3
+    pieces.figure = lambda who, b: (who['character'] + '.glb', 1.5)
+
+    class Stream:
+        """In place of live.Watch: the test writes into the other end."""
+        ends = {}
+        def __init__(self, name): self.name = name
+        def __enter__(self):
+            self.socket, self.ends[self.name] = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            self.view = live.View()
+            at = (-5, -5, 10) if self.name == 'Ana' else (-9, -9, 10)
+            self.ends[self.name].send(batch(1, (live.BEGIN, 1, b''), (live.ENTITY, 1, being(at, {})), (live.ENTITY, 2, being((-6, -5, 10), {})),
+                                            (live.ENTITY, 3, being((-6, -6, 10), {})), (live.END, 1, b''), snapshot=True))
+            return self
+        def join(self): pass
+        def __exit__(self, *_): self.socket.close()
+
+    async def play():
+        people = lambda: [{'character': n, 'guid': g, 'race': 'Human'} for n, g in (('Ana', 1), ('Bor', 2))]     # 3 is not one of ours
+        f = follow.Follower(pieces, 10, people, Stream)
+        server = await asyncio.start_server(f.greet, '127.0.0.1', 0)
+        run = asyncio.create_task(f.run('ana'))
+        reader, writer = await asyncio.open_connection(*server.sockets[0].getsockname())
+        async def until(kind):
+            lines = []
+            while not lines or kind not in lines[-1]: lines.append(json.loads(await asyncio.wait_for(reader.readline(), 20)))
+            return lines
+        got = await until('piece')
+        while sum('piece' in l for l in got) < 3 or sum('figure' in l for l in got) < 2: got.append(json.loads(await asyncio.wait_for(reader.readline(), 20)))
+        assert got[0] == {'world': 0, 'name': 'Ana', 'follow': 'Ana', 'radius': 10} and {l['figure']: l['file'] for l in got if 'figure' in l} == {1: 'Ana.glb', 2: 'Bor.glb'}
+        way = struct.pack('<4I', 0, 4000, 0, 2) + struct.pack('<6f', -6, -5, 10, -2, -5, 10)
+        Stream.ends['Ana'].send(batch(1, (live.MOVE, 2, struct.pack('<I4fB3x', 0, -6, -5, 10, 0, 1) + way)))
+        move = (await until('move'))[-1]
+        assert move == {'move': 2, 'at': [-6, -5, 10], 'facing': 0, 'path': [[-6, -5, 10], [-2, -5, 10]], 'ms': 4000}
+        late, other = await asyncio.open_connection(*server.sockets[0].getsockname())
+        assert 'world' in json.loads(await late.readline()); other.close()
+        Stream.ends['Ana'].send(batch(2, (live.DESTROY, 2, b''))); assert (await until('left'))[-1] == {'left': 2}
+        writer.write(b'nonsense\n{"follow": 5}\n{"follow": "Bor"}\n')
+        assert (await until('world'))[-1]['follow'] == 'Bor'
+        run.cancel(); server.close(); writer.close()
+    asyncio.run(play())
+
+
 def check_refusals():
     run = lambda *a: subprocess.run([sys.executable, '-B', TOOLS / 'world/world.py', *a], capture_output=True, text=True)
     r = run('--map', '0', '--at', '-1,2,3', '--out', str(TOOLS / 'x.glb'))
@@ -254,11 +312,11 @@ def check_refusals():
 
 def main():
     import tempfile
-    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_light, check_live, check_refusals): check()
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_refusals): check()
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:
-        with tempfile.TemporaryDirectory() as folder: check_scene(Path(folder))
+        with tempfile.TemporaryDirectory() as folder: check_scene(Path(folder)); check_following(Path(folder))
     print('world: all checks pass')
 
 

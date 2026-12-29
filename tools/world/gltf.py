@@ -99,7 +99,7 @@ class Scene:
         blob = bytes(self.blob) + bytes(-len(self.blob) % 4)
         if blob:
             doc["buffers"] = [{"byteLength": len(blob)}]
-        text = json.dumps(doc, separators=(",", ":")).encode()
+        text = json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
         text += b" " * (-len(text) % 4)
         parts = struct.pack("<2I", len(text), 0x4E4F534A) + text + (struct.pack("<2I", len(blob), 0x004E4942) + blob if blob else b"")
         return struct.pack("<3I", 0x46546C67, 2, 12 + len(parts)) + parts
