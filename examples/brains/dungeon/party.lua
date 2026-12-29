@@ -1343,6 +1343,10 @@ local function release_word(obs)
       if type(h) == "table" and h.role == "healer" and not h.dead then speaker = false end
     end
   end
+  -- Both dead: whoever else can raise answers for itself, that it cannot come (far_body.lua, stand_in);
+  -- held in combat too, for nobody is left whose fight that would be.
+  local word_of = "release"
+  if not speaker and not leading and include("far_body").stand_in(obs, party) then speaker, word_of = true, "cannot raise" end
   if not speaker then return end
   -- A healer whose class raises but who knows no such spell says so, and
   -- gives each of the dead the word at once: nobody waits on a raise that
@@ -1388,7 +1392,7 @@ local function release_word(obs)
         if type(at) ~= "number" or obs.tick < at or obs.tick - at >= 40 then
           if type(at) ~= "number" then say(obs, string.format("%s's body refused our raise three times: told to release", m.name)) end
           word[m.guid] = obs.tick
-          wb.tell(string.lower(m.name), "release")
+          wb.tell(string.lower(m.name), word_of)
         end
       elseif not m.dead then
         word[m.guid or 0] = nil
@@ -1421,7 +1425,7 @@ local function release_word(obs)
     -- Blackfathom, 2026-12-26 07:27:59: the mage dead 71 yards off, the priest
     -- full of mana, all four standing there more than five minutes).
     local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
-                   not obs.in_combat and ((off[peer] or 0) > (raise.reach or 60) or member[peer] and include("far_body").barred(obs, member[peer]))
+                   (not obs.in_combat or word_of ~= "release") and ((off[peer] or 0) > (raise.reach or 60) or member[peer] and include("far_body").barred(obs, member[peer]))
     if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
@@ -1433,7 +1437,7 @@ local function release_word(obs)
       end
       if obs.tick - a.since > (inside and 240 or 960) and not a.told then
         a.told = true
-        wb.tell(peer, "release")
+        wb.tell(peer, word_of)
         if other then
           say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
         else
@@ -1454,7 +1458,7 @@ local function release_word(obs)
     if type(h) == "table" and h.dead and type(lies) == "table" and type(lies.time) == "number" and obs.time >= lies.time and obs.time - lies.time < 30 and
        not lies.told then
       lies.told = true
-      wb.tell(peer, "release")
+      wb.tell(peer, word_of)
       say(obs, string.format("release, %s: your body lies by %s (level %s), far above us, I cannot come", peer, tostring(lies.name), tostring(lies.level)))
     end
   end
@@ -4954,7 +4958,9 @@ function lead_fight(obs, foes)
   -- 2026-12-26 12:43:15 to 12:45:00, recording dg5a-slave-pk4: one Earthgrab Totem after
   -- another, 104 seconds, Mennu two yards from the tank and 17 or more from the anchor, so
   -- "not come"; the tank pressed nothing, the others, told "pull", shot nothing.)
-  if leash.ticks < (risky > 2 and 720 or 200) and not (obs.rooted and #come == 0) then
+  -- The wait over, and none came: to them, but not into a crowd nor after one out of our reach (stand_off.lua).
+  if not (obs.rooted and #come == 0) and (leash.ticks < (risky > 2 and 720 or 200) or
+     not him and #come == 0 and leash.ticks < 9999 and party and not party.escort and not party.once and include("stand_off").step(obs, here, foes, leash, risky, say)) then
     if #come > 0 then foes = come
     elseif risky > 0 then
       leash.ticks = leash.ticks + (held and 0 or 1)
@@ -9652,7 +9658,8 @@ function decide(obs)
   release_word(obs)
   if party then raise.bars = here and obs.map == here.map and include("far_body").barred or nil end
   if party and here and obs.map == here.map and not party.escort and not memory.resting_order and
-     include("far_body").step(obs, role_of(obs) == "healer" and raise.can(obs.class) and camp.known(({ [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit" })[obs.class] or "Revive") and true or false, {
+     include("far_body").step(obs, role_of(obs) == "healer" and raise.can(obs.class) and camp.known(({ [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit" })[obs.class] or "Revive") and true or
+                               not leading and include("far_body").stand_in(obs, party), {
        reach = raise.reach or 60, say = say, tell = tell_all, go = function(p, why) go(obs, p, why) end,
        stop = function(o) memory.going = nil if o.moving then wb.stop() end end,
        dry = function(o) return o.power < o.max_power * 0.3 end, drink = function(o) return camp.consume(o, true) end,
@@ -9790,7 +9797,7 @@ function on_message(peer, text)
   if camp.heard(peer, text) then return end
   if party and party.single and include("chance").heard(peer, text, party, leading) then return end
   if include("summon").heard(peer, text, party) then return end   -- words about a summons
-  if text == "outrun" then if party and not leading then include("outrun").heard(peer, party[1]) end return end   -- out by the portal, all of us
+  if party and not leading and include("outrun").heard(peer, party[1], text) then return end   -- out by the portal, all of us
   if string.sub(text, 1, 5) == "ammo " and include("ammo_home").heard(peer, text) then return end   -- arrows or bullets
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
@@ -9854,7 +9861,7 @@ function on_message(peer, text)
     if type(died.cannot) ~= "table" then died.cannot = {} end
     if not died.cannot[peer] then
       died.cannot[peer] = true
-      wb.log(string.format("DG %.1f %s knows no spell to raise us: not waited for", memory.now or 0, peer))
+      wb.log(string.format("DG %.1f %s cannot raise us: not waited for", memory.now or 0, peer))
     end
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),

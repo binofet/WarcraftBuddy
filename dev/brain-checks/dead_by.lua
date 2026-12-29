@@ -95,7 +95,7 @@ expect(released > 0 and moved > 0, "the healer's word: released, then to the spi
 scene({ cannot_at = 100, ticks = 98 })
 expect(released == 0 and has("a raiser lives"), "nothing said by it yet: waited for as ever", released)
 scene({ cannot_at = 100, ticks = 140 })
-expect(released > 0 and has("degmir knows no spell to raise us: not waited for"), "it says it cannot: released, said", released .. " | " .. table.concat(said, " | "))
+expect(released > 0 and has("degmir cannot raise us: not waited for"), "it says it cannot: released, said", released .. " | " .. table.concat(said, " | "))
 scene({ healer = true, who = "Degmir", no_spell = true, book = 5, ticks = 60 })
 expect(told_has("degdan: cannot raise"), "of a class that raises, with no such spell: the dead one is told", table.concat(told, " | "))
 scene({ healer = true, who = "Degmir", book = 5, ticks = 60 })

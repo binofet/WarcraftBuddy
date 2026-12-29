@@ -10,11 +10,17 @@
 -- Gnomeregan, Uldaman and others) one or two woke on another floor eleven times,
 -- and nobody died of it; that once it was nine. FLOOR is field.lua's own.
 -- Not from a boss. A row whose way out is the hearthstone has none in a fight.
+-- Once begun it is walked to its end, seen or not seen, by all of us. (Nordan's five, Scholomance,
+-- 28 Dec 2026, 21:23:14: "all of us out by the portal". Three of the four others were out of
+-- combat themselves and stayed; the leader, twenty yards short of the exit, saw none of them any more,
+-- took the fight for over and stood there. Six minutes later two were dead among 47. Vendan's five,
+-- 21:12:19, the same: turned round on the way, 33 at once, two dead.)
 local field = include("field")
 local M = {}
 local MANY, FLOOR = 3, 10
 local SAY = 4      -- the word to the others: once a second
 local STUCK = 12   -- ticks without a step: as party.lua's walk back with a pull
+local HOLDS = 15   -- seconds the leader's word holds: as long as any word of ours (far_body.lua)
 
 local function boss(here, foes)
   for _, u in ipairs(foes) do
@@ -88,36 +94,77 @@ local function judge(obs, here, foes, o, say)
   return go
 end
 
+-- The leader sends us out for another reason (stand_off.lua). `clear(obs)`: whether the way is
+-- still free, asked each second on it; `done(obs, say)`: once we are outside.
+function M.begin(clear, done)
+  memory.outrun = { on = true, judged = true, still = 0 }
+  M.clear, M.done = clear, done
+end
+
 -- True while we are on the way out. `out()` takes the next step to the exit;
 -- `tell(text)` speaks to the others.
 function M.step(obs, here, foes, leading, say, tell, out)
   local o = memory.outrun
   if type(o) ~= "table" then o = {} memory.outrun = o end
-  if obs.map ~= here.map or not obs.in_combat or #foes == 0 or obs.dead or obs.ghost or not here.exit or here.hearth_out then
-    if o.on and obs.map ~= here.map then say(obs, "out before they came: no wipe, the run goes on") end
-    memory.outrun = nil
+  local gone = obs.map ~= here.map
+  -- The others go at the word, in combat themselves or not: it holds while it is said, and
+  -- to the end when the leader is outside already.
+  local word = false
+  if o.on and not leading and type(o.heard) == "number" then
+    local l = type(memory.heard) == "table" and o.leader and memory.heard[o.leader]
+    word = obs.time >= o.heard and obs.time - o.heard <= HOLDS or type(l) == "table" and type(l.map) == "number" and l.map ~= here.map and not l.dead
+  end
+  if gone or obs.dead or obs.ghost or not here.exit or here.hearth_out or
+     leading and (not obs.in_combat or #foes == 0 and not o.on) or not leading and o.on and not word then
+    if o.on and gone and not obs.dead and not obs.ghost then
+      say(obs, "out before they came: no wipe, the run goes on")
+      if leading and M.done then M.done(obs, say) end
+    elseif o.on and leading and not obs.dead and not obs.ghost then
+      say(obs, "out of combat on the way out: we stay")
+      tell("no outrun")
+    end
+    memory.outrun, M.clear, M.done = nil, nil, nil
+    return false
+  end
+  if not leading and not o.on then   -- given up: until the leader's word has ended
+    if type(o.heard) ~= "number" or obs.time < o.heard or obs.time - o.heard > HOLDS then memory.outrun = nil end
     return false
   end
   if leading and not o.on and not o.judged and judge(obs, here, foes, o, say) then o.on, o.still = true, 0 end
   if not o.on then return false end
+  if leading and M.clear and obs.tick % SAY == 0 then
+    local ok, why = M.clear(obs)
+    if not ok then
+      o.on, o.gave_up, M.clear, M.done = nil, true, nil, nil
+      say(obs, "not on to the exit: " .. tostring(why))
+      tell("no outrun")
+      if obs.moving then wb.stop() end
+      return false
+    end
+  end
   if leading and obs.tick % SAY == 0 then tell("outrun") end
   local held = obs.rooted or include("class").helpless(obs) or obs.moving or field.gap(obs, here.exit) < 8
   o.still = held and 0 or (tonumber(o.still) or 0) + 1
   if o.still > STUCK then
     o.on, o.gave_up = nil, true
     say(obs, "no step on the way out: we fight here")
+    if leading then M.clear, M.done = nil, nil tell("no outrun") end
     return false
   end
   out()
   return true
 end
 
--- The leader's word. Whoever hears it goes, until outside or out of the fight.
-function M.heard(peer, leader)
-  if peer ~= leader then return end
+-- The leader's word. Whoever hears it goes, until outside or told otherwise.
+function M.heard(peer, leader, text)
+  if text ~= "outrun" and text ~= "no outrun" then return false end
+  if peer ~= leader then return true end
+  if text == "no outrun" then memory.outrun = nil return true end
   local o = memory.outrun
   if type(o) ~= "table" then o = {} memory.outrun = o end
+  o.heard, o.leader = memory.now or 0, leader
   if not o.on and not o.gave_up then o.on, o.still = true, 0 end
+  return true
 end
 
 return M

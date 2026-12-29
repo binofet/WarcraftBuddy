@@ -9,7 +9,8 @@
 -- the longer it goes on, so no more than the trip itself is ever lost by waiting.
 -- Only who needs it: a raiser with one of ours dead, or one who would sit down to drink.
 -- Where others would notice us on the way, or there is none on foot, the dead get the word
--- to release instead: their way back is as long.
+-- to release instead: their way back is as long. (And that we cannot raise: "release" is taken
+-- from the leader and the healer alone.)
 -- And all of us, at the leader's word, where the same one is fought again and again and
 -- nothing comes of it: it stands out of sight and does not come, we wait for it round the
 -- corner, the fight is over, we go on, see it, and wait again. (Paxdan's five, Scholomance,
@@ -108,7 +109,7 @@ function M.step(obs, here, foes, raises, stays, say, out, tell)
     if not free then
       k.over = true
       if not raise then return false end
-      for _, m in ipairs(dead) do wb.tell(string.lower(m.name), "release") end
+      for _, m in ipairs(dead) do wb.tell(string.lower(m.name), "release") wb.tell(string.lower(m.name), "cannot raise") end
       say(obs, string.format("kept in combat %.0f s by nobody in view, no raise in that, and no free way out: %d told to release", kept, #dead))
       return false
     end
