@@ -918,6 +918,21 @@ end
 local function stranded(obs, u)
   if not here or party.escort then return false end   -- the owner's party: hands off
   if u then include("by_home").rest(obs, u) end
+  -- Not placed after a short wait: the next dungeon we can reach, ordered or not (elsewhere.lua).
+  -- A raid's five waits for its raid, a chance five gives up by itself, a run by order is that run.
+  local function other()
+    if not leading or party.raid or party.single or party.once then return false end
+    return include("elsewhere").step(obs, party.instance, { instances = data.instances, way_top = field.way_top, say = say, take = set_instance,
+                                                            busy = type(memory.shop) == "table", short = function() return not_fit(obs) end })
+  end
+  if obs.map ~= here.map and here.outside.map == obs.map then
+    -- On its door's own map, and no way on foot to it (no_way_on_foot).
+    local c, d, m = memory.cutoff, here.outside.door, here.outside.meet
+    if type(c) == "table" and c.no and (d and c.key == string.format("%d:%d", math.floor(d.x), math.floor(d.y)) or
+                                        m and c.key == string.format("%d:%d", math.floor(m.x), math.floor(m.y))) then
+      if other() then return true end
+    elseif type(memory.shop) ~= "table" then include("elsewhere").over() end
+  elseif obs.map == here.map then include("elsewhere").over() end
   if obs.map == here.map or here.outside.map == obs.map then
     -- Placed: what was asked and what could not be reached are over.
     if type(memory.stranded) == "table" and (memory.stranded.cut or memory.stranded.ask) then
@@ -929,12 +944,11 @@ local function stranded(obs, u)
   local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
   if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
   -- An instance whose door cannot be walked to from anywhere (instances.lua,
-  -- outside.cut_off) is reached by being placed: we keep it and ask, once in
-  -- five minutes, and go on with what else there is to do here (the shops).
-  -- Not another instance in its stead (dgh Orgrimmar 2026-12-24 18:33-20:44:
-  -- Gnomeregan dropped for Blackfathom Deeps six times, "PLACE US ragdan
-  -- bfd", and "instance gnomer" sent by hand each time).
+  -- outside.cut_off) is reached by being placed: asked for once in five
+  -- minutes, the shops meanwhile, and after the first five the next one we can
+  -- reach (elsewhere.lua, which never takes another such door).
   if here.outside.cut_off then
+    if other() then return true end
     local at = type(memory.stranded) == "table" and memory.stranded.cut == party.instance and memory.stranded.at
     if (type(at) ~= "number" or obs.time < at or obs.time - at >= 300) and not not_fit(obs) then
       memory.stranded = { cut = party.instance, at = obs.time }
@@ -946,16 +960,15 @@ local function stranded(obs, u)
   -- Our home lies over there too: by the stone, then on foot (by_home.lua).
   local by = u and include("by_home").go(obs, u)
   if by then return by == "go" end
-  -- A lead's order names this instance: an unanswered ask never changes it
-  -- for another (Thrall, 2026-12-25 02:45: dgh, ordered to the Scarlet
-  -- Monastery and waiting in a city, took Blackfathom Deeps by itself after
-  -- five minutes). Asked again every five minutes; the shops meanwhile.
+  -- A lead's order names this instance: asked for by that name, the shops
+  -- meanwhile, and after the wait another all the same.
   if memory.ordered == party.instance then
+    if other() then return true end
     local st = memory.stranded
     if (type(st) ~= "table" or st.ask ~= party.instance or type(st.at) ~= "number" or obs.time < st.at or obs.time - st.at >= 300) and not not_fit(obs) then
       memory.stranded = { ask = party.instance, at = obs.time }
-      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): a lead's order names it, we keep it; place us at its door, please",
-                                           here.name or party.instance, obs.map, here.outside.map))
+      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d): a lead's order names it; place us at its door, please%s",
+                                           here.name or party.instance, obs.map, here.outside.map, party.raid and "" or "; in five minutes the next one we can reach"))
     end
     return false
   end
@@ -966,7 +979,7 @@ local function stranded(obs, u)
     -- inside Shadowfang Keep with Wailing Caverns kept, "no instance for
     -- level 26 on this map", off to the inn).
     local inside = inst.map == obs.map
-    if k ~= party.instance and inst.outside and (inside or inst.outside.map == obs.map) and type(lv) == "table" and
+    if k ~= party.instance and inst.outside and (inside or inst.outside.map == obs.map and include("elsewhere").open(obs, inst)) and type(lv) == "table" and
        obs.level >= (inside and lv[1] or include("next").from(k, inst)) and obs.level <= lv[2] then
       local d = inside and 0 or field.gap(obs, inst.outside.door)
       if not far or d < far then best, far = k, d end
