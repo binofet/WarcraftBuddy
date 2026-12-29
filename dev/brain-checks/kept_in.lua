@@ -62,6 +62,7 @@ local function scene(seconds, opt)
   base(opt.who or "Degmir", {
     spellbook = function() return opt.no_spell and {} or { { id = 2006, name = "Resurrection", level = 60, passive = false } } end, spell_count = function() return 1 end,
     uses = function() return {} end, on_mount = function() return false end,
+    creature = function(e) return { type = e == 4075 and 8 or 7, rank = 1 } end, sight = function(g) return g ~= "F130000FEB0000C9" end,
     path = function(x) if opt.no_way or math.abs(x - 182.3) > 1 then return nil, "no path" end return { points = OUT, length = 90, partial = true } end,
   })
   memory.phase, memory.on_map, memory.arrived, memory.arrived_time = "ready", 289, 0, 0
@@ -74,6 +75,11 @@ local function scene(seconds, opt)
       o.units[#o.units + 1] = { guid = guid, entry = 10476, name = name, x = x, y = y, z = z, distance = math.sqrt((x - o.x) ^ 2 + (y - o.y) ^ 2), level = 58, health = 4000, max_health = 4000, hostile = true,
                                 target = fights and ME or nil, unit_flags = fights and 0x80000 or 0, in_view = true, reach = 1.5, facing = 0, moving = false, casting_spell = 0 }
     end
+    if opt.rat then
+      add("F130000FEB0000C9", "Rat", 242.4, 184, 110, true)
+      local r = o.units[#o.units] r.entry, r.hostile, r.target, r.level, r.health, r.max_health = 4075, false, nil, 1, 8, 8
+    end
+    if opt.enemy then add("F1300028EC000098", "Scholomance Necrolyte", 299, 184, 110, true) o.units[#o.units].target = nil end
     if opt.barred then add("F1300028EC000099", "Scholomance Necrolyte", 205, 156, 129, false) end
     for i, n in ipairs({ "Degdan", "Degzan", "Degvar", "Degbel" }) do
       local dead = opt.dead ~= false and i == 4
@@ -109,6 +115,13 @@ expect(not at and released() == 1, "no way on foot: the same", tostring(at) .. "
 expect(not scene(60, { barred = true, dead = false, mana = 400 }) and released() == 0, "barred and nobody dead: we stay", all())
 at = scene(60, { stuck = true })
 expect(at and has("no step on the way out: we stay") and memory.branch ~= "out of a combat with nobody", "no step taken: we stay", all())
+-- A Rat in the wall beside us, given up after thirty seconds (Paxdan's five, 29 Dec 2026, 13:52:54).
+at = scene(90, { rat = true })
+expect(at and at > 38 and at < 45, "a critter nobody can reach holds us: given up, then out to raise", tostring(at) .. " " .. all())
+at = scene(90, { rat = true, dead = false, mana = 400 })
+expect(at and at < 45, "the same for one who must drink", tostring(at) .. " " .. all())
+expect(not scene(90, { rat = true, dead = false }), "nobody dead and full of mana: we stay", all())
+expect(not scene(90, { rat = true, enemy = true }), "an enemy fights yet, far off: no walk", all())
 expect(scene(60, { memory = "x" }), "memory of another shape: no error", all())
 -- All of us at the leader's word: the same one waited for twice in vain (Paxdan's five,
 -- Scholomance, 2026-12-28 02:59:53 to 03:21:05). It is in view for four seconds of every 28.

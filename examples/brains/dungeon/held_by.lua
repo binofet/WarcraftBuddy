@@ -158,16 +158,21 @@ function M.step(obs, foes, shoots, fight, say, healer)
   if type(h) ~= "table" or type(h.since) ~= "number" or obs.tick < h.since then h = { since = obs.tick } memory.held_by = h end
   local ours, list, at, small, others = field.ours(obs), {}, nil, nil, false
   local early = obs.tick - h.since < LETS_GO
+  local given, reach = false, false
   for _, u in ipairs(obs.units) do
     if holds(u, ours) then
       list[#list + 1] = string.format("%s, %.0f yards off", u.name or tostring(u.entry), u.distance or 0)
       others = others or not critter(u)
+      if critter(u) and type(kept[u.guid]) == "table" and kept[u.guid].no then given = true else reach = true end
       if shoots and not (early and not critter(u)) and not M.evades(u) and (u.distance or 99) <= RANGE and (not at or u.distance < at.distance) and
          not (wb.sight and wb.sight(u.guid) == false) then at = u end
       if critter(u) and not (type(kept[u.guid]) == "table" and kept[u.guid].no) and (healer ~= true or not early) and (not small or u.distance < small.distance) and
          not way_seen(obs, u) then small = u end
     end
   end
+  -- Only such as we gave up reaching: as good as nobody in view, for who must drink or raise (kept_in.lua). (Paxdan's five,
+  -- Scholomance, 29 Dec 2026, 13:52:54 to 14:14: three Rats in a wall; out by the portal, and nobody was in combat.)
+  h.given = given and not reach or nil
   if early and (others or healer == true) then return false end      -- a fight not over yet, or let go by itself
   if not early and (not h.said or (#list > 0 and h.said == "none")) then
     h.said = #list > 0 and "some" or "none"
