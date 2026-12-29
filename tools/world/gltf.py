@@ -36,8 +36,8 @@ class Scene:
         return self._add("accessors", {"bufferView": self.view(data, 34962), "componentType": 5126, "count": len(values), "type": f"VEC{wide}", **more})
 
     def shades(self, values):
-        """Light on the corners, 0 to 1, linear."""
-        data = struct.pack(f"<{4 * len(values)}H", *(round(c * 65535) for v in values for c in (*v, 1)))
+        """Light on the corners, 0 to 1, linear; a fourth number is how solid it is."""
+        data = struct.pack(f"<{4 * len(values)}H", *(round(c * 65535) for v in values for c in (*v, 1)[:4]))
         return self._add("accessors", {"bufferView": self.view(data, 34962), "componentType": 5123, "normalized": True, "count": len(values), "type": "VEC4"})
 
     def corners(self, values):
@@ -99,7 +99,7 @@ class Scene:
         blob = bytes(self.blob) + bytes(-len(self.blob) % 4)
         if blob:
             doc["buffers"] = [{"byteLength": len(blob)}]
-        text = json.dumps(doc, separators=(",", ":")).encode()
+        text = json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
         text += b" " * (-len(text) % 4)
         parts = struct.pack("<2I", len(text), 0x4E4F534A) + text + (struct.pack("<2I", len(blob), 0x004E4942) + blob if blob else b"")
         return struct.pack("<3I", 0x46546C67, 2, 12 + len(parts)) + parts

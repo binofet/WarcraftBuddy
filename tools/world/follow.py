@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Stays with a character and tells whoever listens what the world round it consists of, piece by piece, as it moves.
+
+  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR]
+
+Each 33-yard square of ground with what stands on it, each room of a building and each dressed figure is a GLB file of its own, made
+once and kept in ~/.cache/wb-world/pieces (they hold the game's own models and textures: they stay on this machine). A program such as
+Unreal connects to the port on this machine and gets one JSON object a line: first everything that is there now, then every change.
+
+  {"world": map, "name": .., "follow": name, "radius": ..}      forget everything: a new map, or somebody else is followed
+  {"light": {..}, "room_fog": {..} or null}                     see light.py
+  {"piece": id, "layer": "terrain" | "water" | "buildings" | "walking mesh", "file": path, "at": [x, y, z]}
+  {"gone": id}
+  {"figure": guid, "name": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..], "ms": time left on it}
+  {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes along the path in that time; no path: stands there
+  {"left": guid}
+
+Places are the game's own (x north, y west, z up, in yards): put a file's root at `at`. A line sent back, {"follow": "Name"}, changes who
+is followed. Only what our characters see is known; it listens to one of them, as the stream's cameras do, and presses nothing.
+"""
+import argparse
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import formats
+from formats import SQUARE
+import live
+from light import rgb
+from world import HERE, World, everybody
+from live import REPO
+
+LOOK = .5                                       # seconds between looks at where the followed one is; by choice
+SILENCE = 10                                    # seconds without a word from the stream until it is asked anew; by choice
+QUEUE = 1 << 24                                 # bytes a listener may be behind before it is let go; by choice
+
+
+def squares_near(x, y, radius):
+    """{(column, row) counted over the whole map: how far} of the squares a circle touches."""
+    out = {}
+    middle = 32 * 16
+    column, row = (math.floor(middle - v / SQUARE) for v in (y, x))
+    many = math.ceil(radius / SQUARE)
+    for r in range(row - many, row + many + 1):
+        for c in range(column - many, column + many + 1):
+            north, west = (middle - r) * SQUARE, (middle - c) * SQUARE
+            away = math.hypot(x - min(max(x, north - SQUARE), north), y - min(max(y, west - SQUARE), west))
+            if away <= radius:
+                out[c, r] = away
+    return out
+
+
+class Pieces:
+    """Makes the files. Everything here runs in one thread of its own."""
+    def __init__(self, game, folder, detail, mesh_dir=None):
+        self.game, self.detail, self.mesh_dir = game, detail, mesh_dir
+        code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "world"))
+        self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}"          # made another way, they are other files
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.first, self.maps, self.tiles, self.made, self.seconds = None, {}, {}, 0, 0.0
+
+    def world(self, number, at, hour=12, radius=math.inf):
+        w = World(self.game, number, at, radius, self.detail, hour, like=self.first)
+        self.first = self.first or w
+        return w
+
+    def map(self, number):
+        if number not in self.maps:
+            name = self.world(number, (0, 0, 0)).name
+            self.maps[number] = f"World\\Maps\\{name}\\{name}", formats.world(self.game.read(f"World\\Maps\\{name}\\{name}.wdt"))
+        return self.maps[number]
+
+    def tile(self, number, column, row):
+        key = number, column, row
+        if key not in self.tiles:
+            folder, w = self.map(number)
+            self.tiles[key] = formats.tile(self.game.read(f"{folder}_{column}_{row}.adt"), w.fine) if (column, row) in w.tiles else None
+        return self.tiles[key]
+
+    def square(self, number, c, r):
+        """(its tile, itself) of a square counted over the whole map; None where the map has none."""
+        tile = self.tile(number, c // 16, r // 16)
+        square = next((s for s in tile.squares if (s.column, s.row) == (c % 16, r % 16)), None) if tile else None
+        return square and (tile, square)
+
+    def wanted(self, number, at, radius, hour):
+        """{piece: (layer, how far, where its root goes)} round a spot, and the fog of the room it is in."""
+        out, buildings, fog = {}, {b.number: b for b in self.map(number)[1].buildings}, None
+        for (c, r), away in squares_near(*at[:2], radius).items():
+            if not (found := self.square(number, c, r)):
+                continue
+            tile, square = found
+            buildings.update((b.number, b) for b in tile.buildings)
+            out[f"{number}-ground-{c}-{r}"] = "terrain", away, square.corner
+            if square.water:                    # its colour is the hour's
+                out[f"{number}-water-{c}-{r}-h{int(hour)}"] = "water", away, square.corner
+            if self.mesh_dir:
+                out[f"{number}-mesh-{c}-{r}"] = "walking mesh", away, square.corner
+        w = self.world(number, at)
+        for b in buildings.values():
+            key, root, rooms = w.opened(b)
+            for i, room in rooms.items():
+                away = w.away(b, room)
+                if away <= radius:
+                    out[f"{number}-room-{b.number}-{i}"] = "buildings", away, b.at
+                if away == 0 and room.inside and room.fog < len(root.fogs):
+                    colour, end, start = root.fogs[room.fog]
+                    fog = {"fog": rgb(colour), "fog_end": end, "fog_start": start}
+        self.buildings = buildings
+        return out, fog
+
+    def keep(self, name, make):
+        """The file of a piece; made when it is not there yet."""
+        file = self.folder / f"{name}.glb"
+        if not file.exists():
+            began = time.monotonic()
+            w = make()
+            part = file.with_suffix(".part")
+            part.write_bytes(w.scene.bytes())
+            part.replace(file)
+            self.made, self.seconds = self.made + 1, self.seconds + time.monotonic() - began
+        return str(file)
+
+    def piece(self, name, at, hour):
+        number, kind, *more = name.split("-")
+        number = int(number)
+
+        def make():
+            w = self.world(number, at, hour)
+            if kind == "room":
+                w.building(self.buildings[int(more[0])], int(more[1]))
+                return w
+            c, r = int(more[0]), int(more[1])
+            tile, square = self.square(number, c, r)
+            mine = lambda x, y, *_: at[0] - SQUARE < x <= at[0] and at[1] - SQUARE < y <= at[1]
+            if kind == "mesh":
+                w.radius = 0                    # only the tile of the walking mesh the square is in
+                w.at = at[0] - SQUARE / 2, at[1] - SQUARE / 2, at[2]
+                inside = w.at
+                w.scene.doc["nodes"][w.root]["translation"] = [inside[0] - at[0], 0, -(inside[1] - at[1])]
+                w.walking(self.mesh_dir, mine)
+            elif kind == "water":
+                for k, water in enumerate(square.water):
+                    points, triangles = formats.sheet(water, square.corner)
+                    w.liquid(f"water {k}", water.kind, points, triangles, w.layer("water"), at, water.deep)
+            else:
+                dry = square.water
+                square.water = []
+                w.square(tile, self.map(number)[1].fine, square, f"{c}_{r}", 0)
+                square.water = dry
+                for m in tile.models:
+                    if mine(*m.at):
+                        w.stand(m, w.layer("scenery"), w.here(m.at))
+            return w
+        return self.keep(name, make)
+
+    def figure(self, who, being):
+        """(file, size) of a dressed character; None where it cannot be dressed."""
+        w = self.world(0, (0, 0, 0))
+        look = json.dumps([who["race"], being.look(), being.worn(), being.fields.get(live.SCALE), being.fields.get(live.OWN_DISPLAY)], sort_keys=True)
+        name = "figure-" + hashlib.sha256(look.encode()).hexdigest()[:16]
+        file, note = self.folder / f"{name}.glb", self.folder / f"{name}.size"
+        if not (file.exists() and note.exists()):
+            made = w.figure({**who, "character": who["character"]}, being)
+            self.first.dresser = w.dresser      # opening the wardrobe takes a second, once
+            if not made:
+                return None
+            w.scene.node(who["race"], w.root, made[0])
+            note.write_text(str(made[1]))
+            self.keep(name, lambda: w)
+        return str(file), float(note.read_text())
+
+
+class Follower:
+    def __init__(self, pieces, radius, people=everybody, watch=live.Watch):
+        self.pieces, self.radius, self.people, self.watch = pieces, radius, people, watch
+        self.worker, self.listeners, self.state, self.want = ThreadPoolExecutor(1), set(), {}, None
+        self.view, self.names, self.hour = None, {}, lambda: time.localtime().tm_hour + time.localtime().tm_min / 60
+
+    # ---- telling
+
+    def say(self, key, line):
+        """Tells everybody, and remembers it for those who come later: what is under one key replaces what was."""
+        if key[0] == "world":
+            self.state = {}
+        if line is None:
+            old = self.state.pop(key, None)
+            if old is None:
+                return
+            line = {"gone": key[1]} if key[0] == "piece" else {"left": key[1]}
+        else:
+            self.state[key] = line
+        self.send(line)
+
+    def send(self, line):
+        data = json.dumps(line, separators=(",", ":")).encode() + b"\n"
+        for writer in list(self.listeners):
+            if writer.transport.get_write_buffer_size() > QUEUE:
+                self.listeners.discard(writer)
+                writer.close()
+            else:
+                writer.write(data)
+
+    async def greet(self, reader, writer):
+        for key, line in self.state.items():
+            if key[0] == "figure" and self.view and key[1] in self.view.beings:
+                line = {**line, **self.way(self.view.beings[key[1]], self.view.now)}       # where they are by now
+            writer.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+        self.listeners.add(writer)
+        try:
+            while line := await reader.readline():
+                try:
+                    name = json.loads(line)["follow"]
+                    if isinstance(name, str):
+                        self.want = name
+                except (ValueError, KeyError, TypeError):
+                    pass
+        except (ConnectionError, ValueError):
+            pass
+        self.listeners.discard(writer)
+        writer.close()
+
+    # ---- following
+
+    async def run(self, name):
+        self.want = name
+        while True:
+            who = next((c for c in await asyncio.to_thread(self.people) if c["character"].lower() == self.want.lower()), None)
+            if who:
+                try:
+                    await self.stay(who)
+                except (OSError, subprocess.CalledProcessError) as e:
+                    print(f"{who['character']}: {e}", file=sys.stderr, flush=True)
+            self.want = who["character"] if who and self.want.lower() == who["character"].lower() else self.want
+            await asyncio.sleep(LOOK)
+
+    async def stay(self, who):
+        """Listens to one character until somebody else is wanted or it has gone."""
+        loop, heard = asyncio.get_running_loop(), [time.monotonic()]
+        with await asyncio.to_thread(self.watch(who["character"]).__enter__) as w:
+            w.socket.setblocking(False)
+
+            def take():
+                try:
+                    while True:
+                        w.view.take(w.socket.recv(65536))
+                        heard[0] = time.monotonic()
+                except BlockingIOError:
+                    pass
+            loop.add_reader(w.socket, take)
+            try:
+                number = None
+                while self.want.lower() == who["character"].lower():
+                    view = self.view = w.view
+                    if view.lost or time.monotonic() - heard[0] > SILENCE:
+                        await asyncio.to_thread(w.join)            # raises when the character has gone
+                        heard[0] = time.monotonic()
+                    elif view.whole and who["guid"] in view.beings:
+                        if number != view.map:
+                            number = view.map
+                            self.say(("world",), {"world": number, "name": who["character"], "follow": who["character"], "radius": self.radius})
+                        await self.look(number, view, who["guid"])
+                    await asyncio.sleep(LOOK)
+            finally:
+                loop.remove_reader(w.socket)
+
+    async def look(self, number, view, guid):
+        """One look round: what is new is made and told, the nearest first; what is far is told gone."""
+        work = lambda *a: asyncio.get_running_loop().run_in_executor(self.worker, *a)
+        now = view.now
+        spot, _ = view.beings[guid].place(now)
+        await self.beings(view, spot, work)
+        hour = self.hour()
+        wanted, fog = await work(self.pieces.wanted, number, spot, self.radius + SQUARE, hour)
+        light = (await work(self.pieces.world, number, spot, hour)).light
+        line = {"light": light, "room_fog": fog}
+        if self.state.get(("light",)) != line:
+            self.say(("light",), line)
+        for key in [k for k in self.state if k[0] == "piece" and k[1] not in wanted]:    # a square's width further out than they come in
+            self.say(key, None)
+        for piece, (layer, away, at) in sorted(wanted.items(), key=lambda p: p[1][1]):
+            if away > self.radius or ("piece", piece) in self.state:
+                continue
+            try:
+                file = await work(self.pieces.piece, piece, at, hour)
+            except Exception as e:              # one that cannot be made is told without a file, and stops nothing else
+                print(f"{piece}: {e!r}", file=sys.stderr, flush=True)
+                file = None
+            self.say(("piece", piece), {"piece": piece, "layer": layer, "file": file, "at": at})
+            if view.lost or guid not in view.beings or math.dist(view.beings[guid].place(view.now)[0], spot) > SQUARE:
+                return                          # it has moved on: look again what is near now
+            await self.beings(view, spot, work)
+        while not view.lost and await self.beings(view, spot, work):
+            if guid not in view.beings or math.dist(view.beings[guid].place(view.now)[0], spot) > SQUARE:
+                return
+
+    async def beings(self, view, spot, work):
+        """Our characters in view: who left, who moved, and one of those who came, the nearest: dressing takes half a second, and the
+        ground and the others' ways are not to wait for a crowd. True while there are more."""
+        there = {}
+        for guid, b in list(view.beings.items()):
+            if b.kind == live.PLAYER and b.at and math.dist(b.place(view.now)[0], spot) <= self.radius:
+                there[guid] = b
+        if any(g not in self.names for g in there):
+            self.names.update({c["guid"]: c for c in await asyncio.to_thread(self.people)})
+        for guid in [k[1] for k in self.state if k[0] == "figure" and k[1] not in there]:
+            self.say(("figure", guid), None)
+        dressed = False
+        for guid, b in sorted(there.items(), key=lambda t: (('figure', t[0]) not in self.state, math.dist(t[1].at, spot))):
+            if guid not in self.names:          # not one of ours
+                continue
+            way = self.way(b, view.now)
+            before, looks = self.state.get(("figure", guid)), [b.look(), sorted(b.worn().items())]
+            if not before or before["looks"] != looks:
+                if dressed:
+                    return True
+                dressed = True
+                made = await work(self.pieces.figure, self.names[guid], b)
+                self.say(("figure", guid), {"figure": guid, "name": self.names[guid]["character"], "file": made and made[0], "size": made[1] if made else 1,
+                                            "looks": looks, "begun": b.path and b.path[0], "place": [b.at, b.facing], **way})
+            elif (before["begun"], before["place"]) != (b.path and b.path[0], [b.at, b.facing]):
+                before.update(way, begun=b.path and b.path[0], place=[b.at, b.facing])       # and so for those who come later
+                self.send({"move": guid, **way})
+
+    @staticmethod
+    def way(b, now):
+        at, facing = b.place(now)
+        left = max(0, b.path[0] + b.path[1] - now) if b.path else 0
+        return {"at": at, "facing": facing, "path": b.path[2] if left else [], "ms": left}
+
+
+async def serve(o, pieces):
+    f = Follower(pieces, o.radius)
+    server = await asyncio.start_server(f.greet, "127.0.0.1", o.port)
+    print(f"on 127.0.0.1:{server.sockets[0].getsockname()[1]}, pieces in {pieces.folder}", file=sys.stderr, flush=True)
+    async with server:
+        await f.run(o.name)
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("name")
+    a.add_argument("--radius", type=float, default=80)
+    a.add_argument("--port", type=int, default=7331)
+    a.add_argument("--detail", type=int, default=512)
+    a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
+    a.add_argument("--folder", type=Path, default=Path.home() / ".cache/wb-world/pieces")
+    o = a.parse_args()
+    if o.folder.resolve().is_relative_to(REPO):
+        sys.exit("not into the repository: the files hold the game's own models and textures")
+    os.nice(19)
+    from client_files import Game
+    try:
+        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir)))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
