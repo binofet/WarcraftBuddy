@@ -114,6 +114,28 @@ local function place(p)
   return { x = MIDDLE.x + FLOOR * math.cos(a), y = MIDDLE.y + FLOOR * math.sin(a), z = MIDDLE.z }
 end
 
+-- The server keeps a hunter's Auto Shot on through a fall, and shoots on by itself as soon as its target is alive and in reach again,
+-- in the middle of the peace: 28 December 2026, 36 shots at a guest on the stand and two deaths by them. Leaving the attack does
+-- not end it (CMSG_ATTACKSTOP leaves the repeating spell alone); Feign Death does (SpellAuraEffects.cpp, HandleFeignDeath), standing
+-- or walking. Pressed once we are alive and no longer in the round, until its cooldown says that it was taken.
+local FEIGN = 5384
+local function hold_fire(obs)
+  if not memory.hold_fire then return false end
+  if memory.hold_fire == "asked" and wb.cooldown(FEIGN) > 0 then
+    memory.hold_fire = nil
+    if wb.cancel_aura then wb.cancel_aura(FEIGN) end      -- up again
+    wb.log("pit: holds fire")
+    return false
+  end
+  if obs.tick % 4 ~= 0 or obs.casting_spell or wb.cooldown(FEIGN) > 0 then return false end
+  local knows = false
+  for _, s in ipairs(wb.spellbook() or {}) do knows = knows or s.id == FEIGN end
+  if not knows then memory.hold_fire = nil return false end
+  memory.hold_fire = "asked"
+  wb.cast(FEIGN)
+  return true
+end
+
 -- The fallen gets up and goes to the north stand: into the body as soon as the server allows, but outside the ring of those
 -- who still fight. True while at it.
 function M.rise(obs, p)
@@ -130,6 +152,7 @@ function M.rise(obs, p)
     elseif not obs.moving then wb.move_to(body.x, body.y, body.z) end
     return true
   end
+  if hold_fire(obs) then return true end
   if not p or p.up then return false end
   local k = p.mine / p.of
   local at = { x = STAND[1].x + k * (STAND[2].x - STAND[1].x), y = STAND[1].y, z = STAND[1].z }
@@ -197,6 +220,7 @@ local function fight(obs, p)
   if p.state ~= "in" then wb.log(string.format("pit: %s: in with %d%% health", p.id, 100 * (obs.health or 0) / math.max(obs.max_health or 1, 1))) end
   note(p, obs, "in")
   p.fought = true
+  if obs.class == 3 then memory.hold_fire = true end
   local left, count = {}, #p.left
   for _, name in ipairs(p.left) do left[name] = true end
   local ring = M.radius(count)
@@ -246,7 +270,7 @@ function M.step(obs)
     p.bell, p.left = r.bell, M.standing(r)
   end
   if p.state == "out" then return M.rise(obs, p) end
-  if p.state == "won" then return true end
+  if p.state == "won" then hold_fire(obs) return true end
   if obs.time < p.bell then
     if obs.dead or obs.ghost then M.rise(obs) else before(obs, p) end
     return true
