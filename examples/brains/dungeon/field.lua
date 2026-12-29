@@ -461,7 +461,15 @@ end
 -- set by party.lua for its members, nil for everybody else. (Gardan's five, Scholomance, 29 Dec 2026,
 -- 14:19:44 to 14:31:23: the leader out of combat and never having seen that Acolyte, "ready"; three
 -- members "fighting" it 31 yards behind him, and he waited for them.)
+-- And the leader himself, marked in combat by it (`M.led` is "lead" for him): nobody stands above him to say so, and
+-- he went to it for as long as it stood there. The twenty-two seconds were measured over whole fights, in combat and
+-- out of it, so they hold for him as they are, where the client tells the blows. Not for one that casts, nor for one we
+-- hold ourselves (stunned, confused, fleeing: a Banish of thirty seconds looks just so). Not in a raid: it names nobody.
 local PEACE = { ready = true, walk = true, leave = true }
+local function kept_still(unit)
+  for _, bit in ipairs(HELPLESS) do if type(unit.unit_flags) == "number" and flag(unit.unit_flags, bit) then return true end end
+  return false
+end
 -- Whether a creature is set aside; asked once a tick.
 local function set_aside(obs, ours)
   local v = memory.no_fight
@@ -476,7 +484,8 @@ local function set_aside(obs, ours)
   v.out = never_came(obs, hit, ours)
   v.evades = mended_itself(obs, ours)
   local led = PEACE[M.led or ""] == true
-  local hurt = obs.in_combat and not led or hit
+  local alone = M.led == "lead" and by ~= nil and obs.in_combat
+  local hurt = obs.in_combat and not led and not alone or hit
   v.health = health
   if hurt then v.foes = still_out(obs, v, by) return v.foes end
   local seen = {}
@@ -485,14 +494,14 @@ local function set_aside(obs, ours)
       seen[unit.guid] = true
       local f = v.foes[unit.guid]
       if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health or
-         f.gone and (f.x ~= unit.x or f.y ~= unit.y) then
+         f.gone and (f.x ~= unit.x or f.y ~= unit.y) or alone and not f.out and ((unit.casting_spell or 0) > 0 or kept_still(unit)) then
         v.foes[unit.guid] = { since = obs.tick, health = unit.health, x = unit.x, y = unit.y }
       else
         f.health, f.x, f.y, f.gone = unit.health, unit.x, unit.y, nil
         if not f.out and obs.tick - f.since >= STOOD then
           f.out = true
           wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and %s: it cannot come to us, we go on",
-                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4, obs.in_combat and "our leader in no fight" or "us out of combat"))
+                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4, alone and "nothing we do reaching it" or obs.in_combat and "our leader in no fight" or "us out of combat"))
         end
       end
     end

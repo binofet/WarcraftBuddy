@@ -10,8 +10,8 @@ local field = include("field")
 local function look(t, o)
   o = o or {}
   local obs = { tick = t, time = 1000 + t / 4, guid = "me", class = o.class or 1, health = o.mine or 1000, power = o.power or 0, in_combat = o.combat or false, party = { { guid = "bex", name = "bexhil", health = o.his or 877 } },
-    units = { { guid = "f1300012c70000c3", entry = 4807, name = "Blackfathom Myrmidon", hostile = true, dead = false, health = o.its or 2529, max_health = 2529, level = 22,
-                unit_flags = 0x80000, target = o.on or "bex", distance = 4, x = o.at or 4, y = 0, z = 0 } } }
+    units = { { guid = "f1300012c70000c3", entry = 4807, name = "Blackfathom Myrmidon", hostile = true, dead = false, health = o.its or 2529, max_health = 2529, level = 22, casting_spell = o.casts,
+                unit_flags = o.flags or 0x80000, target = o.on or "bex", distance = 4, x = o.at or 4, y = 0, z = 0 } } }
   if o.away then obs.units = {} end
   obs.map = o.map
   return #field.engaged(obs, field.ours(obs)), obs
@@ -111,6 +111,25 @@ anew() for t = 1, 400 do look(t, { combat = true, its = 90000 - t }) end
 expect(look(401, { combat = true, its = 89000 }) == 1, "we hurt it all along: a fight")
 anew() blows = { { by = "f1300012c70000c3", to = "me", kind = "melee" } }
 expect(stand(1, 400, { combat = true }) == 1, "it strikes us all along: a fight")
+-- The leader himself marked in combat by it: nobody stands above him.
+field.led = "lead"
+anew() blows = {}
+expect(stand(1, 86, { combat = true }) == 1, "the leader held by it, twenty-one seconds: a fight yet")
+expect(stand(87, 110, { combat = true }) == 0 and string.find(said[1] or "", "nothing we do reaching it", 1, true), "longer: none, said", table.concat(said, " | "))
+do
+  local words = {}
+  for t = 111, 200 do local _, ob = look(t, { combat = true }) field.tell_aside(ob, function(w) words[#words + 1] = w end) end
+  expect(#words == 3, "and he tells the others", #words)
+end
+expect(look(201, { combat = true, its = 2400 }) == 1, "it is hurt: a fight again")
+anew() expect(stand(1, 400, { combat = true, casts = 133 }) == 1, "it casts all along: a fight")
+anew() expect(stand(1, 400, { combat = true, flags = 0x80000 + 0x40000 }) == 1, "banished or stunned by us: a fight")
+anew() for t = 1, 400 do look(t, { combat = true, its = 90000 - t }) end
+expect(look(401, { combat = true, its = 89000 }) == 1, "he hurts it all along: a fight")
+anew() blows = { { by = "f1300012c70000c3", to = "me", kind = "melee" } }
+expect(stand(1, 400, { combat = true }) == 1, "it strikes him all along: a fight")
+blows = nil
+anew() expect(stand(1, 400, { combat = true }) == 1, "a client that tells no blows: a fight, as before")
 blows = {} field.led = nil
 anew() field.told_aside("f1300012c70000c3", 900)
 expect(look(1, { combat = true }) == 1, "an old word: not heeded")

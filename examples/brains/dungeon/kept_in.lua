@@ -17,6 +17,8 @@
 -- 28 Dec 2026, 02:59:53 to 03:21:05: a Necromancer left over from the fight before, every
 -- 28 seconds, 46 fights and not a blow. Out by hand at 03:22:35, combat was over.) Waited for
 -- twice in vain, nothing it has lost, nobody else in either fight: the third is not begun.
+-- And all of us where the leader is the only one left who raises, and it is he who is kept: alone he does not go, as the
+-- others follow him; the fallen stay where they lie. Once for a stop in a run, as the above; after that the dead release.
 local field = include("field")
 local M = {}
 local DRINK = 0.72    -- of the mana: under it we drink out of a fight (camp.lua, consume)
@@ -46,6 +48,16 @@ function M.watch(obs, foes)
     v.fights, v.spoilt = nil, nil
   end
   if not obs.in_combat then v.n = 0 end
+end
+
+-- Is another of us alive who raises? Then it is for that one to go out.
+local function another_raises(obs)
+  local can = include("raid/raise").can
+  for _, m in ipairs(obs.party or {}) do
+    local u = m.unit and obs.units and obs.units[m.unit]
+    if not m.dead and m.online ~= false and can(u and u.class or m.class) then return true end
+  end
+  return false
 end
 
 -- The leader's word: all of us out.
@@ -79,6 +91,8 @@ function M.step(obs, here, foes, raises, stays, say, out, tell)
   if all then stays = false end
   local dead = dead_of(obs)
   local raise = raises and #dead > 0
+  local mine = tell ~= nil and stays and raise and not another_raises(obs)
+  if mine then stays = false end
   if not k.on then
     if not raise and not all and not (not stays and obs.power_type == 0 and obs.power < obs.max_power * DRINK) then return false end
     if not here.exit then k.over = true return false end
@@ -101,7 +115,13 @@ function M.step(obs, here, foes, raises, stays, say, out, tell)
         if i > 1 and field.to_spare(obs, others, { x = p[1], y = p[2], z = p[3] }) <= 0 then free = false end
       end
     end
-    if all and tell then
+    if mine then
+      if type(memory.run) ~= "table" then memory.run = {} end
+      if type(memory.run.vain) ~= "table" then memory.run.vain = {} end
+      free = free and not memory.run.vain[tostring(memory.stop or 0)]
+      memory.run.vain[tostring(memory.stop or 0)] = true
+      if free then memory.kept_all = obs.time tell("all out") end
+    elseif all and tell then
       memory.run.vain[tostring(memory.stop or 0)] = true
       say(obs, string.format("waited for twice in vain, and it holds us in combat: %s", free and "all of us out by the portal and in again" or "no free way out, we go on as before"))
       if free then memory.kept_all = obs.time tell("all out") end
