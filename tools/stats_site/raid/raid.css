@@ -60,7 +60,7 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .tab { font: inherit; font-size: .84rem; color: var(--dim); background: transparent; border: 1px solid var(--edge); border-radius: 3px; padding: 3px 12px; cursor: pointer; }
 .tab:hover { color: var(--gold); }
 .tab[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(233,196,106,0.08); }
-.doll { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.doll { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 425px) minmax(0, 1fr); gap: 14px; align-items: start; }
 .col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pslot { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 3px; font-size: .84rem; min-width: 0; }
 .pslot .sname { flex: 0 0 62px; color: var(--faint); font-size: .68rem; letter-spacing: .04em; }
@@ -72,7 +72,7 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .pslot.notworn { border-style: dashed; opacity: .6; }
 .mid { text-align: center; min-width: 0; }
 .portrait { height: 340px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 3px; background: rgba(0,0,0,0.25); overflow: hidden; }
-.portrait img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.portrait img, .portrait canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
 .weapons { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; text-align: left; }
 .info { margin-top: 10px; text-align: left; font-size: .84rem; }
 .info p { margin: 2px 0; }

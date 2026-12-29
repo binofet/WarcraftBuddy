@@ -398,7 +398,7 @@ local function known_water(obs, s, o)
     local note = {}
     if wb.posted then note = wb.posted(BOARD, name) or {} end
     local w = note.water
-    if type(w) == "table" and w.map == obs.map
+    if type(w) == "table" and w.key and w.map == obs.map      -- a note water of the old shape, without a key, is not taken: the round looks for one
       and not waits(s, obs, "water " .. (w.key or ""))
       and not (o.safe and not o.safe(w)) then
       local d = apart(obs, w)
@@ -430,6 +430,7 @@ local function find_water(obs, s, o)
   if not ws or (ws.x - obs.x) ^ 2 + (ws.y - obs.y) ^ 2 > 400 then      -- moved more than 20 yd: look round anew
     ws = { map = obs.map, x = obs.x, y = obs.y, z = obs.z, i = 0 } s.wsearch = ws
   end
+  if ws.found and not ws.found.key then ws.found = nil end              -- a water kept from before keys: dropped, and looked for anew (Voktok, 29 Dec: memory survives a reload)
   if ws.found and (waits(s, obs, "water " .. ws.found.key) or o.safe and not o.safe(ws.found)) then ws.found = nil end
   if ws.found then return ws.found end
   local known = known_water(obs, s, o)

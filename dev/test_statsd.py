@@ -288,6 +288,20 @@ def main():
     with open(empty + 'build/wb', 'w') as f: f.write('#!/bin/sh\n')
     os.chmod(empty + 'build/wb', 0o755)
     assert statsd.nothing_to_read(empty + 'local/run/', empty) is None
+    # The raiders' pictures: no folder is no error; what is newer is copied, nothing but pictures and their list goes to the site.
+    pics = statsd.Collector.__new__(statsd.Collector); pics.data = tmp + '/pics/'
+    pics.portraits(); assert not os.path.exists(pics.data)
+    os.makedirs(pics.data + 'portraits')
+    def write(f, text, age):
+        with open(pics.data + 'portraits/' + f, 'w') as g: g.write(text)
+        os.utime(pics.data + 'portraits/' + f, (time.time() - age,) * 2)
+    for f in ('ana-full.webp', 'ana-turn.webp', 'portraits.json', '.ana-full.part', 'notes.log'): write(f, 'old', 60)
+    pics.portraits()
+    there = pics.data + 'site/data/portraits/'
+    assert sorted(os.listdir(there)) == ['ana-full.webp', 'ana-turn.webp', 'portraits.json']
+    write('ana-full.webp', 'new', -60); write('ana-turn.webp', 'older', 3600)
+    pics.portraits()
+    assert open(there + 'ana-full.webp').read() == 'new' and open(there + 'ana-turn.webp').read() == 'old'
     print('statsd: all checks pass')
 
 

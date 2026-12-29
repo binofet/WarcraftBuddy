@@ -89,7 +89,7 @@ function dollColumns(pieces, mark) {
   return { left: column(rest.slice(0, half)), right: column(rest.slice(half)), weapons };
 }
 
-// the picture manifest: the names data/portraits/portraits.json lists. No such file, or one that cannot be
+// the picture manifest: the raiders data/portraits/portraits.json lists, each with when it was drawn, and how the views to turn lie on their sheet. No such file, or one that cannot be
 // read: no pictures for anyone, and no error — the page asks for no picture it was not listed for
 async function portraits() {
   if (S.portraits !== undefined) return S.portraits;
@@ -97,24 +97,32 @@ async function portraits() {
   try {
     const r = await fetch('../data/portraits/portraits.json', { cache: 'no-cache' });
     if (r.ok) {
-      const j = await r.json(), names = new Set();
-      if (Array.isArray(j)) for (const n of j) if (n != null) names.add(String(n).toLowerCase());
-      else if (isObj(j)) for (const k of Object.keys(j)) names.add(k.toLowerCase());
+      const j = await r.json(), names = new Map();
+      // one that never was drawn is listed only with the gear that failed
+      for (const [k, v] of Object.entries(isObj(j) && isObj(j.raiders) ? j.raiders : {})) if (isObj(v) && v.drawn_at) names.set(k.toLowerCase(), v.drawn_at);
       S.portraits = names;
+      S.turn = isObj(j) && isObj(j.turn) && j.turn.frames && j.turn.columns ? j.turn : null;
     }
   } catch { /* no manifest: no pictures */ }
   return S.portraits;
 }
-function portraitImg(name) {
-  const img = document.createElement('img');
-  img.src = '../data/portraits/' + name.toLowerCase() + '-full.webp';
-  img.alt = name;
-  img.onerror = () => img.remove();
-  return img;
+// one box for each raider, kept: the sheet is drawn anew every minute, and who has been turned stays turned
+const boxes = new Map();
+function portraitBox(name) {
+  const key = name.toLowerCase();
+  if (!boxes.has(key)) {
+    const at = '../data/portraits/' + key, drawn = '.webp?' + S.portraits.get(key), img = document.createElement('img');
+    img.src = at + '-full' + drawn;
+    img.alt = name;
+    img.onerror = () => img.remove();
+    boxes.set(key, el('div', 'portrait', img));
+    if (S.turn && typeof turnable === 'function') turnable(img, at + '-turn' + drawn, S.turn);
+  }
+  return boxes.get(key);
 }
 
 function sheet(r) {
-  const host = $('sheet');
+  const host = $('sheet'), focus = document.activeElement, held = focus && focus.closest('.portrait') ? focus : null;
   r = isObj(r) ? r : {};
   if (S.for !== r.name) { S.for = r.name; S.tab = null; }
   // the views: what is worn now, then each set by its name — the file's order, no list kept here
@@ -152,7 +160,7 @@ function sheet(r) {
   // resistances of this view
   const named = r.name != null && String(r.name) !== '';
   const portrait = named && S.portraits && S.portraits.has(String(r.name).toLowerCase())
-    ? el('div', 'portrait', portraitImg(String(r.name)))
+    ? portraitBox(String(r.name))
     : null;
   const info = el('div', 'info');
   if (r.spec != null) info.append(el('p', 'spec', String(r.spec)));
@@ -172,6 +180,7 @@ function sheet(r) {
   back.href = '#';
   host.replaceChildren(el('article', 'sheetbox', back, head, tabs, dollEl, ...extra(r, RAIDER_KEYS)));
   host.hidden = false;
+  if (held && held.isConnected) held.focus({ preventScroll: true });
 }
 
 function roster() {

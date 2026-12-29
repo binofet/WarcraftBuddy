@@ -41,6 +41,17 @@ expect(run(60, { spider() }) == true and walked > 0 and shot == 0, "a critter in
 expect(run(60, { spider({ distance = 20, x = 20 }) }) == true and shot > 0 and walked == 0, "twenty yards off: shot from here", shot)
 expect(run(60, { spider({ distance = 20, x = 20 }) }, { melee = true }) == true and shot == 0 and walked > 0, "by one who does not shoot: walked to", walked)
 expect(run(60, { spider({ distance = 3, x = 3 }) }, { melee = true }) == true and shot > 0, "and struck", shot)
+-- One in a wall, 3.4 yards off and no nearer (Sevsyn, Scholomance, 29 Dec 2026, 13:45:44).
+expect(run(60, { spider({ distance = 3.4, x = 3.4 }) }, { blind = true }) == true and shot == 0, "in a wall beside us: tried for a while", shot)
+expect(run(200, { spider({ distance = 3.4, x = 3.4 }) }, { blind = true }) == false and shot == 0 and string.find(table.concat(said, "|"), "Spider holds us in combat, and thirty seconds brought us no nearer than 3 yards", 1, true),
+       "thirty seconds and no nearer: on without it, said", table.concat(said, "|"))
+do
+  local M = include("held_by")
+  expect(not M.going({ tick = 200 }), "and the party waits no more", tostring(memory.at_critter))
+  wb.sight = function() return true end
+  M.step({ tick = 201, time = 50, guid = "me", in_combat = true, party = {}, units = { spider({ distance = 28, x = 28 }) }, x = 0, y = 0, z = 0, moving = false }, {}, true, function() shot = shot + 1 end, function() end)
+  expect(shot == 1, "in sight later on our way: shot", shot)
+end
 expect(run(60, { spider({ unit_flags = 0 }) }) == false and walked == 0, "one at peace: left alone", walked)
 expect(run(60, { spider(), fish({ guid = "f2", unit_flags = 0, distance = 60, x = 60, z = 0, level = 65 }) }) == false and walked == 0, "where another would notice us: not", walked)
 expect(run(30, { spider() }, { healer = true, melee = true }) == false and walked == 0, "the healer: not at once", walked)
