@@ -192,6 +192,9 @@ M.instances.mara = {
     alliance = { by = { x = 6420.4, y = 822.8, z = 6.2 }, road = { map = 1, x = 6420.4, y = 822.8, z = 6.2,
                  by = { { x = 2720, y = -400, z = 108 }, { x = 1403, y = 1410, z = 125 }, { x = 484, y = 1708, z = 25 } } } },
   },
+  -- With it dead its Shardlings are gone too: four kills of four, 29 December 2026 (residents' fives, at 10:53:25,
+  -- 11:51:59, 13:44:11 and 14:41:19): the fight was over within a second, up to seven of them in it.
+  last_blow = { [12203] = "all" },
   exit = { x = 1007.0, y = -460.0, z = -43.3 },
   stops = {
     -- It makes a larva about every forty seconds (Ragdan's five, 29 December 2026), and by the players'
