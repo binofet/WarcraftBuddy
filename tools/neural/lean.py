@@ -6,7 +6,7 @@
 The odds of every draw are known, so where the same character might have been told something else, what differs
 afterwards is the choice's doing. For each class and ability this fits how much more, or less, than usual was
 yielded (own damage and effective healing) in the 6 s after a press, and turns it into a push on the net's odds.
-Give --refusal and --lean as they were served.
+Give --refusal and --lean as they were served; what is written holds the served push as well.
 
 Every number is judged on matches it was not fitted on: the push is as strong as the strength whose gain is
 surest there (the gain less two standard errors, matches as the unit). If none is above zero, nothing is written.
@@ -132,6 +132,15 @@ def fit(odds, kind, slot, x, done, match):
     return learn(np.ones(len(slot), bool)) / spread, found
 
 
+def added(served, more):
+    """The push that was served with the new one on top: serve.py takes one file. more: (class, ability, push)."""
+    push = {c: dict(of) for c, of in served.items()}
+    for c, name, w in more:
+        of = push.setdefault(c, {})
+        of[name] = of.get(name, 0.0) + w
+    return push
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for a in ("recordings", "log", "policy", "dbc", "out"):
@@ -161,9 +170,8 @@ def main():
         print(f"strength {f['strength']:g}: {100 * f['gain']:+.1f}% +/- {100 * f['two_se']:.1f}, counts as {f['counts_as']:.0f} of {len(row)} presses, refused {100 * f['refused']:.1f}%")
     if best["gain"] <= best["two_se"]:
         raise SystemExit("no strength gains anything that is sure on matches held out: nothing written")
-    push = {}
-    for (c, n), w in zip(pairs, worth):
-        push.setdefault(str(c), {})[adviser.names.names[n]] = float(best["strength"] * w)
+    push = added(json.load(open(args.lean))["push"] if args.lean else {},
+                 [(str(c), adviser.names.names[n], float(best["strength"] * w)) for (c, n), w in zip(pairs, worth)])
     with open(args.out, "w") as f:
         json.dump(dict(policy=args.policy, recordings=args.recordings, on_top_of=args.lean, presses=len(row), matches=len(np.unique(d["match"])),
                        chosen=best, looked_at=found, push=push), f, indent=1)

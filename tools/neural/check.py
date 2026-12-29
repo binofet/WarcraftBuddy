@@ -557,4 +557,7 @@ even = lean.leaned(np.array([[0.5, 0.5, 0.0]]), np.array([[0.0, np.log(3), 9.0]]
 assert np.allclose(even, [[0.25, 0.75, 0]])                 # What was not on offer stays off it.
 _, found = part(noise)
 assert all(f["gain"] < 0.02 for f in found if f["counts_as"] > kept.sum() / 2), [(f["gain"], f["two_se"]) for f in found]
+served = {"8": {"Fireball": 0.5, "Scorch": -1.0}}
+assert lean.added(served, [("8", "Fireball", 0.25), ("1", "Execute", 1.0)]) == {"8": {"Fireball": 0.75, "Scorch": -1.0}, "1": {"Execute": 1.0}}
+assert served == {"8": {"Fireball": 0.5, "Scorch": -1.0}} and lean.added({}, []) == {}
 print("lean.py finds which choices paid from drawn ones, and gains only where there is something to gain")
