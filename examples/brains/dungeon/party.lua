@@ -4115,7 +4115,7 @@ function unready(obs, yards, all, big)
   -- (short_rests, short_rest_deaths on the run line).
   local crowd = full and not big and full_why(obs) == "crowd"
   memory.rest_cut = nil
-  if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
+  if obs.health < obs.max_health * (full and camp.FULL or 0.75) then return "tank hurt" end
   -- The run's first pull waits for everyone in the party who is heard, on
   -- whatever map: one who is neither inside nor near the door is otherwise not
   -- waited for (dgh, SFK 2026-12-23 17:44: the four stood outside, bound for
@@ -5972,7 +5972,12 @@ local function resupply_due(obs)
       return false
     end
   end
-  if #unfit > 0 and (spent or not far) and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
+  -- Nothing but ammunition lacking, and nobody by this dungeon's door sells any (the last round made there found none): no trip
+  -- for it, on short at once. One for a broken piece is made all the same. (Tibdan's five, Scholomance, 29 Dec 2026, 11:08:58 to
+  -- 11:19:50: out for ammunition, "nobody sells ammunition by the smith or near us", 914 yards to a smith and back with none.)
+  if #unfit > 0 and broken == 0 and not memory.resupply and memory.unsold == party.instance then
+    memory.unsold_run = memory.run.n
+  elseif #unfit > 0 and (spent or not far) and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
     memory.resupply, memory.resupplied_unfit, memory.shop = true, memory.run.n, nil
     memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken)"
     say(obs, memory.resupply_why)
@@ -6473,12 +6478,18 @@ local function clear(obs, foes, goal)
   -- 17:10: "a human party with one boss left and a hunter out of arrows
   -- pulls, with the hunter in melee and the pet"; dgh Gnomeregan 17:07,
   -- before Thermaplugg: "not pulling: ragsyn:a ... waiting").
-  if obs.map == here.map and not goal and memory.resupplied_unfit == memory.run.n then
+  if obs.map == here.map and not goal and (memory.resupplied_unfit == memory.run.n or memory.unsold_run == memory.run.n) then
     local unfit = unfit_ones(obs)
     if #unfit > 0 and (type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 1920 or obs.tick < memory.unfit_said) then
       memory.unfit_said = obs.tick
-      say(obs, "going on short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); one supply trip made or refused this run")
+      say(obs, "going on short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); " ..
+               (memory.resupplied_unfit == memory.run.n and "one supply trip made or refused this run" or "nobody by the door sells ammunition: no trip for it"))
     end
+  end
+  -- One of ours dead, and we can raise: before the loot and the rest, as for the members.
+  if not party.escort and include("lead_raise").step(obs, swim_to_hidden) then
+    memory.waited = obs.tick
+    return set_phase(obs, "ready")
   end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
      busy(obs, "loot", camp.loot(obs)) or
@@ -7577,7 +7588,7 @@ function shopping(obs)
   if not march and not party.raid and not party.escort and not party.once then
     apart = include("stone_shop").no(obs, { party = party, me = me, out = here.outside, holdings = camp.holdings, now = memory.now or 0, tell_all = tell_all },
                                      not place or field.gap(obs, place) > 600 or type(memory.shop_home) == "table")
-    if apart == "wait" then return nil end
+    if apart == "wait" then memory.shop_asks = obs.tick return nil end
     if apart then include("ask").not_home() end   -- no round "in our own town" either
   end
   if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
@@ -7724,6 +7735,7 @@ function shopping(obs)
     add(camp.shop_for(obs, place, 300, "a") or camp.shop_for(obs, obs, 1500, "a"))
     add(camp.shop_for_shot(obs, place, 300) or camp.shop_for_shot(obs, obs, 1500))
     if #stops == from then say(obs, "nobody sells ammunition by the smith or near us: this round brings none") end
+    if door then memory.unsold = #stops == from and party.instance or nil end   -- for the next supply trip (resupply_due)
   end
   if string.find(kinds, "w", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "w")) end   -- something for a warrior to throw
   if string.find(kinds, "f", 1, true) then add(camp.shop_for(obs, place, camp.TOWN, "f")) end   -- Flash Powder for a rogue's Vanish
@@ -8662,11 +8674,20 @@ function lead(obs, foes)
       if obs.tick - r.at < 8 then memory.waited = obs.tick return end
     end
     set_phase(obs, "enter")
+    -- All of us at the door, going in, and no shop stop left or to be had: the supply trip is over, whichever way the shopping
+    -- ended. Else inside sends us out for it again, and outside in. (Vendan's five, Scholomance, 29 Dec 2026, 09:25:05 to
+    -- 11:22:35: out for ammunition, the smith not standing there, the round counted as made; in and out every twenty seconds
+    -- for two hours, no fight.) Not while the five are still asked where their stones lead (stone_shop.lua).
+    if memory.resupply and memory.shop_asks ~= obs.tick then
+      say(obs, "nothing left to shop here: the supply trip is over, back in as we are")
+      memory.resupply = nil
+    end
   end
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: entering") end
   set_phase(obs, "travel")
   form(obs)
-  if camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then
+  if not party.escort and include("lead_raise").step(obs, swim_to_hidden) or
+     camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then
     memory.waited = obs.tick
     return
   end
@@ -8873,7 +8894,7 @@ function follow(obs, foes, role)
     if swim_to_hidden(obs) then return end
     if raise.run(obs) then return end
     if obs.moving and memory.going then memory.going = nil wb.stop() end
-    if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
+    if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role, false, #foes == 0) then combat.upkeep(obs) end
     return
   end
   if orders.phase == "sap" and together then
@@ -8973,7 +8994,7 @@ function follow(obs, foes, role)
     if #foes == 0 and include("lay_stone").step(obs, here, party, say) then memory.branch = "a soulstone for the healer" return end
     -- Before a big pull the leader asks for everything full.
     memory.branch = "drink, care or upkeep"
-    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) then return end
+    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role, boss_near(obs) or orders.full, #foes == 0) then return end
     -- (The inn's binding keeps its place ahead of the tame.)
     if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
     memory.branch = "tame"
