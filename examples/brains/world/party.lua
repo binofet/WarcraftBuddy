@@ -635,7 +635,11 @@ local function steward(obs, m, n)
   if not ward then
     m.asked = nil
     local at = where(obs)
-    if not at or flat(obs, at) <= 5 then return false end
+    if not at then return false end
+    if flat(obs, at) <= 5 then                            -- near enough, though in the crowd we do not see them: here we stay
+      if obs.moving then wb.stop() end
+      return true
+    end
     if not obs.moving or obs.tick % 8 == 0 then wb.move_to(at.x, at.y, at.z) end
     return true
   end
