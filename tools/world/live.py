@@ -1,0 +1,171 @@
+"""What a character of ours sees this moment, from its spectator stream (src/spectator/spectator.h): everybody in view with place, facing,
+looks and what they wear. Only listens, as the stream's own cameras do."""
+import math
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+
+REPO = Path(__file__).resolve().parent.parent.parent
+BUS, BATCH = 0x31424257, 0x31435053                                 # "WBB1", "SPC1"
+BEGIN, END, ENTITY, MOVE, VALUES, DESTROY, CLEAR = 1, 2, 3, 4, 5, 9, 10
+PLAYER = 4
+# Places in an entity's fields, as src/game/update_fields.h counts them; the worn things others see are from the same client's list.
+SCALE, RACE_CLASS, HEALTH, LEVEL, DISPLAY, OWN_DISPLAY, MOUNT, SKIN, BEARD, GENDER, WORN = 0x04, 0x17, 0x18, 0x36, 0x43, 0x44, 0x45, 0x99, 0x9A, 0x9B, 0x11B
+PLACES = {0: "head", 2: "shoulders", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrists", 9: "hands", 14: "back", 15: "main_hand", 16: "off_hand"}
+
+
+def ask(*words):
+    program = os.environ.get("WB") or str(REPO / "build/wb")
+    return subprocess.run([program, *words], capture_output=True, text=True, check=True).stdout
+
+
+class Being:
+    """Somebody or something in view."""
+    def __init__(self, kind):
+        self.kind, self.fields, self.at, self.facing, self.path = kind, {}, None, 0, None
+
+    def place(self, now):
+        """Where it is, and which way it looks, at a time of the stream's clock; on its way that is some way along its path."""
+        if not self.path:
+            return self.at, self.facing
+        begin, long, points = self.path
+        steps = [math.dist(a, b) for a, b in zip(points, points[1:])]
+        left = sum(steps) * min(1, max(0, (now - begin) / long)) if long else sum(steps)
+        for (a, b), step in zip(zip(points, points[1:]), steps):
+            if step and left <= step:
+                return tuple(p + (q - p) * left / step for p, q in zip(a, b)), math.atan2(b[1] - a[1], b[0] - a[0])
+            left -= step
+        a, b = points[-2:] if len(points) > 1 else (points[-1],) * 2
+        return points[-1], math.atan2(b[1] - a[1], b[0] - a[0]) if a[:2] != b[:2] else self.facing
+
+    def look(self):
+        """(gender, skin, face, hair, its colour, beard), as tools/portraits/dress.py wants it."""
+        skin = self.fields.get(SKIN, 0)
+        # Not the unit's own gender: a druid in another shape has none.
+        return (self.fields.get(GENDER, 0) & 1, *(skin >> k & 255 for k in (0, 8, 16, 24)), self.fields.get(BEARD, 0) & 255)
+
+    def worn(self):
+        return {place: item for slot, place in PLACES.items() if (item := self.fields.get(WORN + 2 * slot))}
+
+
+class View:
+    """The stream put together again: a snapshot, then every change."""
+    def __init__(self):
+        self.beings, self.map, self.now, self.whole, self.next, self.lost = {}, None, 0, False, None, False
+
+    def take(self, datagram):
+        magic, kind, _, _, _ = struct.unpack_from("<I2HIQ", datagram)
+        if magic != BUS or kind != 48:
+            return
+        magic, version, flags, number, self.map, _, self.now, _ = struct.unpack_from("<I2H2I3Q", datagram, 20)
+        if magic != BATCH:
+            return
+        if not flags & 1:                       # a gap in the numbers: something was lost, a new snapshot is needed
+            self.lost |= self.next is not None and number != self.next
+            self.next = number + 1
+        elif self.next is None:
+            self.next = number
+        at = 60
+        while at + 24 <= len(datagram):
+            kind, _, size, when, guid = struct.unpack_from("<2HI2Q", datagram, at)
+            self._record(kind, when, guid, datagram[at + 24:at + size])
+            at += size
+
+    def _record(self, kind, when, guid, data):
+        if kind in (BEGIN, CLEAR):
+            self.beings, self.whole = {}, False if kind == BEGIN else self.whole
+        elif kind == END:
+            self.whole = True
+        elif kind == DESTROY:
+            self.beings.pop(guid, None)
+        elif kind == ENTITY:
+            what, bits, auras, fields, _ = struct.unpack_from("<2B3H", data)
+            b = self.beings[guid] = Being(what)
+            _, *at, facing = struct.unpack_from("<I4f", data, 8)
+            if bits & 1:
+                b.at, b.facing = tuple(at), facing
+            where = 48
+            if bits & 2:
+                b.path, where = self._path(data, where, when)
+            where += 24 * auras
+            b.fields = {k: v for k, v in struct.iter_unpack("<HI", data[where:where + 6 * fields])}
+        elif guid in self.beings:
+            b = self.beings[guid]
+            if kind == MOVE:
+                _, *at, facing, moving = struct.unpack_from("<I4fB", data)
+                b.at, b.facing, b.path = tuple(at), facing, self._path(data, 24, when)[0] if moving else None
+            elif kind == VALUES:
+                b.fields.update(struct.iter_unpack("<HI", data[4:4 + 6 * struct.unpack_from("<H", data)[0]]))
+
+    @staticmethod
+    def _path(data, at, when):
+        _, long, gone, many = struct.unpack_from("<4I", data, at)
+        points = list(struct.iter_unpack("<3f", data[at + 16:at + 16 + 12 * many]))
+        return (when - gone, long, points) if points else None, at + 16 + 12 * many
+
+
+class Watch:
+    """Listens to one character until closed: `with Watch(name) as w: w.listen(seconds)`, then w.view."""
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.folder = tempfile.TemporaryDirectory(prefix="wb-world-")
+        self.path = self.folder.name + "/s"
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 23)
+        self.socket.bind(self.path)
+        try:
+            self.join()
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def join(self):
+        self.view = View()
+        ask("ctl", self.name, "spectate", "on", self.path)
+
+    def __exit__(self, *_):
+        try:
+            ask("ctl", self.name, "spectate", "off", self.path)
+        except (OSError, subprocess.CalledProcessError):
+            pass                                # it has gone; a character drops a listener it cannot reach
+        self.socket.close()
+        self.folder.cleanup()
+
+    def listen(self, seconds, until=lambda view: False):
+        """Takes what comes for so long, or until it is enough. True when it was."""
+        end = time.monotonic() + seconds
+        while not until(self.view):
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            self.socket.settimeout(left)
+            try:
+                self.view.take(self.socket.recv(65536))
+            except TimeoutError:
+                return False
+        return True
+
+
+def seen(names, wait=5):
+    """{name: (its Being, the clock)} for our characters given as {name: guid}, asking as few of them as see all the others."""
+    out, left = {}, dict(names)
+    while left:
+        name, guid = next(iter(left.items()))
+        left.pop(name)
+        try:
+            with Watch(name) as w:
+                w.listen(wait, lambda v: v.whole)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        for other, number in [(name, guid), *left.items()]:
+            if number in w.view.beings and w.view.beings[number].at:
+                out[other] = w.view.beings[number], w.view.now
+                left.pop(other, None)
+    return out

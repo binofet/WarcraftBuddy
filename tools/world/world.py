@@ -6,7 +6,7 @@
 
   --radius 80        yards round the spot (rooms of a building: in every direction, up and down too)
   --mesh             add the walking mesh our characters use (its folder: --mesh-dir or WB_NAV_DIR)
-  --characters       add a marker for every character of ours who is there now
+  --characters       add every character of ours who is there now, in what they wear; --markers: as plain markers
   --detail 2048      points along a 33-yard square of ground at the spot, fewer further off; 2048 is the textures' own fineness
   --out FILE         default: ~/.cache/wb-world/<name or map>.glb
 
@@ -19,11 +19,15 @@ the file's asset.extras.origin. `world` turns that into glTF's y-up, so that Ble
 a unit for a metre: scale by 0.9144 for life size. Pictures of it: look.py.
 """
 import argparse
+import base64
+import hashlib
+import io
 import json
 import math
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -33,11 +37,13 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "portraits")]
 import formats
 from formats import SQUARE, STEP
 import gltf
+import live
+from live import REPO, ask
 
-REPO = HERE.parent.parent
 TALL = 2.03                                     # a person in yards: the server's own collision height, see src/nav/vmap.h
 LIFT = .15                                      # the walking mesh over the ground it lies in; by eye
 SHADES = 8                                      # steps of light on what stands in a room; by eye
+LAYER = .004                                    # yards between two pictures on one shape of a figure; by eye
 # By eye: the client mixes water's colour from the hour and the zone, which is not read here.
 WATERS = {0: ("water", (.03, .12, .16, .7)), 1: ("ocean", (.01, .07, .13, .8)), 2: ("magma", (1, .25, .02, 1)), 3: ("slime", (.15, .4, .03, .9))}
 MESHES = {1: ("ground", (.05, .6, 1, .4)), 2: ("magma", (1, .2, 0, .5)), 4: ("slime", (.5, 1, 0, .5)), 8: ("water", (.1, .2, 1, .4))}
@@ -47,6 +53,11 @@ CLASSES = {"Warrior": 0xC79C6E, "Paladin": 0xF58CBA, "Hunter": 0xABD473, "Rogue"
 
 def linear(c):
     return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+
+
+def unit(v):
+    size = math.hypot(*v)
+    return tuple(c / size for c in v) if size else (0, 0, 1)
 
 
 def clear_where(image, alpha):
@@ -63,7 +74,7 @@ class World:
         self.scene = gltf.Scene(map=number, map_name=self.name, origin=list(at), radius=radius, unit="yard", axes="under `world`: x north, y west, z up")
         self.root = self.scene.node("world", turn=formats.turn(0, -90))
         self.layers, self.images, self.models, self.roots, self.rooms = {}, {}, {}, {}, {}
-        self.missing, self.count = {}, {}
+        self.missing, self.count, self.dresser = {}, {}, None
 
     # ---- small things
 
@@ -324,8 +335,61 @@ class World:
             s.node("walking mesh " + name, self.layer("walking mesh"), mesh, flags=flags)
             self.add("triangles of the walking mesh", len(corners) // 3)
 
-    def character(self, c):
-        """A marker as tall as a person, its beak where they look. The node is where the real figure can go later."""
+    def character(self, c, being=None):
+        """One of ours: as they look and in what they wear, standing, when it is known; else a marker as tall as a person whose beak
+        is where they look."""
+        mesh, size = (self.figure(c, being) if being else None) or (self.marker(c), 1)
+        self.scene.node(c["character"], self.layer("characters"), mesh, self.here(c["position"]), formats.turn(2, math.degrees(c["facing"] or 0)), size,
+                        **{k: c.get(k) for k in ("character", "race", "class", "level", "facing", "group")})
+        self.add("characters")
+
+    def figure(self, c, being):
+        """The mesh of a dressed character and its size, by tools/portraits/dress.py. Who looks the same shares it."""
+        from PIL import Image
+        import dress
+        look, worn = being.look(), being.worn()
+        real = lambda v: struct.unpack("<f", struct.pack("<I", v))[0]
+
+        def make():
+            s, by, own = self.scene, {}, []
+            try:
+                parts = self.wardrobe().dress(c["race"], worn, look)["parts"]
+            except (FileNotFoundError, ValueError, KeyError, IndexError) as e:
+                return self.lacks(c["character"], f"not dressed: {e!r}")
+            last, layer = None, 0
+            for p in parts:
+                if p["mirror"]:                 # a shine over the part before it: it needs to know where one looks from
+                    continue
+                text = p["texture"]
+                name = "worn " + hashlib.sha256(text.encode()).hexdigest()[:16]
+                if name not in self.images:
+                    self.images[name] = Image.open(io.BytesIO(base64.b64decode(text.split(",")[1]))).convert("RGBA")
+                normals = [unit(n) for n in p["normals"]]
+                layer = layer + 1 if p["verts"] == last else 0             # a second picture on the same shape: a hair above it
+                last = p["verts"]
+                points = [[a + LAYER * layer * b for a, b in zip(v, n)] for v, n in zip(last, normals)]
+                shared = {"POSITION": s.points(points, True), "NORMAL": s.points(normals), "TEXCOORD_0": s.points(p["uv"])}
+                own.append((shared, s.corners([i for t in p["tris"] for i in t]), self.surface(name, p["blend"], True, p["blend"] > 2, colour=tuple(p["colour"]), seen=p["seen"])))
+            return s.mesh(f"{c['race']} {c['class']}", own)
+        mesh = self.scene.once(("figure", c["race"], look, tuple(sorted(worn.items()))), make)
+        if mesh is None:
+            return None
+        size = real(being.fields.get(live.SCALE, 0x3F800000))
+        try:                                    # a race's own size is in the tables of how beings look
+            shape, _ = self.game.row("CreatureDisplayInfo", being.fields[live.OWN_DISPLAY])
+            size *= real(shape[4]) * real(self.game.row("CreatureModelData", shape[1])[0][4])
+        except (KeyError, ValueError):
+            pass
+        self.add("dressed")
+        return mesh, size
+
+    def wardrobe(self):
+        if not self.dresser:
+            import dress
+            self.dresser = dress.Wardrobe()
+        return self.dresser
+
+    def marker(self, c):
         s = self.scene
         points, normals, triangles = [], [], []
 
@@ -347,18 +411,10 @@ class World:
         shape = s.once("marker", lambda: ({"POSITION": s.points(points, True), "NORMAL": s.points(normals)}, s.corners(triangles)))
         value = CLASSES.get(c["class"], 0x808080)
         colour = tuple(linear((value >> k & 255) / 255) for k in (16, 8, 0))
-        mesh = s.once(("marker", c["class"]), lambda: s.mesh("marker " + c["class"], [(*shape, s.material("marker " + c["class"], colour=(*colour, 1)))]))
-        s.node(c["character"], self.layer("characters"), mesh, self.here(c["position"]), formats.turn(2, math.degrees(c["facing"] or 0)),
-               **{k: c.get(k) for k in ("character", "race", "class", "level", "facing", "group")})
-        self.add("characters")
+        return s.once(("marker", c["class"]), lambda: s.mesh("marker " + c["class"], [(*shape, s.material("marker " + c["class"], colour=(*colour, 1)))]))
 
 
 # ---- who is where
-
-def ask(*words):
-    program = os.environ.get("WB") or str(REPO / "build/wb")
-    return subprocess.run([program, *words], capture_output=True, text=True, check=True).stdout
-
 
 def everybody():
     return [c for c in map(json.loads, ask("discover").splitlines()) if c.get("position") and c.get("map") is not None]
@@ -383,6 +439,7 @@ def main():
     a.add_argument("--mesh", action="store_true")
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
     a.add_argument("--characters", action="store_true")
+    a.add_argument("--markers", action="store_true")
     a.add_argument("--out", type=Path)
     words = sys.argv[1:]
     if "--at" in words[:-1]:                    # argparse takes a place that begins with a minus for an option
@@ -395,7 +452,7 @@ def main():
         a.error("--at takes x,y,z")
     if o.mesh and not o.mesh_dir:
         a.error("--mesh needs --mesh-dir or WB_NAV_DIR")
-    began, people = time.time(), everybody() if o.name or o.characters else []
+    began, people = time.time(), everybody() if o.name or o.characters or o.markers else []
     if o.name:
         who = next((c for c in people if c["character"].lower() == o.name.lower()), None)
         if not who:
@@ -410,9 +467,15 @@ def main():
     w.build()
     if o.mesh:
         w.walking(o.mesh_dir)
-    if o.characters:
-        for c in people:
-            if c["map"] == o.map and math.dist(c["position"], o.at) <= o.radius:
+    if o.characters or o.markers:
+        there = {c["character"]: c for c in people if c["map"] == o.map and math.dist(c["position"], o.at) <= o.radius}
+        beings = {} if o.markers else live.seen({n: c["guid"] for n, c in there.items()})
+        for name, c in there.items():
+            if name in beings:
+                being, now = beings[name]
+                c["position"], c["facing"] = being.place(now)
+                w.character(c, being)
+            else:
                 w.character(look_at(c))
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part")
