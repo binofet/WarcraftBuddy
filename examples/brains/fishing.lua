@@ -371,6 +371,25 @@ survey = function(obs, s)
       or string.format("no water the client knows within %d yd", AROUND + 20)))
 end
 
+local BOARD = "fishing"
+
+-- What was caught, and where, goes on a board all the fishermen can read, so the
+-- next one need not search: it takes a water already known to hold fish.
+local function known_water(obs, s, o)
+  if not wb.posters then return nil end
+  for _, name in ipairs(wb.posters(BOARD) or {}) do
+    local note = {}
+    if wb.posted then note = wb.posted(BOARD, name) or {} end
+    local w = note.water
+    if type(w) == "table" and w.map == obs.map
+      and not waits(s, obs, "water " .. (w.key or ""))
+      and not (o.safe and not o.safe(w)) then
+      return w
+    end
+  end
+  return nil
+end
+
 -- Water is found by the client's own sight of it, not by a list of creatures who stand beside it: wb.water tells for a
 -- point in the water or at most a yard above it, felt for downwards from where one stands. A few points a tick as
 -- `look` and `survey` do, the rings growing from where one is until water is found; where one moves, the search begins
@@ -385,6 +404,8 @@ local function find_water(obs, s, o)
   end
   if ws.found and (waits(s, obs, "water " .. ws.found.key) or o.safe and not o.safe(ws.found)) then ws.found = nil end
   if ws.found then return ws.found end
+  local known = known_water(obs, s, o)
+  if known then ws.found = known return known end
   for _ = 1, 3 do
     local ring, turn = math.floor(ws.i / 16) + 1, ws.i % 16
     ws.i = ws.i + 1
@@ -455,7 +476,11 @@ local function line(obs, s)
   if s.pulled then
     if taking(obs) and obs.tick - s.pulled < 40 or obs.tick - s.pulled < 6 then return true end
     local skill, most = level()
-    say(string.format("caught %s; skill %d of %d, line %d", gained(obs, s), skill or 0, most, s.stat.casts))
+    local caught = gained(obs, s)
+    say(string.format("caught %s; skill %d of %d, line %d", caught, skill or 0, most, s.stat.casts))
+    if s.water and wb.post then                       -- this water and its catch go on the board for the next fisherman
+      wb.post(BOARD, { water = { x = s.water.x, y = s.water.y, z = s.water.z, map = s.water.map, key = s.water.key }, caught = caught })
+    end
     s.pulled, s.line = nil, nil
     if s.watched then
       if not s.seen then say(string.format("a camera has had it%s", s.wait and string.format(", %.0f s over the time", (obs.time or s.wait) - s.wait) or "")) end

@@ -9,6 +9,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local none = function() end
 local TEACHER, SELLER, STAFF, DAGGER, POLE = 5493, 5494, 1, 2, 6256
 local w, fishing, store
+local boards = {}                                          -- the shared fishing board, cleared with every world
 local function bags()
   local l = {}
   for _, i in ipairs(w.items) do l[#l + 1] = i end
@@ -16,6 +17,7 @@ local function bags()
 end
 local function find(guid) for _, i in ipairs(w.items) do if i.guid == guid then return i end end end
 local function world(o)
+  boards = {}
   w = { tick = 1000, time = 7200, x = -100, y = 0, z = 3, money = 5000, free = 5, skill = nil, max = 75, said = {}, casts = 0, pulls = 0, facing = 3, bite_at = 40, equips = 0,
         items = { { guid = "staff", entry = STAFF, count = 1, worn = true, slot = 15, quality = 2 }, { guid = "dagger", entry = DAGGER, count = 1, worn = true, slot = 16, quality = 2 } } }
   for k, v in pairs(o or {}) do w[k] = v end
@@ -28,6 +30,9 @@ local function world(o)
     watched = function() return w.camera end,
     log = function(t) w.said[#w.said + 1] = t end,
     kept = function() return store end, keep = function(k) store = k return true end,
+    post = function(board, entry) boards[board] = boards[board] or {} boards[board][wb.name] = entry end,
+    posters = function(board) local l = {} for name in pairs(boards[board] or {}) do l[#l + 1] = name end return l end,
+    posted = function(board, name) return (boards[board] or {})[name] or {} end,
     items = bags, item_name = function(e) return e == 6291 and "Raw Brilliant Smallfish" or "thing " .. e end,
     item = function(e) return e == POLE and { class = 2, subclass = 20 } or e == 6291 and { class = 7, subclass = 8 } or { class = 2, subclass = 10 } end,
     skills = function() return w.skill and { { id = 356, value = w.skill, max = w.max } } or {} end,
@@ -370,4 +375,9 @@ world({ skill = 5, x = 0, items = { { guid = "staff", entry = STAFF, count = 1, 
 memory.fishing = { on = true }
 run(200)
 expect(w.casts >= 4, "an older store: works", log())
+-- A water another fisherman has already caught from is on the board: this one takes it and need not search.
+angler({ x = -100 })
+boards.fishing = { Muradin = { water = { x = 25, y = 0, z = 3, map = 0, key = "25 0" }, caught = "Raw Brilliant Smallfish" } }
+run(200)
+expect(said("at 25 0"), "the second one uses the first one's place", log())
 if bad > 0 then error(bad .. " wrong") end
