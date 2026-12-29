@@ -380,4 +380,24 @@ angler({ x = -100 })
 boards.fishing = { Muradin = { water = { x = 25, y = 0, z = 3, map = 0, key = "25 0" }, caught = "Raw Brilliant Smallfish" } }
 run(200)
 expect(said("at 25 0"), "the second one uses the first one's place", log())
+-- A water the board knows of, but across the continent: the fisherman does not walk to it.
+angler({ x = -100 })
+boards.fishing = { Muradin = { water = { x = 5000, y = 0, z = 3, map = 0, key = "5000 0" }, caught = "Raw Brilliant Smallfish" } }
+run(300)
+expect(not said("5000 0") and said("found by looking round"), "a board water beyond the reach is not walked to", log())
+-- No water at all: the search stops at the reach and the fisher waits, instead of growing rings for ever.
+angler({ x = -100 })
+wb.water = function() end
+run(5000)
+expect(said("water put off for 20 minutes"), "the search has an end and the fisher waits", log())
+-- Two waters on the board, neither carrying an entry of its own: each is looked for under its own name, not the first one's answer over again.
+angler({ x = -20 })
+boards.fishing = {
+  Muradin = { water = { x = 25, y = 0, z = 3, map = 0, key = "25 0" }, caught = "Raw Brilliant Smallfish" },
+  Thrall = { water = { x = 27, y = 0, z = 3, map = 0, key = "27 0" }, caught = "Raw Brilliant Smallfish" },
+}
+run(1)
+memory.fishing.later["water 25 0"] = w.tick + 1000          -- the first water is waited out
+run(1)
+expect(memory.fishing.look and memory.fishing.look.entry == "27 0", "the second water is looked for under its own name", tostring(memory.fishing.look and memory.fishing.look.entry))
 if bad > 0 then error(bad .. " wrong") end

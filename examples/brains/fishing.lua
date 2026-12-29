@@ -314,7 +314,8 @@ end
 -- of all. The place; nil while looking; false when there is none.
 local function look(obs, s, water)
   local l = s.look
-  if not l or l.entry ~= water.entry then l = { entry = water.entry, i = 0 } s.look = l end
+  local wk = water.key or water.entry
+  if not l or l.entry ~= wk then l = { entry = wk, i = 0 } s.look = l end
   for _ = 1, 3 do
     local ring, turn = math.floor(l.i / 16) + 1, l.i % 16
     if ring * 4 > (water.around or AROUND) then s.look = nil return l.best or false end
@@ -377,6 +378,8 @@ local BOARD = "fishing"
 -- next one need not search: it takes a water already known to hold fish.
 local function known_water(obs, s, o)
   if not wb.posters then return nil end
+  local limit = o.near or FAR
+  local best, best_d
   for _, name in ipairs(wb.posters(BOARD) or {}) do
     local note = {}
     if wb.posted then note = wb.posted(BOARD, name) or {} end
@@ -384,10 +387,11 @@ local function known_water(obs, s, o)
     if type(w) == "table" and w.map == obs.map
       and not waits(s, obs, "water " .. (w.key or ""))
       and not (o.safe and not o.safe(w)) then
-      return w
+      local d = apart(obs, w)
+      if d <= limit and (not best_d or d < best_d) then best, best_d = w, d end
     end
   end
-  return nil
+  return best
 end
 
 -- Water is found by the client's own sight of it, not by a list of creatures who stand beside it: wb.water tells for a
@@ -406,8 +410,13 @@ local function find_water(obs, s, o)
   if ws.found then return ws.found end
   local known = known_water(obs, s, o)
   if known then ws.found = known return known end
+  local limit = o.near or FAR
   for _ = 1, 3 do
     local ring, turn = math.floor(ws.i / 16) + 1, ws.i % 16
+    if ring * 4 > limit then
+      later(s, obs, "water", 20, "no water within " .. limit .. " yd")
+      return nil
+    end
     ws.i = ws.i + 1
     local x, y = ws.x + math.cos(turn * math.pi / 8) * ring * 4, ws.y + math.sin(turn * math.pi / 8) * ring * 4
     for down = 0, 20, 2.5 do
