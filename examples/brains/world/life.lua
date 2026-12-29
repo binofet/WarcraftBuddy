@@ -1492,9 +1492,29 @@ function M.input(text)
   local want = string.match(text, "^seen towns last (o[nf]+)$")
   if want ~= "on" and want ~= "off" then return false end
   memory.life = memory.life or {}
-  memory.life.seen_last = want == "on" or nil
+  memory.life.seen_last = want == "on"
+  if rawget(wb, "kept") and rawget(wb, "keep") then      -- outlives a restart, as the switch in over_sea.lua
+    local k = wb.kept()
+    k = type(k) == "table" and k or {}
+    k.seen_last = want == "on"
+    wb.keep(k)
+  end
   wb.log("towns with enemy players seen: " .. (want == "on" and "last" or "never") .. " for a ride")
   return true
+end
+
+-- The switch as last told, read back once after a restart.
+local function seen_last()
+  local s = memory.life
+  if s.seen_last == nil and not s.seen_read then
+    s.seen_read = true
+    local k = rawget(wb, "kept") and wb.kept()
+    if type(k) == "table" and type(k.seen_last) == "boolean" then
+      s.seen_last = k.seen_last
+      if s.seen_last then wb.log("towns with enemy players seen: last for a ride, as before the restart") end
+    end
+  end
+  return s.seen_last == true
 end
 
 -- Whether every town of ours on this map is for lower levels than ours (the Draenei's isles past 20).
@@ -1538,31 +1558,44 @@ local function worked_out(obs, side, stalled)
   -- Refuge Pointe was refused it every hour as seen. Not for everybody stalled: 1,146 newcomers were refused a ride so.
   local e = memory.errands
   local ruined = stalled and type(e) == "table" and (e.broken or e.ragged) and true or false
-  local last = memory.life.seen_last == true or ruined or towns_outgrown(obs, side)
+  local always = ruined or towns_outgrown(obs, side)
+  local trial = seen_last()
+  local last = always or trial
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) + (last and M.sighted(obs, hub) and LAST_OF_ALL or 0) end
   local here_best, there_best, there_hub
-  for _, hub in ipairs(side.hubs or {}) do
-    if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
-      if hub.map == obs.map and not across(hub) then
-        if not here_best or fit(hub) < here_best then here_best = fit(hub) end
-      -- Never across the sea to a town where one of ours saw an enemy player
-      -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
-      -- Mill while four of ours were leaving it, and made its home there (25
-      -- Dec 05:50).
-      elseif (not there_best or fit(hub) < there_best) and ride.route(obs, hub) then
-        if last or not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
-        elseif not here_best or fit(hub) <= here_best then
-          -- Said once an hour a town, to count whom this holds back (Thrall).
-          local said = memory.life.passed_over or {}
-          memory.life.passed_over = said
-          if not said[hub.name] or obs.tick < said[hub.name] or obs.tick - said[hub.name] >= 14400 then
-            said[hub.name] = obs.tick
-            wb.log(string.format("no ride to %s: one of ours saw an enemy player by it this hour", hub.name))
+  local function weigh()
+    here_best, there_best, there_hub = nil, nil, nil
+    for _, hub in ipairs(side.hubs or {}) do
+      if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
+        if hub.map == obs.map and not across(hub) then
+          if not here_best or fit(hub) < here_best then here_best = fit(hub) end
+        -- Never across the sea to a town where one of ours saw an enemy player
+        -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
+        -- Mill while four of ours were leaving it, and made its home there (25
+        -- Dec 05:50).
+        elseif (not there_best or fit(hub) < there_best) and ride.route(obs, hub) then
+          if last or not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
+          elseif not here_best or fit(hub) <= here_best then
+            -- Said once an hour a town, to count whom this holds back (Thrall).
+            local said = memory.life.passed_over or {}
+            memory.life.passed_over = said
+            if not said[hub.name] or obs.tick < said[hub.name] or obs.tick - said[hub.name] >= 14400 then
+              said[hub.name] = obs.tick
+              wb.log(string.format("no ride to %s%s: one of ours saw an enemy player by it this hour", hub.name, trial and " but for the trial" or ""))
+            end
           end
         end
       end
     end
   end
+  -- On trial, whom the rule would have refused is said all the same, by the rule itself: the two halves are held against each
+  -- other from that moment on (tools/seen_towns_trial.py reads both lines).
+  if trial and not always then
+    last = false
+    weigh()
+    last = true
+  end
+  weigh()
   if there_best and (not here_best or there_best <= here_best) then
     if there_best >= LAST_OF_ALL then wb.log(string.format("a ride to %s, though one of ours saw an enemy player by it this hour", there_hub.name)) end
     return there_hub
@@ -1592,7 +1625,7 @@ function M.by_two_rides(obs, side)
         local first = ride.route(obs, far)
         for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
           if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
-             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub) or towns_outgrown(obs, side)) then
+             ride.route(first.to, hub) and (seen_last() or not M.sighted(obs, hub) or towns_outgrown(obs, side)) then
             local off = math.abs((hub.from + hub.to) / 2 - obs.level) + (M.sighted(obs, hub) and LAST_OF_ALL or 0)
             if not best or off < least then
               best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off
