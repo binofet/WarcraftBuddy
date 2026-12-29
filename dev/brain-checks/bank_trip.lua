@@ -95,7 +95,7 @@ local function run(w)
     decide(o)
   end
 end
-local BOSSES = 10
+local BOSSES = 12
 run({ free = 2, goods = 20 })
 expect(#put == 20 and opened == 1 and has("20 stacks put in") and not has("full"), "to the banker, opened once, and all that may go", #put .. " " .. opened .. " " .. all())
 local clean = true for _, g in ipairs(put) do if g == "worn" or g == "bag" then clean = false end end
@@ -110,9 +110,9 @@ run({ free = 30, goods = 5 })
 expect(#put == 5, "with places enough too: trash fills them", all())
 run({ free = 2, goods = 20, room = 3, bag = { steps = 0 } })
 expect(#put == 17 and has("15 stacks put in") and has("the bank is full"), "full after three: a bag of twelve more, filled too, then full", #put .. " " .. all())
-run({ free = 9, goods = 20, room = 1, bag = { steps = 0 } })
+run({ free = 11, goods = 20, room = 1, bag = { steps = 0 } })
 expect(#put == 2 and BAG.steps == 0 and has("the bank is full"), "full, and as many places as bosses: no bag bought", #put .. " steps " .. BAG.steps .. " " .. all())
-run({ free = 9, goods = 20, room = 0, bag = { steps = 0 }, each = function(o) if BAG.steps > 5 and not BAG.over then o.free_slots = 11 end end })
+run({ free = 9, goods = 20, room = 0, bag = { steps = 0 }, each = function(o) if BAG.steps > 5 and not BAG.over then o.free_slots = 13 end end })
 expect(BAG.steps == 20 and has("12 stacks put in"), "a bag begun is seen through", "steps " .. BAG.steps .. " " .. all())
 run({ free = 2, goods = 20, rest = 30 })
 expect(#put > 0 and #put < 20 and not has("stacks put in"), "a hand's rest holds it, at once", #put .. " " .. all())
@@ -139,7 +139,7 @@ expect(#put == 20 and has("20 stacks put in"), "a banker of the town out of view
 run({ free = 2, goods = 20, known = 400 })
 expect(#put == 0 and not has("bank:"), "none within this town: nothing", all())
 run({ free = 2, kept = 20, known = 90 })
-expect(#put == 0 and opened == 0 and has("0 stacks put in, 2 free places for 10 bosses: nothing that may go there"), "nothing allowed: nobody walks there for nothing", moved .. " " .. all())
+expect(#put == 0 and opened == 0 and has("0 stacks put in, 2 free places for 12 bosses: nothing that may go there"), "nothing allowed: nobody walks there for nothing", moved .. " " .. all())
 run({ free = 2, goods = 20, known = 90, nobody = true })
 expect(#put == 0 and has("no banker where one should stand"), "nobody there: said, and on", all())
 run({ free = 2, goods = 20, known = 90, stuck = true })

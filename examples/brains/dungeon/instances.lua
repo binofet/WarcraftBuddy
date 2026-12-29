@@ -671,10 +671,9 @@ M.instances.ubrs = {
 -- Scholomance. The door is trigger 2567; the way out 2568. The door on the
 -- porch outside (174626) takes the Skeleton Key or Lockpicking 280. Darkmaster Gandling comes when the six
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
--- Blackwood (event), Marduk Blackpool and Vectus (not written).
+-- Blackwood (event).
 M.instances.scholo = {
   team = "raid",   -- opened by the owner to the raid team only (27 Dec), as both Spires, which have no levels here
-  without = { alliance = "Marduk Blackpool and Vectus", horde = "Marduk Blackpool and Vectus" },   -- not written (next.lua)
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,
   outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
@@ -683,6 +682,12 @@ M.instances.scholo = {
     { boss = 10503, name = "Jandice Barov", x = 268.2, y = 73.6, z = 95.9 },
     { boss = 11622, name = "Rattlegore", x = 137.1, y = 171.7, z = 96.0 },
     { boss = 10508, name = "Ras Frostwhisper", x = -25.1, y = 141.3, z = 83.9 },
+    -- The Viewing Room, behind the door Rattlegore's key opens: they and their students are neutral until struck. The
+    -- students first, then Marduk, then Vectus (the player guide named in rouse.lua). Where they stand: our own
+    -- recording of 29 Dec 2026. The students' place is where the most of them are within sight.
+    { name = "the students of the Viewing Room", rouse = { 10475 }, x = 121.0, y = 92.0, z = 101.4 },
+    { boss = 10433, name = "Marduk Blackpool", rouse = { 10433, 10475 }, x = 150.4, y = 116.2, z = 104.7 },
+    { boss = 10432, name = "Vectus", rouse = { 10432, 10475 }, x = 143.5, y = 99.1, z = 104.6 },
     { boss = 10507, name = "The Ravenian", x = 103.3, y = -1.7, z = 75.2 },
     { boss = 10901, name = "Lorekeeper Polkelt", x = 274.9, y = 1.3, z = 85.3 },
     { boss = 10502, name = "Lady Illucia Barov", x = 266.0, y = 0.9, z = 75.3 },

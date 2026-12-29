@@ -697,6 +697,7 @@ end
 -- notice from 35. Both at once, all five dead.)
 local FAR
 local function sees_from(u)
+  if u.roused then return 0 end   -- neutral until struck: it notices nobody (rouse.lua)
   FAR = FAR or include("notice_far")
   return FAR[u.entry or 0] or 20
 end
