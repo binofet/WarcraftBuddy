@@ -83,10 +83,11 @@ local function going(obs, u, s)
     u.say(obs, left .. " did not get away by the hearthstone: on foot, with whoever is here")
     return false
   end
-  if obs.tick % HS == 0 then u.tell_all("hs") end
+  if obs.tick % HS == 0 then u.tell_all(u.word or "hs") end
   if obs.moving then wb.stop() end
   return true
 end
+M.going = going   -- stand_off.lua, out of a fight nobody can end
 
 -- A second visit to this copy comes after it, by another door outside: that one is walked to.
 function M.second(rows, key)
