@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Checks of tools/world without a game client, without Blender and without a running character, on small made-up files.
+Run: python3 -B dev/test_world.py"""
+import json, math, os, struct, subprocess, sys, types
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent.parent / 'tools'
+sys.path[:0] = [str(TOOLS / 'world'), str(TOOLS / 'portraits')]
+import formats, gltf, world
+from formats import MIDDLE, SQUARE, STEP
+
+near = lambda a, b, by=1e-3: all(abs(x - y) <= by for x, y in zip(a, b))
+piece = lambda name, data: name.encode()[::-1] + struct.pack('<I', len(data)) + data
+
+
+def square(column=0, row=0, corner=(0, 0, 10), holes=0, layers=((0, 0, 0),), paint=b'', heights=None, colours=None):
+    """An MCNK whose normals give their size without the 13 bytes that follow, as the client's own do."""
+    parts, at, head = b'', 136, bytearray(128)
+    struct.pack_into('<4I', head, 0, 0x40 if colours else 0, column, row, len(layers))
+    struct.pack_into('<H', head, 60, holes)
+    struct.pack_into('<3f', head, 104, *corner)
+    for where, name, data, more in ((20, 'MCVT', struct.pack('<145f', *(heights or [0] * 145)), b''), (24, 'MCNR', struct.pack('435b', *(0, 0, 127) * 145), bytes(13)),
+                                    (28, 'MCLY', b''.join(struct.pack('<4I', *l, 0) for l in layers), b''), (36, 'MCAL', paint, b''), (116, 'MCCV', colours or b'', b'')):
+        struct.pack_into('<I', head, where, at + len(parts))
+        parts += piece(name, data) + more
+    return piece('MCNK', bytes(head) + parts)
+
+
+def tile(squares, models=b'', water=b''):
+    return (piece('MTEX', b'grass.blp\0road.blp\0') + piece('MMDX', b'a\\tree.mdx\0') + piece('MMID', struct.pack('<I', 0)) + piece('MWMO', b'') + piece('MWID', b'')
+            + piece('MDDF', models) + piece('MODF', b'') + (piece('MH2O', water) if water else b'') + squares)
+
+
+def check_ground():
+    t = formats.tile(tile(square(3, 5, (100, 200, 10), holes=1, heights=list(range(145)))), False)
+    s = t.squares[0]
+    points, normals, on, triangles = formats.ground(s)
+    assert t.textures == ['grass.blp', 'road.blp'] and (s.column, s.row, s.corner) == (3, 5, (100, 200, 10))
+    assert len(points) == len(normals) == 145 and normals[0] == (0, 0, 1)
+    assert near(points[144], (-SQUARE, -SQUARE, 144)) and near(points[9], (-STEP / 2, -STEP / 2, 9)) and on[144] == (1, 1)
+    assert len(triangles) == 3 * 4 * (64 - 4)                                   # one hole takes four fields
+    a, b, c = (points[i][:2] for i in triangles[:3])
+    assert (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0    # seen from above
+
+
+def check_paint():
+    runs = bytes([0x80 | 100, 7, 3, 1, 2, 3]) + bytes([0x80 | 127, 9]) * 32
+    a = formats._alpha(runs, 0, 0x300, True, False)
+    assert len(a) == 4096 and a[:100] == bytes([7]) * 100 and a[100:104] == bytes([1, 2, 3, 9])
+    a = formats._alpha(bytes([0x2F] * 2048), 0, 0x100, False, True)
+    assert a[:3] == bytes([255, 34, 255]) and a[63] == a[62] and a[63 * 64:] == a[62 * 64:63 * 64]
+    assert formats._alpha(bytes(range(256)) * 16, 0, 0x100, True, False)[255] == 255
+
+
+def check_places():
+    assert formats.tile_of(-9449, 64) == (31, 49)
+    # Turned by nothing, a model looks the way the map's file has it: half round from ours.
+    models = struct.pack('<II3f3f2H', 0, 7, MIDDLE - 200, 30, MIDDLE - 100, 0, 0, 0, 2048, 0)
+    m = formats.tile(tile(b'', models), False).models[0]
+    assert (m.name, m.number, m.scale) == ('a\\tree.mdx', 7, 2) and near(m.at, (100, 200, 30), .01)
+    assert near(formats.placed(m, (1, 0, 5)), (98, 200, 40), .01)
+    turned = types.SimpleNamespace(**formats._place((MIDDLE, 0, MIDDLE), (0, 90, 0), 1))
+    assert near(formats.placed(turned, (1, 0, 0)), (0, -1, 0))
+    assert near(formats._place((0, 5, 0), (0, 0, 0), 1)['at'], (0, 0, 5))        # the one building of a map without ground
+
+
+def check_water():
+    head = struct.pack('<3I', 12 * 256, 1, 0) + bytes(12 * 255)
+    data = head + struct.pack('<2H2f4B2I', 14, 0, 3, 3, 2, 1, 2, 1, 3072 + 24, 3072 + 25) + b'\x02' + struct.pack('<6f', *range(6))
+    w = formats._water(data)
+    assert len(w) == 256 and not w[1] and (w[0][0].kind, w[0][0].there) == (14, [False, True])
+    points, triangles = formats.sheet(w[0][0], (0, 0, 0))
+    assert near(points[5], (-2 * STEP, -4 * STEP, 5)) and len(triangles) == 6
+
+
+def check_old_water():
+    sheet = struct.pack('<2f', 4, 6) + struct.pack('<If', 0, 3e38) + struct.pack('<If', 0, 5) * 80 + bytes([15] + [4] * 63) + bytes(84)
+    head = bytearray(128)
+    struct.pack_into('<I', head, 0, 4 | 16)
+    struct.pack_into('<2I', head, 96, 136, 8 + 2 * len(sheet))
+    data = bytes(8) + bytes(head) + b'QLCM' + bytes(4) + sheet * 2
+    river, magma = formats._old_water(data, 8, len(data) - 8)
+    assert (river.kind, magma.kind) == (13, 19) and river.heights == [6] + [5] * 80 and river.there == [False] + [True] * 63
+    head[96:104] = bytes(8)
+    assert formats._old_water(bytes(8) + bytes(head), 8, 128) == []
+
+
+def check_rooms():
+    assert near(formats._light(28, 28, 34, 0, False), (.22, .22, .267)) and formats._light(200, 0, 0, 0, False)[0] == 1
+    assert formats._light(100, 100, 100, 255, True) == (0, 0, 0)                 # by the door daylight takes over
+    root = piece('MOHD', struct.pack('<7I4BI6f2H', 1, 1, 0, 0, 1, 1, 1, 1, 2, 3, 0, 5, *[0] * 6, 0, 0)) + piece('MOTX', b'\0wall.blp\0')
+    root += piece('MOMT', struct.pack('<16I', 4, 0, 1, 1, *[0] * 12)) + piece('MODN', b'lamp.mdx\0') + piece('MODS', struct.pack('<20s3I', b'x', 0, 1, 0))
+    root = formats.building(root + piece('MODD', struct.pack('<I3f4ff4B', 0, 1, 2, 3, 0, 0, 0, 1, 1, 10, 20, 30, 0)))
+    assert root.ambient == (3, 2, 1) and root.sets == [(0, 1)] and vars(root.materials[0])['texture'] == 'wall.blp' and root.materials[0].both
+    assert (root.doodads[0].name, root.doodads[0].colour) == ('lamp.mdx', (30, 20, 10))
+    head = bytearray(68)
+    struct.pack_into('<3I6f', head, 0, 0, 0, 0x2000, 0, 0, 0, 1, 1, 0)
+    data = piece('MOGP', bytes(head) + piece('MOVI', struct.pack('<3H', 0, 1, 2)) + piece('MOVT', struct.pack('<9f', 0, 0, 0, 1, 0, 0, 0, 1, 0))
+                 + piece('MONR', struct.pack('<9f', *(0, 0, 1) * 3)) + piece('MOTV', bytes(24)) + piece('MOBA', struct.pack('<6hI3H2B', *[0] * 6, 0, 3, 0, 2, 0, 0))
+                 + piece('MOCV', bytes((34, 28, 28, 0)) * 3) + piece('MODR', struct.pack('<H', 0)))
+    r = formats.room(piece('MVER', bytes(4)) + data, root)
+    assert r.inside and r.doodads == [0] and r.triangles == [0, 1, 2] and near(r.colours[0], (.22, .22, .267)) and r.parts[0].many == 3
+
+
+def walking_tile():
+    head = struct.pack('<4i2i', 0x444E4156, 7, 0, 0, 0, 0) + struct.pack('<9i', 1, 3, 0, 1, 1, 2, 0, 0, 0) + bytes(40)
+    assert len(head) == 100
+    data = head + struct.pack('<9f', 0, 5, 0, 0, 5, 10, 10, 5, 0) + struct.pack('<I6H6HHBB', 0, 0, 1, 2, 0, 0, 0, *[0] * 6, 8, 3, 0x40 | 9)
+    data += struct.pack('<2I2B2x', 0, 0, 1, 2) + struct.pack('<3f', 3, 6, 3) + struct.pack('<8B', 0, 1, 3, 0, 1, 2, 3, 0)
+    return struct.pack('<4I', 0x4D4D4150, 7, 20, len(data)) + bytes(40) + data
+
+
+def check_walking():
+    (points, flags, area), other = formats.walking(walking_tile())
+    assert (flags, area) == (8, 9) and points == ((0, 0, 5), (10, 0, 5), (3, 3, 6)) and other[0][1] == (0, 10, 5)
+    for wrong in (walking_tile() + b'x', b'\0' * 200):
+        try: formats.walking(wrong)
+        except ValueError: pass
+        else: raise AssertionError('took a broken tile')
+
+
+def opened(blob):
+    """A GLB read back: every view in its place, every number a node or a mesh names there."""
+    magic, version, size = struct.unpack_from('<3I', blob)
+    assert (magic, version, size) == (0x46546C67, 2, len(blob)) and not len(blob) % 4
+    n = struct.unpack_from('<I', blob, 12)[0]
+    doc, data = json.loads(blob[20:20 + n]), blob[28 + n:]
+    assert len(data) == doc['buffers'][0]['byteLength']
+    for v in doc['bufferViews']: assert v['byteOffset'] % 4 == 0 and v['byteOffset'] + v['byteLength'] <= len(data)
+    for m in doc['meshes']:
+        for p in m['primitives']:
+            count = {doc['accessors'][i]['count'] for i in p['attributes'].values()}
+            a = doc['accessors'][p['indices']]
+            at = doc['bufferViews'][a['bufferView']]['byteOffset']
+            assert len(count) == 1 and max(struct.unpack_from(f"<{a['count']}{'I' if a['componentType'] == 5125 else 'H'}", data, at)) < count.pop()
+            assert p['material'] < len(doc['materials']) and 'min' in doc['accessors'][p['attributes']['POSITION']]
+    seen = [i for n in doc['nodes'] for i in n.get('children', [])] + doc['scenes'][0]['nodes']
+    assert sorted(seen) == list(range(len(doc['nodes'])))
+    return doc
+
+
+class Game:
+    """A client with two squares of ground and a pond."""
+    def __init__(self):
+        from PIL import Image
+        there = bytearray(32768)
+        struct.pack_into('<I', there, 8 * (32 * 64 + 32), 1)
+        self.files = {'World\\Maps\\Test\\Test.wdt': piece('MPHD', bytes(32)) + piece('MAIN', bytes(there))}
+        layers, paint = ((0, 0, 0), (1, 0x100, 0)), bytes([0xFF] * 2048)
+        water = struct.pack('<3I', 3072, 1, 0) + bytes(3060) + struct.pack('<2H2f4B2I', 13, 0, 9, 9, 0, 0, 1, 1, 0, 0)
+        self.files['World\\Maps\\Test\\Test_32_32.adt'] = tile(square(0, 0, (0, 0, 10), layers=layers, paint=paint) + square(15, 15, (-500, -500, 0)), water=water)
+        self.pictures = {'grass.blp': Image.new('RGBA', (8, 8), (0, 200, 0, 255)), 'road.blp': Image.new('RGBA', (8, 8), (200, 100, 50, 0))}
+
+    def row(self, table, number): return ((number, 0), lambda at: 'Test') if table == 'Map' else ((number, 0, 0, 0), None)
+    def image(self, name): return self.pictures[name]
+    def read(self, name):
+        if name not in self.files: raise FileNotFoundError(name)
+        return self.files[name]
+
+
+def check_scene(folder):
+    w = world.World(Game(), 0, (-10.0, -10.0, 10.0), 30, 64)
+    w.build()
+    (folder / '0003232.mmtile').write_bytes(walking_tile())
+    w.walking(folder)
+    who = {'character': 'Ana', 'race': 'Human', 'class': 'Mage', 'level': 60, 'position': [-5, -6, 10], 'facing': math.pi / 2}
+    w.character(who); w.character({**who, 'character': 'Bor', 'facing': None})
+    doc = opened(w.scene.bytes())
+    names = {n['name']: n for n in doc['nodes']}
+    assert doc['asset']['extras']['origin'] == [-10, -10, 10] and doc['nodes'][0]['name'] == 'world'
+    assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters']
+    assert w.count['squares of ground'] == 1 and w.count['characters'] == 2      # the far square is left out
+    assert names['Ana']['translation'] == [5, 4, 0] and near(names['Ana']['rotation'], (0, 0, .7071, .7071)) and names['Ana']['mesh'] == names['Bor']['mesh']
+    assert near(formats.turned(doc['nodes'][0]['rotation'], (1, 2, 3)), (1, 3, -2))
+    square_ = formats.tile(w.game.read('World\\Maps\\Test\\Test_32_32.adt'), False)
+    colour = w.painted(square_.textures, square_.squares[0], 64, False).getpixel((30, 30))
+    assert colour == (200, 100, 50)                                             # the road covers the grass, whatever its own fourth channel says
+
+
+def check_refusals():
+    run = lambda *a: subprocess.run([sys.executable, '-B', TOOLS / 'world/world.py', *a], capture_output=True, text=True)
+    r = run('--map', '0', '--at', '-1,2,3', '--out', str(TOOLS / 'x.glb'))
+    assert r.returncode and 'not into the repository' in r.stderr and not (TOOLS / 'x.glb').exists()
+    assert run().returncode == 2 and run('--map', '0', '--at', '1,2').returncode == 2
+
+
+def main():
+    import tempfile
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_refusals): check()
+    try: import PIL
+    except ImportError: print('world: no Pillow here, the whole scene is not checked')
+    else:
+        with tempfile.TemporaryDirectory() as folder: check_scene(Path(folder))
+    print('world: all checks pass')
+
+
+main()
