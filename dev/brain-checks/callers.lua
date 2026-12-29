@@ -715,6 +715,22 @@ expect(memory.target == W1, "he 32 yards off, the Warder beside us: the Warder",
 base()
 fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
 expect(memory.target == W1, "a dungeon whose row does not say it: the usual order", tostring(memory.target))
+-- One with whom all it called go (Landslide and his Shardlings, Maraudon, 29 December 2026): it first, though each has little left.
+local function mara() base() include("instances").instances.gnomer.last_blow = include("instances").instances.mara.last_blow end
+local function slide(health, x) return foe(LORD, 12203, "Landslide", x or 4, 0, { health = health, max_health = 14500 }) end
+local function shard(g, y, health) return foe(g, 11783, "Theradrim Shardling", 3, y, { health = health or 1848, max_health = 1848 }) end
+mara()
+fight({ slide(12177), shard(W1, 1), shard(W2, -1), shard(SMALL, 3) }, 20, { target = W1 })
+expect(memory.target == LORD and has("all it called go with it"), "Landslide at 84%, three Shardlings: him", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+mara()
+fight({ slide(12177), shard(W1, 1, 300), shard(W2, -1) }, 20, { target = LORD })
+expect(memory.target == LORD, "on him already, one Shardling nearly down: him still", tostring(memory.target))
+mara()
+fight({ slide(12177, 32), shard(W1, 1) }, 20, { target = W1 })
+expect(memory.target == W1, "he 32 yards off, a Shardling beside us: the Shardling", tostring(memory.target))
+mara()
+fight({ shard(W1, 1), shard(W2, -1) }, 20, { target = W1 })
+expect(memory.target == W1, "Shardlings without him: the usual order", tostring(memory.target))
 base()
 include("instances").instances.gnomer.last_blow = "x"
 fight({ lord(8000), warder(W1, 1) }, 20, { target = W1 })
