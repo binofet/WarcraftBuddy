@@ -17,7 +17,9 @@ class Trial(unittest.TestCase):
 
     def test_second_day(self):
         groups = [f"born{n}{s}" for n in range(3, 18) for s in "ah"]
-        gain = {g: 250 if T.half(g, True) == "on" else -250 for g in groups}      # the rule changed over: one half gains it, one loses it
+        # The rule changed over: one half gains it, one loses it. Each group a little different, as groups are: of two values
+        # only, the middle one of nearly every shuffle is the same.
+        gain = {g: (250 if T.half(g, True) == "on" else -250) + 10 * int(g[4:-1]) for g in groups}
         self.assertEqual(T.shuffled(gain, 2000, swap=True)[0], 500)
         self.assertEqual(T.verdict(T.shuffled(gain, 2000, swap=True), (0, 1, 1)), "better: seen towns last")
         self.assertEqual(T.verdict(T.shuffled(gain, 2000), (0, 1, 1)), "worse: the rule stays")      # read without --swap: the wrong way round
