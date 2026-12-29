@@ -435,12 +435,18 @@ function M.consume(obs, full)
 end
 
 -- Buffs on the others, topping up the wounded, water for ourselves.
+-- `full`: up to the mark the leader waits for before a boss or a big pull (M.FULL). `quiet`: nobody fights us, whatever the mark
+-- of combat says; the wounded are mended then too, and nothing else is done. (Paxdan's five, Scholomance, 29 Dec 2026, 11:26:54
+-- to 11:39:18: a fight over, all but the rogue still held in combat by nobody in view. The tank at 3,689 of 4,331, 85.2%: over
+-- the 85 mended to here, under the 90 waited for there, and in combat nothing was mended at all. The healer four yards off with
+-- full mana; one heal sent by hand, and they pulled within fifteen seconds.)
+M.FULL = 0.9
 local GROUP = { ["Power Word: Fortitude"] = "Prayer of Fortitude", ["Arcane Intellect"] = "Arcane Brilliance", ["Mark of the Wild"] = "Gift of the Wild" }
 local GIFTS = { [5] = "Power Word: Fortitude", [8] = "Arcane Intellect", [11] = "Mark of the Wild" }
-function M.care(obs, role)
-  if obs.in_combat then return false end
+function M.care(obs, role, full, quiet)
+  if obs.in_combat and not quiet then return false end
   if role == "healer" and obs.power > obs.max_power * 0.25 then
-    local worst, least = nil, 0.85
+    local worst, least = nil, full and M.FULL or 0.85
     if obs.health / obs.max_health < least then worst, least = obs, obs.health / obs.max_health end
     for _, m in ipairs(obs.party) do
       if m.in_view and not m.dead and m.max_health > 0 and m.distance < 35 and m.health / m.max_health < least then
@@ -454,6 +460,7 @@ function M.care(obs, role)
       end
     end
   end
+  if obs.in_combat then return false end
   local gift = GIFTS[obs.class]
   if gift and M.known(gift) then
     memory.given = memory.given or {}

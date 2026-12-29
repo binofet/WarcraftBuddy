@@ -4115,7 +4115,7 @@ function unready(obs, yards, all, big)
   -- (short_rests, short_rest_deaths on the run line).
   local crowd = full and not big and full_why(obs) == "crowd"
   memory.rest_cut = nil
-  if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
+  if obs.health < obs.max_health * (full and camp.FULL or 0.75) then return "tank hurt" end
   -- The run's first pull waits for everyone in the party who is heard, on
   -- whatever map: one who is neither inside nor near the door is otherwise not
   -- waited for (dgh, SFK 2026-12-23 17:44: the four stood outside, bound for
@@ -8888,7 +8888,7 @@ function follow(obs, foes, role)
     if swim_to_hidden(obs) then return end
     if raise.run(obs) then return end
     if obs.moving and memory.going then memory.going = nil wb.stop() end
-    if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
+    if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role, false, #foes == 0) then combat.upkeep(obs) end
     return
   end
   if orders.phase == "sap" and together then
@@ -8988,7 +8988,7 @@ function follow(obs, foes, role)
     if #foes == 0 and include("lay_stone").step(obs, here, party, say) then memory.branch = "a soulstone for the healer" return end
     -- Before a big pull the leader asks for everything full.
     memory.branch = "drink, care or upkeep"
-    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) then return end
+    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role, boss_near(obs) or orders.full, #foes == 0) then return end
     -- (The inn's binding keeps its place ahead of the tame.)
     if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
     memory.branch = "tame"
