@@ -168,8 +168,9 @@ def verdict(lines, name, parents):
     return None
 
 
-# Class spells have ranks from the first level on; food, drink, opening and the hearthstone have none.
-CAST = re.compile(r"^press \d+ \d+ (.* \(Rank \d+\)) on [0-9a-f]+: launched", re.M)
+# Class spells have ranks from the first level on; food, drink, opening and the hearthstone have none. One of the ten children
+# of 29 Dec cast nothing but a class spell without a rank: 21084, Seal of Righteousness (Maerwyn, a paladin, stopped though well).
+CAST = re.compile(r"^press \d+ (?:\d+ (.* \(Rank \d+\))|21084 (.*)) on [0-9a-f]+: launched", re.M)
 FIRST_SPELL = 300      # seconds from the birth's first line, its two quiet minutes among them: the lead's order of 26 Dec, not measured
 
 
@@ -180,7 +181,7 @@ def casts(name, wait=FIRST_SPELL):
         said = subprocess.run([WB, "ctl", name, "presses", "200"], capture_output=True, text=True).stdout
         found = CAST.search(said)
         if found:
-            print("casts: %s, seen %d s after the birth" % (found[1], time.time() - begun))
+            print("casts: %s, seen %d s after the birth" % (found[1] or found[2], time.time() - begun))
             return
         if time.time() - begun >= wait:
             stop("born, but no spell of its class in %d s; its last presses: %s" % (wait, " | ".join(said.split("\n")[-4:]).strip(" |") or "none"))
