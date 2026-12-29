@@ -804,6 +804,17 @@ local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 11
 -- went to the smith alone; the hunter stood at the Ramparts' door with an
 -- empty quiver). The best the level may use is looked for first.
 local ARROWS = { { 65, 28056 }, { 55, 28053 }, { 40, 11285 }, { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
+-- What a run's worth of the best drink costs one of that level; nil where the price is not known.
+local PACK = 5   -- drinks for one price: all six are sold so (item data, BuyCount)
+function M.drink_cost(level)
+  for _, d in ipairs(DRINKS) do
+    if type(level) == "number" and d[1] <= level then
+      local f = wb.item and wb.item(d[2])
+      local price = type(f) == "table" and tonumber(f.buy_price) or 0
+      return price > 0 and math.ceil((M.run_drinks or 40) / PACK) * price or nil
+    end
+  end
+end
 -- How far from the smith a seller still belongs to the same town. Measured on
 -- the published spawns of the three continents: of 349 smiths with a seller of
 -- something to throw of their own faction within 2,000 yards, 320 have one

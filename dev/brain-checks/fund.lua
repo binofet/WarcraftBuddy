@@ -109,6 +109,16 @@ o = hunter_in(rogue(40000, mine))
 memory.now = o.time decide(o)
 expect(has("funding ragsyn: 200 c in the purse, under the water line; 4800 c"), "lacking water and arrows, 2 silver: the larger need, water",
        table.concat(said, " | "))
+-- 3h. The price of a run's water known: up to that. Gnomeregan: a run's worth, five for 1,000 c at 27.
+mine = setup(990000, 1000)
+wb.item = function(e) return e == 1708 and { buy_price = 1000 } or nil end
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 500000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 d 0 5200 - 0 d")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+local worth = math.ceil(include("camp").run_drinks / 5) * 1000
+expect(worth > 5200 and has(string.format("funding ragsyn: 5200 c in the purse, under the water line; %d c from our 990000 c", worth - 5200)),
+       "water at its price: a run's worth of it, not half a gold", table.concat(said, " | "))
 -- 3g. The richest of a poor five: a third for ammunition, for nothing else.
 mine = setup(7728, 1000)
 on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 p 0 1147 - 0 pd")

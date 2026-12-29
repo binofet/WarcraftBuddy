@@ -112,6 +112,9 @@ function M.home(obs)
   return false
 end
 
+-- The stone is no way there (stone_shop.lua): not at home after all.
+function M.not_home() memory.shop_home = nil end
+
 -- Set down at the dungeon's door in the last three minutes.
 function M.settling(obs, here)
   local t = memory.set_down
