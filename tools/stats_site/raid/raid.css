@@ -1,0 +1,62 @@
+:root { color-scheme: dark; --stone:#14110d; --slab:#211b14; --edge:#5b4a30; --line:#3a2f20; --gold:#e9c46a; --ink:#f1e7d0; --dim:#b8a98a; --faint:#66543a;
+  --serif: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif; --sans: system-ui, -apple-system, "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); font: 15px/1.5 var(--sans); background: var(--stone) radial-gradient(ellipse 90% 520px at 50% 0, #3a2d1b, transparent); background-repeat: no-repeat; }
+a { color: var(--gold); text-underline-offset: .2em; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 20px; padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: .88rem; color: var(--dim); }
+.top nav { display: flex; flex-wrap: wrap; gap: 4px 18px; } .top a { color: var(--dim); text-decoration: none; padding: 6px 0; } .top a:hover, .top a[aria-current] { color: var(--gold); }
+main { width: min(1240px, 100% - 32px); margin: 0 auto; }
+.title { text-align: center; padding: 34px 0 22px; }
+h1 { font: 700 clamp(2rem, 5.4vw, 3.5rem)/1.05 var(--serif); margin: 0 0 8px; color: var(--gold); text-wrap: balance; text-shadow: 0 2px 0 #000; }
+.title p { margin: 0 auto; color: var(--dim); max-width: 64ch; }
+footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16px 24px; }
+.glance { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 16px 20px; margin-bottom: 22px; }
+.glance .line { margin: 0 0 6px; } .glance .line:last-child { margin-bottom: 0; }
+.glance h4, .raids h2 { font: 700 1.05rem/1.2 var(--serif); color: var(--gold); margin: 14px 0 6px; }
+.raids h2 { margin: 0 0 10px; font-size: 1.45rem; }
+.glance ul, .raids ul { margin: 0; padding-left: 20px; } .glance li, .raids li { margin: 2px 0; }
+.raids { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 16px 20px; margin-bottom: 22px; }
+.raid { border-top: 1px solid var(--line); padding: 12px 0; } .raid:first-of-type { border-top: 0; }
+.raid-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.raid-nm { font: 700 1.15rem/1.2 var(--serif); color: var(--ink); }
+.raid-players, .raid-clears { color: var(--dim); font-size: .84rem; }
+.badge { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--edge); border-radius: 3px; padding: 1px 7px; color: var(--dim); }
+.badge.ok { color: #a9cf86; border-color: #3c5a2a; }
+.bossbar { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0 4px; }
+.boss { width: 15px; height: 15px; border: 1px solid var(--edge); border-radius: 2px; background: transparent; }
+.boss.killed { background: var(--gold); border-color: var(--gold); }
+.opt, .closed, .reset { margin: 4px 0 0; color: var(--dim); font-size: .84rem; }
+.closed { color: var(--ink); }
+.rn-h { margin-top: 14px; }
+.party { margin-bottom: 26px; }
+.party-h { font: 700 1.3rem/1.2 var(--serif); color: var(--gold); margin: 0 0 10px; }
+.party-h .count { font-family: var(--sans); font-size: .8rem; color: var(--dim); font-weight: 400; margin-left: 6px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.raider { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 0 0 12px; min-width: 0; overflow: hidden; }
+.raider .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 12px 14px; cursor: pointer; }
+.raider .head[disabled], .raider .head.static { cursor: default; }
+.raider .nm { font: 700 1.25rem/1.1 var(--serif); color: var(--gold); overflow-wrap: anywhere; }
+.raider .cls { font-weight: 600; } .raider .race, .raider .spec, .raider .ilvl { color: var(--dim); font-size: .84rem; }
+.raider .role { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); border: 1px solid var(--edge); border-radius: 3px; padding: 0 6px; }
+.raider .stale { font-size: .74rem; color: #e0a95e; border: 1px solid #5a432a; border-radius: 3px; padding: 0 6px; }
+.raider .toggle { margin-left: auto; color: var(--faint); font-size: .78rem; }
+.raider .body { padding: 10px 14px 0; }
+.raider .trees, .raider .resists { margin: 0 0 6px; font-size: .84rem; }
+.raider .resists { color: #8fb7e8; }
+.raider .gear { list-style: none; margin: 6px 0 0; padding: 0; }
+.raider .gear li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 0; border-top: 1px solid var(--line); font-size: .85rem; align-items: baseline; }
+.raider .gear li:first-child { border-top: 0; }
+.raider .slot { color: var(--dim); min-width: 68px; } .raider .item { font-weight: 600; overflow-wrap: anywhere; } .raider .ilvl { color: var(--dim); }
+.raider .res { color: #8fb7e8; font-size: .78rem; } .raider .worn { color: #a9cf86; font-size: .72rem; border: 1px solid #3c5a2a; border-radius: 3px; padding: 0 5px; }
+.raider .sets { padding: 4px 14px 0; }
+.raider .set { margin: 10px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.raider .rule { margin: 0 0 4px; color: var(--dim); font-size: .8rem; font-style: italic; }
+.raider .set h5 { font: 700 .95rem/1.2 var(--serif); color: var(--ink); margin: 0 0 2px; }
+.raider .set .status { font-family: var(--sans); font-size: .76rem; color: var(--dim); font-weight: 400; }
+.raider .setres { margin: 0 0 4px; color: var(--dim); font-size: .8rem; }
+.extra { margin: 6px 0 0; color: var(--faint); font-size: .76rem; overflow-wrap: anywhere; }
+.extra.inline { display: inline; margin: 0 0 0 6px; }
+.none { color: var(--dim); text-align: center; padding: 20px 0; }
+.q-poor { color: #9d9d9d; } .q-common { color: #ffffff; } .q-uncommon { color: #33e033; } .q-rare { color: #4d9fff; } .q-epic { color: #c07fe8; }
+@media (max-width: 720px) { .cards { grid-template-columns: 1fr; } .raider .slot { min-width: 58px; } }
