@@ -400,4 +400,39 @@ end
 trades.picks = false memory, skills, kept = {}, {}, {}
 trades.step(look(13000), 900)
 expect(not memory.workshop and not (memory.trades.job and memory.trades.job.lesson == "*"), "M.picks off: skinning alone, as before", "")
+
+-- Bandages: with a second stack begun no more are wound, and the cloth is offered; one who has none to offer to keeps it (29 Dec).
+local BANDAGE, GEM = 1251, 818
+ITEMS[BANDAGE], ITEMS[GEM] = { class = 0, subclass = 7, sell_price = 10 }, { class = 3, subclass = 7, sell_price = 100, buy_price = 400 }
+EFFECTS[3275] = { 24 }
+skills = { { id = 129, value = 30, max = 75 } }
+recipes = { { spell = 3275, name = "Linen Bandage", skill = 129, colour = "orange", makes = BANDAGE, reagents = { { item = LINEN, count = 1 } } } }
+local function two() local b = item(BANDAGE, 1) b.guid = "second" return b end
+local function parts_with(tick)
+  memory = {}
+  for t = tick, tick + 80 do trades.step(look(t), 0) end
+  return type(memory.trades) == "table" and memory.trades.stock or {}
+end
+trades.picks, trades.markets = true, true
+for _, c in ipairs({ { { item(BANDAGE, 20), item(LINEN, 9) }, true, "one stack" }, { { item(BANDAGE, 20), two(), item(LINEN, 9) }, false, "two stacks" } }) do
+  held, casts, presses, memory = c[1], {}, {}, {}
+  workshop.step(look(20000 + (c[2] and 0 or 1000)))
+  expect((#casts > 0) == c[2], c[3] .. " of bandages: " .. (c[2] and "wound" or "none wound"), #casts)
+end
+local stock = parts_with(22000)
+expect(stock[LINEN], "two stacks: the cloth is offered", "")
+expect(workshop.materials(look(22100))[LINEN], "without a market it stays ours, not the vendor's", "")
+held = { item(BANDAGE, 20), item(LINEN, 9) }
+expect(workshop.materials(look(22200), true)[LINEN], "one stack: the cloth is ours", "")
+held = { item(GEM, 3) }
+stock = parts_with(23000)
+expect(stock[GEM], "a gem no recipe of ours wants is offered", "")
+
+-- A prize not learnt yet: what was laid by for it is not offered.
+local prize = include("prize")
+local order = prize.order
+prize.order = function() return { spell = 3292, item = 3487, line = 164, also = { [GEM] = 2 } } end
+stock = parts_with(24000)
+expect(not stock[GEM], "laid by for the prize: not offered", "")
+prize.order = order
 if bad > 0 then error("failed: " .. bad) end
