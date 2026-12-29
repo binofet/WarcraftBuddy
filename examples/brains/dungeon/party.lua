@@ -7549,11 +7549,18 @@ function shopping(obs)
   -- as we are. Nobody waits on an answer longer than that.
   -- Nor is it walked with our healer far off (whole.lua): home by the stone
   -- where one can be used, else we wait here for them.
-  local gone, gone_yards
+  -- And by the stone only where it takes all five to one place on this land (stone_shop.lua).
+  local gone, gone_yards, apart
   if (not place or field.gap(obs, place) > 60) and include("whole").just_placed(obs.time) or
      (not place or field.gap(obs, place) > 600) and include("ask").settling(obs, here) then
     memory.shop_far, memory.healer_out = nil, obs.tick   -- a wait, as for a healer far off
     return nil
+  end
+  if not march and not party.raid and not party.escort and not party.once then
+    apart = include("stone_shop").no(obs, { party = party, me = me, out = here.outside, holdings = camp.holdings, now = memory.now or 0, tell_all = tell_all },
+                                     not place or field.gap(obs, place) > 600 or type(memory.shop_home) == "table")
+    if apart == "wait" then return nil end
+    if apart then include("ask").not_home() end   -- no round "in our own town" either
   end
   if place and field.gap(obs, place) > 60 and not party.raid and not party.escort and not party.once then
     local stone = false
@@ -7561,13 +7568,13 @@ function shopping(obs)
     local ok, cd = pcall(wb.cooldown, 8690)
     local st, hm, hx, hy = memory.home_by, wb.home()
     if ok and type(cd) == "number" and cd > 0 and not (type(st) == "table" and not st.failed) or type(st) == "table" and st.failed or
-       type(hx) == "number" and type(hy) == "number" and hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200 then stone = false end
+       type(hx) == "number" and type(hy) == "number" and hm == obs.map and (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200 or apart then stone = false end
     gone, gone_yards = include("whole").healer_far(obs, party, me, stone, say)
     if gone and not stone then memory.shop_far, memory.healer_out = nil, obs.tick return nil end
   end
   local unraised = raiseless(obs)
   local home = not march and include("ask").home(obs)
-  local bare = not march and not party.raid and not party.escort and not party.once and not home and include("ammo_home").step(obs, kinds, place, memory.shop_far)
+  local bare = not march and not party.raid and not party.escort and not party.once and not home and not apart and include("ammo_home").step(obs, kinds, place, memory.shop_far)
   home = home or bare
   if not place or gone or home or field.gap(obs, place) > 600 then
     local f = memory.shop_far
@@ -7590,7 +7597,8 @@ function shopping(obs)
         -- Scarlet Monastery: "the nearest smith is 2019 yards off and a
         -- whole way leads there: walked", into the Western Plaguelands'
         -- level 50s; four dead by 10:40:40.)
-        if f.way == "whole" and field.gap(obs, place) > 1500 then
+        -- Where the stone is no way home, walked all the same: what stands on it is asked below.
+        if f.way == "whole" and field.gap(obs, place) > 1500 and not apart then
           f.way = "none"
           say(obs, string.format("the nearest smith is %.0f yards off: too far to walk for a shop round, whole way or not", field.gap(obs, place)))
         end
@@ -7611,7 +7619,11 @@ function shopping(obs)
       table.sort(who)
       local lack = #who > 0 and table.concat(who, " ") or "?"
       local what = gone and string.format("%s is %.0f yards off", gone, gone_yards) or bare and "nobody sells ammunition by the nearest smith or near us" or home and "not to be had in this town" or place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
-      if f.stone == nil then
+      if f.stone == nil and apart then
+        f.stone = obs.tick
+        memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0, failed = true }
+        say(obs, string.format("%s, and not home by the hearthstone: %s; lacking %s", what, apart, lack))
+      elseif f.stone == nil then
         f.stone = obs.tick
         memory.home_by = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
         say(obs, string.format("%s: home by the hearthstone to shop, all five; lacking %s", what, lack))
@@ -9139,7 +9151,10 @@ end
 -- lacks what the run needs and has under its line is funded up to it, by
 -- the richest, a third of that purse at most. The lines, in copper: water
 -- 50 silver, ammunition 45 silver (3000 arrows), the healer's mana potions
--- 2 gold, repairs 1 gold.
+-- 2 gold, repairs 1 gold. The water's is only for where the price is not known:
+-- else a run's worth at its price. (Sornus, 29 Dec 2026: at 45 a drink is 8 silver, a run in Maraudon
+-- 100 of them; over the line of half a gold, bought 77 of 200 and was dry after 44 fights,
+-- with 99 gold in the leader's purse.)
 local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE, FUND_POOR = 6000, 10000, 30000, 20000, 4000
 local LACK_LINE = { d = 5000, a = 4500, p = POTION_PURSE, b = 10000 }
 local fund   -- with `LACK_WORD`, which only it uses, in a block of their own: Lua allows this file 200 local names
@@ -9193,6 +9208,10 @@ function fund(obs)
       if mine >= FUND_KEEP and p.role == "healer" and p.money < FUND_LINE then need = FUND_GIFT end
       local lacks = type(p.lacks) == "string" and p.lacks or type(p.short) == "string" and p.short or ""
       for k, l in pairs(LACK_LINE) do
+        if k == "d" then   -- what a run's drink costs one of that level, where the item data tell it
+          local m = member(obs, name)
+          l = m and camp.drink_cost(m.level) or l
+        end
         if (k == "a" or mine >= FUND_KEEP) and string.find(lacks, k, 1, true) and (k ~= "p" or p.role == "healer") and p.money < l and l - p.money > need then
           need, line = l - p.money, LACK_WORD[k]
         end
