@@ -7,6 +7,9 @@
 --   exit     a point inside the portal on the way out
 --   stops    where to go, in order. `boss` is the creature whose death (or
 --            absence) finishes the stop.
+--   levels   whom it suits; with them the residents' board has a row for it by
+--            itself (world/dungeon_rows.lua). `quests`: whoever holds one of them
+--            is asked first. `team = "raid"`: the raid team's alone, no row
 local M = {}
 
 M.instances = {
@@ -176,7 +179,8 @@ M.instances.rfd = {
 -- lives in the water there. What stands inside is 42 to 46, the bosses 44 to
 -- 48. Left out: Meshlok, who is rare. Not walked by a party yet.
 M.instances.mara = {
-  levels = { 45, 52 },
+  levels = { 45, 54 },   -- at 56 its lower bosses, of 44, give nothing any more
+  quests = { 7028, 7029, 7041, 7044, 7064, 7065, 7067, 7068, 7070 },
   name = "Maraudon", map = 349,
   outside = { map = 1, door = { x = -1482.0, y = 2617.6, z = 75.7 }, meet = { x = -1461.0, y = 2614.0, z = 76.5 }, unchecked = true },
   -- Of ours of 45 to 54 seventy stood in the Eastern Kingdoms and nine on Kalimdor (28 Dec, 23:10): over by the ship
@@ -665,6 +669,7 @@ M.instances.ubrs = {
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
 -- Blackwood (event), Marduk Blackpool and Vectus (not written).
 M.instances.scholo = {
+  team = "raid",   -- opened by the owner to the raid team only (27 Dec), as both Spires, which have no levels here
   without = { alliance = "Marduk Blackpool and Vectus", horde = "Marduk Blackpool and Vectus" },   -- not written (next.lua)
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,

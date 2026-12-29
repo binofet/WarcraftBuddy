@@ -6,6 +6,9 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local MEET, AT, BOSS = { x = -4804, y = -3711 }, { x = -4758, y = -4189.1 }, 1210
 local all, order, boards, foes, t, clock
+-- Been in every dungeon once, unless a scene says otherwise (`eager`, or its own `been`): only a quest calls.
+local BEEN = {}
+for key in pairs(assert(loadfile(BRAINS .. "/dungeon/instances.lua"))().instances) do BEEN[key] = true end
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
 local function enter(c)               -- the globals are this character's from here on
@@ -34,7 +37,7 @@ local function add(name, class, level, x, y, more)
     invite = function(n) local o = all[n] if o and not o.group and not o.gone then o.asked_by = c end end,
     accept_invite = function() c.accepts = true end, decline_invite = function() c.accepts = false end,
     leave_party = function() leave(c) end,
-    kept = function() return copy(c.file or {}) end, keep = function(k) c.file, c.writes = client.kept(k), (c.writes or 0) + 1 end }
+    kept = function() local k = copy(c.file or {}) if k.been == nil and not c.eager then k.been = copy(BEEN) end return k end, keep = function(k) c.file, c.writes = client.kept(k), (c.writes or 0) + 1 end }
   c.mail = {}
   c.inc.errands = { sell = function(o, _, reach, places) return c.sell ~= nil and c.sell(o, reach, places) or false end, junk = function(_, i) return i.junk == true end }
   c.inc.quest = { keep = function() return {} end }
@@ -359,10 +362,12 @@ expect(#comes_out(2, true, -10653, 1167) == 0, "out where they met, as at Ragefi
 for _, case in ipairs({ { "no shield", function(l) l[2].noshield = true end }, { "no Taunt", function(l) l[2].notaunt = true end },
                         { "a mage without water", function(l) l[3].dry = true end }, { "a paladin is no tank", function(l) l[2].class = 2 end },
                         { "no priest", function(l) l[1].class = 7 l[1].holds = true end }, { "four only", function(l) l[5].gone = true end },
-                        { "nobody with the quest", function(l) for _, c in ipairs(l) do c.holds = false end end } }) do
+                        { "nobody with the quest, and all have been in", function(l) for _, c in ipairs(l) do c.holds, c.file = false, { been = { dm = true } } end end } }) do
   deadmines(case[2])
   expect(#runs == 0, case[1] .. ": no run", runs[1])
 end
+deadmines(function(l) for _, c in ipairs(l) do c.holds, c.eager = false, true end end)
+expect(#runs == 5, "nobody with the quest, none has been in: all the same", #runs)
 -- Two priests: the one who holds the quest goes, though farther off and later on the board.
 for _, near_calls in ipairs({ false, true }) do
   local late
@@ -380,7 +385,7 @@ expect(#runs == 5, "no warrior with the quest: one comes as a guest", #runs)
 l = deadmines(function(l) for i = 1, 4 do l[i].holds = false end end)
 expect(#runs == 5, "one with the quest, four guests of four classes", #runs)
 expect(say(l[2]):find("a guest for the Deadmines, with none of its quests: our run no. 1", 1, true) and not say(l[5]):find("a guest", 1, true), "said by a guest, not by the one with the quest", say(l[2]))
-deadmines(function(l) l[2].holds, l[2].noshield = false, true l[2].money = 99999 l[2].wb.sellers = function() error("asked for a shield") end end)
+deadmines(function(l) l[2].holds, l[2].noshield, l[2].file = false, true, { been = { dm = true } } l[2].money = 99999 l[2].wb.sellers = function() error("asked for a shield") end end)
 expect(#runs == 0, "a warrior who is a guest and has no shield: no run, and none bought", runs[1])
 deadmines(function(l) l[4].holds = false five("Fay", 9, -9000, 1000) end)
 expect(tostring(runs[1]):find("fay", 1, true) and not tostring(runs[1]):find("dot", 1, true), "a sixth with the quest goes before a guest who is nearer", runs[1])
@@ -512,38 +517,89 @@ do
   over({ 1049, 1049, 1049, 1049, 1049 }, 32, function(l) for _, c in ipairs(l) do c.race = 1 end end)
   expect(#runs == 0, "the Horde's quest calls nobody of the Alliance", runs[1])
 end
--- Maraudon: nobody holds its quest, and a five goes all the same, each once.
+-- The rows made from instances.lua (dungeon_rows.lua): nobody holds a quest, and a five goes all the same, each once.
 do
-  local BRILL, SW = { x = 2269, y = 244 }, { x = -8867.8, y = 673.7 }
-  local function mara(race, at, level, change)
-    return cavern(race, at.x, at.y, { 1, 1, 1, 1, 1 }, function(l) for _, c in ipairs(l) do c.map, c.level = 0, level end if change then change(l) end end)
+  local BRILL, SW, ORG = { x = 2269, y = 244 }, { x = -8867.8, y = 673.7 }, { x = 1633.9, y = -4439.4 }
+  -- As the client lists them: innkeepers of the map we stand on that are not our enemies, the other side's among them.
+  local INNS = { [0] = { { 5688, 2269, 244, 34 }, { 6741, 1633.9, 240.2, -43 }, { 6740, -8867.8, 673.7, 98 }, { 2388, -5.2, -942.3, 57 }, { 2352, -857.1, -570.8, 11 } },
+                 [1] = { { 6929, 1633.9, -4439.4, 16 }, { 7733, -7159, -3841.6, 9 }, { 11106, -1595, 3145, 47 } } }
+  local whole, hot = true, nil
+  local function eager(race, map, at, level, change)
+    return cavern(race, at.x, at.y, { 1, 1, 1, 1, 1 }, function(l)
+      for _, c in ipairs(l) do
+        c.map, c.level, c.eager = map, level, true
+        c.wb.services = function(flag)
+          local out = {}
+          for _, n in ipairs(flag == 0x10000 and INNS[c.map] or {}) do out[#out + 1] = { entry = n[1], x = n[2], y = n[3], z = n[4], distance = flat(c, { x = n[2], y = n[3] }) } end
+          table.sort(out, function(a, b) return a.distance < b.distance end)
+          return out
+        end
+        c.wb.path_from = function() c.asked = (c.asked or 0) + 1 if c.asked == 1 then return nil, "planning" end return { points = {}, length = 1, partial = not whole } end
+        c.inc.travel = setmetatable({ hottest = function() if hot then return 1, 1, hot end end }, { __index = include("travel") })
+      end
+      if change then change(l) end
+    end)
   end
-  local l = mara(2, BRILL, 47)
-  expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve mara", 1, true), "Maraudon: the Horde's five at Brill, none with a quest", tostring(runs[1]) .. " " .. say(l[1]))
-  for _, c in ipairs(l) do expect(flat(c, BRILL) < 20, c.name .. " came to Brill", c.x .. " " .. c.y) end
-  mara(1, SW, 47)
-  expect(#runs == 5 and tostring(runs[1]):find("mara", 1, true), "the Alliance's in Stormwind", tostring(runs[1]))
-  mara(1, SW, 47, function(l) l[3].race = 2 end)
+  local l = eager(2, 0, BRILL, 47)
+  expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve mara", 1, true), "Maraudon from over the sea: the Horde's five, none with a quest", tostring(runs[1]) .. " " .. say(l[1]))
+  for _, c in ipairs(l) do expect(flat(c, { x = 1633.9, y = 240.2 }) < 20, c.name .. " came to the Undercity, by the zeppelin", c.x .. " " .. c.y) end
+  eager(1, 0, SW, 47)
+  expect(#runs == 5 and tostring(runs[1]):find("mara", 1, true), "the Alliance's in Stormwind, by the ship", tostring(runs[1]))
+  eager(1, 0, SW, 47, function(l) l[3].race = 2 end)
   expect(#runs == 0, "never the two sides mixed", runs[1])
-  mara(2, BRILL, 44)
-  expect(#runs == 0, "nobody of 44", runs[1])
-  mara(2, BRILL, 55)
-  expect(#runs == 0, "nobody of 55", runs[1])
-  mara(2, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = { mara = true } } end end)
+  l = eager(2, 1, { x = -7100, y = -3800 }, 43)
+  expect(#runs == 5 and tostring(runs[1]):find(" zf", 1, true) and flat(l[2], { x = -7159, y = -3841.6 }) < 20, "Zul'Farrak, at Gadgetzan: a row by existing", tostring(runs[1]) .. " " .. say(l[1]))
+  hot = 57 l = eager(2, 1, { x = -7100, y = -3800 }, 43)
+  expect(#runs == 0 and table.concat({ say(l[1]), say(l[2]), say(l[3]), say(l[4]), say(l[5]) }):find("ground of level 57 on the way", 1, true), "ground too high on the way in: nobody is called, and it is said", runs[1])
+  hot, whole = nil, false eager(2, 1, { x = -7100, y = -3800 }, 43)
+  expect(#runs == 0, "no whole way in: nobody", runs[1])
+  whole = true
+  -- The Armory's door wants the Scarlet Key: one who has it calls.
+  local function armory(change) return eager(2, 0, BRILL, 41, change) end
+  armory()
+  expect(not tostring(runs[1]):find("smarm", 1, true) and not tostring(runs[1]):find("smcath", 1, true), "no key: neither the Armory nor the Cathedral", runs[1])
+  armory(function(l) l[4].bags = { { entry = 7146, count = 1 } } end)
+  expect(#runs == 5 and tostring(runs[1]):find("smcath", 1, true), "one has the key: the Cathedral", runs[1])
+  eager(2, 0, BRILL, 59)
+  expect(not tostring(runs[1]):find("scholo", 1, true), "Scholomance is the raid team's", runs[1])
+  eager(2, 0, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = { mara = true } } end end)
   expect(#runs == 0, "all have been in: no five calls itself", runs[1])
-  mara(2, BRILL, 47, function(l) for i = 1, 4 do l[i].file = { been = { mara = true } } end end)
+  eager(2, 0, BRILL, 47, function(l) for i = 1, 4 do l[i].file = { been = { mara = true } } end end)
   expect(#runs == 5, "one has not been in: the others come along", #runs)
-  mara(2, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = 7 } end end)
+  eager(2, 0, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = 7 } end end)
   expect(#runs == 5, "kept in another shape: as if never in", #runs)
-  -- Back from it: kept, if it was inside.
+  eager(2, 0, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = { mara = 47 } } end end)
+  expect(#runs == 0, "did not get in at this level: not again before the next", runs[1])
+  eager(2, 0, BRILL, 48, function(l) for _, c in ipairs(l) do c.file = { been = { mara = 47 } } end end)
+  expect(#runs == 5, "at the next: again", #runs)
+  -- Back from it: kept, if it was inside; else the level.
   for _, inside in ipairs({ true, false }) do
-    l = mara(2, BRILL, 47, function(l)
+    l = eager(2, 0, BRILL, 47, function(l)
       for _, c in ipairs(l) do c.inc["dungeon/chance"].last = function() return { key = "mara", why = "three wipes", done = false, bosses = 0, inside = inside } end end
     end)
     run(4)
     local n = 0
-    for _, c in ipairs(l) do local k = c.file and c.file.been if type(k) == "table" and k.mara then n = n + 1 end end
-    expect(n == (inside and 5 or 0), inside and "back from inside: kept by all five" or "given up on the way: may go again", n)
+    for _, c in ipairs(l) do local k = c.file and c.file.been if type(k) == "table" and k.mara == (inside or 47) then n = n + 1 end end
+    expect(n == 5, inside and "back from inside: kept by all five" or "given up on the way: its level kept by all five", n)
+  end
+  -- No two rows of one dungeon and side but by land, and no hand row lost its place.
+  enter(l[1])
+  local seen, all_rows = {}, include("dungeon/instances").instances
+  for id, w in pairs(include("company").OPEN) do
+    if w.dungeon and not w.journey and not w.march then
+      for _, side in ipairs({ "alliance", "horde" }) do
+        if w.side == "both" or w.side == side then
+          local k = w.dungeon .. side .. (w.over and " over" or "")
+          expect(not seen[k], k .. ": one row", tostring(seen[k]) .. " and " .. id)
+          seen[k] = id
+        end
+      end
+    end
+  end
+  for key, row in pairs(all_rows) do
+    if row.levels and row.outside and not row.outside.cut_off and not row.team then
+      for _, side in ipairs(row.land and { row.land } or { "alliance", "horde" }) do expect(seen[key .. side], key .. ": a row for the " .. side) end
+    end
   end
 end
 l = stockade({ 386, 377, 388, 387, 391 })
