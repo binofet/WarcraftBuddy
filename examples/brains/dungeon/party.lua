@@ -2896,7 +2896,9 @@ local function off_planted(obs, after)
   end
   local ux, uy = ax / a, ay / a
   local best, best_dot
-  if #idle > 0 then
+  -- The tank stays where his healer sees him (step_off.lua).
+  local healer, spots = leading and not after and include("step_off").healer(obs) or nil, {}
+  if #idle > 0 or healer then
     for i = 0, 7 do
       local t = i * math.pi / 4
       local cx, cy = ux * math.cos(t) - uy * math.sin(t), ux * math.sin(t) + uy * math.cos(t)
@@ -2909,7 +2911,9 @@ local function off_planted(obs, after)
       end
       local dot = cx * ux + cy * uy
       if ok and (not best_dot or dot > best_dot) then best, best_dot = spot, dot end
+      if ok then spot.dot = dot spots[#spots + 1] = spot end
     end
+    best = healer and include("step_off").pick(obs, spots, healer, step) or best
   end
   include("mines").free = true
   go(obs, best or { x = obs.x + ux * step, y = obs.y + uy * step, z = obs.z }, "off the planted")
