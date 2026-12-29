@@ -468,8 +468,9 @@ end
 -- What our recipes go through is not sold on the way, while there is room; what we paid a vendor for, not at all while it
 -- is of use (27 Dec: enchanters sold him the rod and the wood they had bought, and bought them again). And who goes to
 -- the auction house takes other materials there, not to a vendor: of 25 lots in the first half hour none was a material.
+local GEM = 3
 function keep_materials(obs, t)
-  local all, roomy, now = workshop.materials(obs), (obs.free_slots or 0) > 4, {}
+  local all, roomy, now = workshop.materials(obs, M.markets), (obs.free_slots or 0) > 4, {}
   t.paid = type(t.paid) == "table" and t.paid or {}
   -- Of what we broke up too, however full the bags: a vendor had the first three pigments twenty seconds after the milling.
   for item in pairs(workshop.bits()) do if all[tonumber(item)] then t.paid[tonumber(item)] = true end end
@@ -479,7 +480,8 @@ function keep_materials(obs, t)
   if roomy and M.markets then
     for _, i in ipairs(obs.held or wb.items and wb.items() or obs.items or {}) do
       local f = not i.worn and not now[i.entry] and wb.item(i.entry)
-      if f and f.class == 7 and (f.buy_price or 0) > (f.sell_price or 0) then stock[i.entry] = true end
+      -- Gems are a class of their own: 108 newcomers held Tigerseye and none offered it (29 Dec).
+      if f and (f.class == 7 or f.class == GEM) and (f.buy_price or 0) > (f.sell_price or 0) then stock[i.entry] = true end
     end
   end
   for item in pairs(type(t.stock) == "table" and t.stock or {}) do if not stock[item] and not now[item] then t.keep[item] = nil end end
