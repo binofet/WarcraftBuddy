@@ -58,6 +58,7 @@ local function store()
   end
   s.bad, s.later = s.bad or {}, s.later or {}            -- an older store may lack them
   s.stat = s.stat or { casts = 0, bites = 0, things = 0 }
+  s.went, s.experience = s.went or {}, s.experience or {}   -- where this one has fished, and what it pulled in there
   return s
 end
 local function keep(s)
@@ -374,12 +375,20 @@ end
 
 local BOARD = "fishing"
 
+-- Lower is better: a water another is standing at now, then one too hard for me yet, then one I have been to, then the
+-- nearest. The board tells where the others have been; this one's own memory tells where it has been and what it pulled.
+local function rank_less(a, b)
+  for i = 1, 4 do if a[i] ~= b[i] then return a[i] < b[i] end end
+  return false
+end
+
 -- What was caught, and where, goes on a board all the fishermen can read, so the
 -- next one need not search: it takes a water already known to hold fish.
 local function known_water(obs, s, o)
   if not wb.posters then return nil end
   local limit = o.near or FAR
-  local best, best_d
+  local skill = level() or 0
+  local best, best_rank
   for _, name in ipairs(wb.posters(BOARD) or {}) do
     local note = {}
     if wb.posted then note = wb.posted(BOARD, name) or {} end
@@ -388,7 +397,17 @@ local function known_water(obs, s, o)
       and not waits(s, obs, "water " .. (w.key or ""))
       and not (o.safe and not o.safe(w)) then
       local d = apart(obs, w)
-      if d <= limit and (not best_d or d < best_d) then best, best_d = w, d end
+      if d <= limit then
+        local wk = w.key or ""
+        local ex = s.experience[wk] and s.experience[wk][skill]
+        local rank = {
+          (name ~= (wb.name or "") and note.at and obs.time - note.at < M.SPELL) and 1 or 0,   -- another is standing there now
+          (ex and ex.fish + ex.junk > 0 and ex.junk >= ex.fish) and 1 or 0,                    -- too hard for me here yet
+          s.went[wk] and 1 or 0,                                                               -- this one has been here
+          d,
+        }
+        if not best_rank or rank_less(rank, best_rank) then best, best_rank = w, rank end
+      end
     end
   end
   return best
@@ -422,9 +441,13 @@ local function find_water(obs, s, o)
     for down = 0, 20, 2.5 do
       local depth, top = wb.water(x, y, ws.z - down)
       if type(depth) == "number" then
-        ws.found = { x = x, y = y, z = top or ws.z - down, map = obs.map, far = ring * 4, key = string.format("%.0f %.0f", x, y) }
-        say(string.format("water %d yd off at %.0f %.0f, found by looking round", ring * 4, x, y))
-        return ws.found
+        local key = string.format("%.0f %.0f", x, y)
+        if not waits(s, obs, "water " .. key) then        -- a water waited out is passed by, as known_water passes it
+          ws.found = { x = x, y = y, z = top or ws.z - down, map = obs.map, far = ring * 4, key = key }
+          say(string.format("water %d yd off at %.0f %.0f, found by looking round", ring * 4, x, y))
+          return ws.found
+        end
+        break
       end
     end
   end
@@ -471,6 +494,7 @@ local function line(obs, s)
     if s.line ~= b.guid then
       s.line, s.out = b.guid, obs.tick
       if s.spot then s.spot.fails, s.spot.held = 0, true end
+      if s.water then s.went[s.water.key or ""] = obs.tick end   -- this one has been to this water
       show(obs, s)
       say(string.format("the line is out, %.0f yd off", apart(obs, b)))
     end
@@ -487,8 +511,23 @@ local function line(obs, s)
     local skill, most = level()
     local caught = gained(obs, s)
     say(string.format("caught %s; skill %d of %d, line %d", caught, skill or 0, most, s.stat.casts))
-    if s.water and wb.post then                       -- this water and its catch go on the board for the next fisherman
-      wb.post(BOARD, { water = { x = s.water.x, y = s.water.y, z = s.water.z, map = s.water.map, key = s.water.key }, caught = caught })
+    if s.water then
+      local wk = s.water.key or ""
+      local ex = s.experience
+      local e = ex[wk]
+      if not e then e = {} ex[wk] = e end
+      local sk = skill or 0
+      local rec = e[sk]
+      if not rec then rec = { fish = 0, junk = 0 } e[sk] = rec end
+      if caught == "nothing" then                     -- a fish that got away, or nothing at all: too hard for me here yet
+        rec.junk = rec.junk + 1
+        later(s, obs, "water " .. wk, 60, "nothing caught there")   -- and this water is left alone for a while
+      else
+        rec.fish = rec.fish + 1
+      end
+      if wb.post then                                 -- this water and its catch go on the board for the next fisherman
+        wb.post(BOARD, { water = { x = s.water.x, y = s.water.y, z = s.water.z, map = s.water.map, key = s.water.key }, caught = caught, at = obs.time })
+      end
     end
     s.pulled, s.line = nil, nil
     if s.watched then
