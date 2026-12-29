@@ -32,6 +32,8 @@ jobs:
         run: python3 -B dev/test_stats_publish.py
       - name: The game world round a character, on made-up client files
         run: python3 -B dev/test_world.py
+      - name: That world as a tile for the studio's table, and the orders for it
+        run: python3 -B dev/test_table.py
       - name: Check party banter on a made-up party, log and model
         run: python3 -B dev/test_banter.py
       - name: Check talk that follows the camera on made-up cameras, clients and a model
