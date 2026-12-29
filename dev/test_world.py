@@ -6,7 +6,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent / 'tools'
 sys.path[:0] = [str(TOOLS / 'world'), str(TOOLS / 'portraits')]
-import formats, gltf, light, world
+import formats, gltf, light, live, world
 from formats import MIDDLE, SQUARE, STEP
 
 near = lambda a, b, by=1e-3: all(abs(x - y) <= by for x, y in zip(a, b))
@@ -159,6 +159,34 @@ class Game:
         return self.files[name]
 
 
+def batch(number, *records, snapshot=False, now=5000):
+    out = struct.pack('<I2HIQ', live.BUS, 48, 0, 0, 1) + struct.pack('<I2H2I3Q', live.BATCH, 1, int(snapshot), number, 0, 1, now, 0)
+    return out + b''.join(struct.pack('<2HI2Q', kind, 0, 24 + len(data), now, guid) + data for kind, guid, data in records)
+
+
+def being(at, fields, path=None, auras=0):
+    data = struct.pack('<2B3H', 4, 3 if path else 1, auras, len(fields), 0) + struct.pack('<I4f2f3I', 0, *at, 1.5, 7, 2.5, 0, 0, 0)
+    return data + (path or b'') + bytes(24 * auras) + b''.join(struct.pack('<HI', *f) for f in fields.items())
+
+
+def check_live():
+    """The spectator stream as src/spectator/spectator.cpp writes it: a snapshot in two parts, then changes, then one that got lost."""
+    way = struct.pack('<4I', 0, 4000, 1000, 3) + struct.pack('<9f', 0, 0, 0, 10, 0, 0, 10, 10, 0)
+    worn = {live.RACE_CLASS: 0x00020106, live.GENDER: 0x101, live.SKIN: 0x04030201, live.BEARD: 0x01020005, live.WORN: 22267, live.WORN + 30: 24069, live.WORN + 4: 0}
+    v = live.View()
+    v.take(batch(7, (live.BEGIN, 1, struct.pack('<I', 2)), (live.ENTITY, 1, being((1, 2, 3), worn, auras=2)), snapshot=True))
+    assert not v.whole
+    v.take(batch(7, (live.ENTITY, 2, being((0, 0, 0), {}, way)), (live.END, 1, struct.pack('<I', 2)), snapshot=True))
+    ana, bor = v.beings[1], v.beings[2]
+    assert v.whole and ana.place(v.now) == ((1, 2, 3), 1.5)
+    assert ana.look() == (1, 1, 2, 3, 4, 5) and ana.worn() == {'head': 22267, 'main_hand': 24069}      # a druid in another shape too
+    assert bor.place(5000) == ((5, 0, 0), 0) and near(bor.place(7000)[0], (10, 5, 0)) and near((bor.place(9999)[1],), (math.pi / 2,))
+    v.take(batch(7, (live.VALUES, 1, struct.pack('<2HHI', 1, 0, live.WORN, 5)), (live.MOVE, 2, struct.pack('<I4fB3x', 0, 4, 5, 6, .5, 0)), (live.DESTROY, 9, b'')))
+    assert ana.worn()['head'] == 5 and bor.place(6000) == ((4, 5, 6), .5) and not v.lost
+    v.take(batch(9, (live.DESTROY, 1, b'')))
+    assert v.lost and list(v.beings) == [2]
+
+
 class Tables:
     """Light of a map (its own, 1) and of a place in it (2): the first black, the second white; and a sun that changes between 6 and 18."""
     def raw(self, table):
@@ -191,14 +219,26 @@ def check_scene(folder):
     w.walking(folder)
     who = {'character': 'Ana', 'race': 'Human', 'class': 'Mage', 'level': 60, 'position': [-5, -6, 10], 'facing': math.pi / 2}
     w.character(who); w.character({**who, 'character': 'Bor', 'facing': None})
+    from PIL import Image
+    import base64, io
+    to = io.BytesIO(); Image.new('RGB', (4, 4), (9, 9, 9)).save(to, 'PNG')
+    part = {'name': 'body', 'verts': [[0, 0, 0], [1, 0, 0], [0, 1, 0]], 'normals': [[0, 0, 2]] * 3, 'uv': [[0, 0]] * 3, 'tris': [[0, 1, 2]], 'blend': 0, 'mirror': False,
+            'seen': 1, 'colour': [1, 1, 1], 'texture': 'data:image/png;base64,' + base64.b64encode(to.getvalue()).decode()}
+    asked = []
+    w.dresser = types.SimpleNamespace(dress=lambda *a: asked.append(a) or {'parts': [part, {**part, 'mirror': True}, {**part, 'blend': 2}]})
+    sys.modules['dress'] = types.SimpleNamespace()
+    cid = live.Being(live.PLAYER); cid.fields = {live.WORN: 22267, live.SCALE: 0x40000000}
+    w.character({**who, 'character': 'Cid'}, cid); w.character({**who, 'character': 'Dag'}, cid)
     doc = opened(w.scene.bytes())
     pond = next(m for m in doc['meshes'] if m['name'].startswith('water'))
     assert 'COLOR_0' in pond['primitives'][0]['attributes']
     names = {n['name']: n for n in doc['nodes']}
     assert doc['asset']['extras']['origin'] == [-10, -10, 10] and doc['nodes'][0]['name'] == 'world'
     assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters']
-    assert w.count['squares of ground'] == 1 and w.count['characters'] == 2      # the far square is left out
+    assert w.count['squares of ground'] == 1 and w.count['characters'] == 4      # the far square is left out
     assert names['Ana']['translation'] == [5, 4, 0] and near(names['Ana']['rotation'], (0, 0, .7071, .7071)) and names['Ana']['mesh'] == names['Bor']['mesh']
+    assert asked == [('Human', {'head': 22267}, (0,) * 6)] and names['Cid']['mesh'] == names['Dag']['mesh'] and names['Cid']['scale'] == [2] * 3
+    assert len(doc['meshes'][names['Cid']['mesh']]['primitives']) == 2
     assert near(formats.turned(doc['nodes'][0]['rotation'], (1, 2, 3)), (1, 3, -2))
     square_ = formats.tile(w.game.read('World\\Maps\\Test\\Test_32_32.adt'), False)
     colour = w.painted(square_.textures, square_.squares[0], 64, False).getpixel((30, 30))
@@ -214,7 +254,7 @@ def check_refusals():
 
 def main():
     import tempfile
-    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_light, check_refusals): check()
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_light, check_live, check_refusals): check()
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:
