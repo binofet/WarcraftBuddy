@@ -315,6 +315,56 @@ def check_following(folder):
     asyncio.run(play())
 
 
+def tiny_model():
+    """Two bones: the first rises half a yard and is back in a second while it walks, the second turns a quarter while it stands and has a round of its own when it stretches."""
+    m = bytearray(0x130)
+    def put(data): at = len(m); m.extend(data); return at
+    def many(at, n, data): struct.pack_into('<II', m, at, n, put(data))
+    def track(kind, turn, keys, form):                                          # keys: for each movement its times and values
+        rows = [(len(t), put(struct.pack(f'<{len(t)}I', *t)), put(b''.join(struct.pack('<' + form, *v) for v in vs))) for t, vs in keys]
+        return struct.pack('<Hh', kind, turn) + b''.join(struct.pack('<II', len(rows), put(b''.join(struct.pack('<II', r[0], r[k]) for r in rows))) for k in (1, 2))
+    many(0x14, 1, struct.pack('<I', 400))
+    row = lambda number, long, speed, flags, same: struct.pack('<HHIfI', number, 0, long, speed, flags) + bytes(44) + struct.pack('<hH', -1, same)
+    many(0x1C, 4, row(0, 2000, 0, 0x20, 0) + row(4, 1000, 2.5, 0x20, 1) + row(5, 700, 7, 0x60, 1) + row(15, 1, 0, 0, 3))      # runs as it walks
+    none = [((), ())] * 2
+    half = 32767, 32767, -9598, -9598                                           # a quarter turn round z, as the file packs it
+    bones = [struct.pack('<iIhHI', -1, 0, -1, 0, 0) + track(1, -1, [((), ()), ((0, 500, 1000), ((0, 0, 0), (0, 0, .5), (0, 0, 0)))], '3f') + track(0, -1, none, '4h') + track(0, -1, none, '3f') + struct.pack('<3f', 0, 0, 1),
+             struct.pack('<iIhHI', 9, 0, 0, 0, 0) + track(0, -1, none, '3f') + track(1, -1, [((0, 2000), ((32767, 32767, 32767, -2), half)), ((), ())], '4h')
+             + track(1, 0, [((0, 200), ((1, 1, 1), (2, 1, 1)))], '3f') + struct.pack('<3f', 0, 0, 2)]
+    many(0x2C, 2, b''.join(bones)); many(0xF0, 1, struct.pack('<IHH3f', 1, 1, 0, 0, 1, 2) + bytes(20))
+    return bytes(m)
+
+
+def check_bones():
+    """A made-up model on its bones: its clips, what is fastened to it, and the file."""
+    sys.modules.pop('dress', None)
+    import base64, dress
+    pack = lambda form, *v: base64.b64encode(struct.pack(f'<{len(v)}{form}', *v)).decode()
+    part = {'points': pack('f', 0, 0, 3, 1, 0, 2, 0, 0, 1), 'normals': pack('f', *(0, 0, 1) * 3), 'bones': pack('B', 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0), 'weights': pack('B', 255, 0, 0, 0, 127, 127, 0, 0, 255, 0, 0, 0),
+            'on': pack('f', *[0] * 6), 'triangles': pack('H', 0, 1, 2), 'texture': 'x', 'blend': 0, 'bright': False, 'mirror': False, 'seen': 1, 'colour': [1, 1, 1]}
+    pose, rig = dress.Pose(tiny_model()), dress.Rig()
+    assert rig.add(pose) == 0 and pose.clips == {'stand': (0, 2, 0), 'walk': (1, 1, 2.5), 'run': (1, 1, 2.5)}
+    hand = pose.place(1); assert hand == (1, (0, 1, 2)) and pose.place(2) is None
+    assert rig.add(dress.Pose(tiny_model()), *hand) == 2 and [j[:2] for j in rig.joints] == [(None, (0, 0, 1)), (0, (0, 0, 2)), (1, (0, 1, 3)), (2, (0, 1, 4))]
+    seconds, speed, tracks = rig.clips['walk']
+    moved = next(t for t in tracks if t[:2] == (0, 0)); assert moved[2:] == (False, [0, .5, 1], [[0, 0, 0], [0, 0, .5], [0, 0, 0]])
+    round_ = next(t for t in tracks if t[:2] == (1, 2)); assert round_[3] == [0, .2, .4, .6, .8, 1] and near([v[0] for v in round_[4]], (1, 2, 1, 2, 1, 2))
+    turned = next(t for t in rig.clips['stand'][2] if t[:2] == (1, 1)); assert near(turned[4][0], (0, 0, 0, 1), .001) and near(turned[4][1], (0, 0, .7071, .7071), .001)
+    assert all(t[0] < 2 for c in rig.clips.values() for t in c[2])              # what is held keeps still in the hand
+    body, held = (next(dress.boned(n, {'parts': [part]}, first, at)) for n, first, at in (('body', 0, (0, 0, 0)), ('weapon', 2, hand[1])))
+    assert body['weights'][1] == [128, 127, 0, 0] and body['joints'] == [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] and held['joints'][0] == [3, 0, 0, 0] and held['verts'][0] == [0, 1, 5]
+    fixed = list(dress.meshes('body', {'parts': [part]}, pose, dress.SAME))[0]; assert all(near(a, b, .001) for a, b in zip((fixed['verts'][0], fixed['verts'][2]), (body['verts'][0], body['verts'][2])))
+    s = gltf.Scene(); at = {'POSITION': s.points(body['verts'], True), 'JOINTS_0': s.fours(body['joints']), 'WEIGHTS_0': s.fours(body['weights'], True)}
+    mesh = s.mesh('m', [(at, s.corners([0, 1, 2]), s.material('m'))])
+    for name in 'AB': s.moving(name, mesh, rig, at=(5, 0, 0), scale=2, clips=name + ' ', who=name)
+    doc = opened(s.bytes()); a, b = doc['skins']
+    assert [x['name'] for x in doc['animations']] == ['A stand', 'A walk', 'A run', 'B stand', 'B walk', 'B run'] and doc['animations'][1]['extras'] == {'seconds': 1, 'speed': 2.5} and doc['animations'][0]['extras'] == {'seconds': 2}
+    assert a['inverseBindMatrices'] == b['inverseBindMatrices'] and not set(a['joints']) & set(b['joints'])           # each its own bones
+    assert doc['nodes'][a['joints'][1]]['translation'] == [0, 0, 1] and doc['nodes'][a['skeleton']]['scale'] == [2] * 3 and doc['nodes'][a['joints'][3]]['name'] == 'bone 3'
+    first = next(c for c in doc['animations'][4]['channels'] if c['target']['path'] == 'translation'); assert first['target']['node'] == b['joints'][0]
+    sys.modules.pop('dress', None)
+
+
 def check_refusals():
     run = lambda *a: subprocess.run([sys.executable, '-B', TOOLS / 'world/world.py', *a], capture_output=True, text=True)
     r = run('--map', '0', '--at', '-1,2,3', '--out', str(TOOLS / 'x.glb'))
@@ -328,7 +378,7 @@ def main():
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:
-        with tempfile.TemporaryDirectory() as folder: check_scene(Path(folder)); check_following(Path(folder))
+        with tempfile.TemporaryDirectory() as folder: check_bones(); check_scene(Path(folder)); check_following(Path(folder))
     print('world: all checks pass')
 
 
