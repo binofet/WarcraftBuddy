@@ -4,8 +4,10 @@ hour is never ridden to; on trial it comes last instead. By the newcomers' group
 have it on, even numbers have it off.
 
   seen_towns_trial.py start [--dry-run]                 tells every newcomer its half's word, and prints the time
+  seen_towns_trial.py start --swap                      the second day: even numbers have it on, odd numbers off
   seen_towns_trial.py stop [--dry-run]                  all back to the rule
   seen_towns_trial.py measure --start "2026-12-30 09:00"   the figures, once the day is over
+  seen_towns_trial.py measure --swap --start "..."       the second day's
 
 The measure, fixed before the trial:
   From whom      each character from its first refusal of the day on. A refusal is the line "no ride to X", which both halves
@@ -18,6 +20,8 @@ The measure, fixed before the trial:
                  shuffles is the difference of the halves' middle changes at least as large as the one found.
   The verdict    the trial's way is better if its experience rose more than the other half's in all but one in twenty shuffles
                  and its deaths did not rise more in all but one in twenty. Anything else is no verdict, and is said so.
+  The second day Run after a "better", right after the first day: its day before is then the first day of the trial, where the
+                 halves stood the other way round, so a true gain shows about twice over, and what is one half's own way does not.
 
 Tried on days without a trial (26 to 29 December 2026, 14 starts three hours apart, so days that overlap): never "better";
 "worse" twice, for the starts of 26 December at 20:00 and 23:00; else no verdict. The halves' middle
@@ -30,9 +34,9 @@ GROUP = re.compile(r"^born(\d+)([ah])$")
 TICKS_AN_HOUR = 14400        # four a second
 
 
-def half(group):
+def half(group, swap=False):
     m = GROUP.match(group)
-    return m and ("on" if int(m[1]) % 2 else "off")
+    return m and ("on" if (int(m[1]) % 2 == 1) != swap else "off")
 
 
 def dated(lines, last):
@@ -78,12 +82,12 @@ def rates(rows, start, end):
     return {"xp": xp / hours, "deaths": deaths / hours, "who": len(since), "hours": hours}
 
 
-def shuffled(change, tries=10000, seed=1):
+def shuffled(change, tries=10000, seed=1, swap=False):
     """change: {group: number}. The halves' difference (on - off, of the middle ones), and the share of shuffles in which it is
     at least as large, and at least as small."""
     def diff(on):
         return statistics.median(v for g, v in change.items() if g in on) - statistics.median(v for g, v in change.items() if g not in on)
-    on = {g for g in change if half(g) == "on"}
+    on = {g for g in change if half(g, swap) == "on"}
     found, rnd, high, low = diff(on), random.Random(seed), 0, 0
     sides = [[g for g in change if g.endswith(s)] for s in "ah"]
     for _ in range(tries):
@@ -111,10 +115,10 @@ def newcomers(root):
             yield group, [row["name"] for row in json.load(open(path))]
 
 
-def tell(root, word, dry):
+def tell(root, word, dry, swap=False):
     told, failed = collections.Counter(), []
     for group, names in newcomers(root):
-        say = word or half(group)
+        say = word or half(group, swap)
         for name in names:
             if not dry and subprocess.run(["timeout", "20", "build/wb", "ctl", name.lower(), "brain", "input", "seen towns last " + say],
                                           cwd=root, capture_output=True).returncode:
@@ -124,7 +128,7 @@ def tell(root, word, dry):
     print(f"{time.strftime('%F %H:%M')} {'would tell' if dry else 'told'} {dict(told)}, no answer {len(failed)}: {' '.join(failed[:20])}")
 
 
-def measure(root, start):
+def measure(root, start, swap=False):
     end, day = start + dt.timedelta(days=1), dt.timedelta(days=1)
     if dt.datetime.now() < end:
         sys.exit(f"The day ends at {end}. Not before: half a day held against a whole one called the halves different with no trial on.")
@@ -143,9 +147,9 @@ def measure(root, start):
             continue
         for k in change:
             change[k][group] = after[k] - before[k]
-        print(f"{group:8} {half(group):3} refused {before['who']:3} then {after['who']:3}, hours {before['hours']:6.0f} then {after['hours']:6.0f}, "
+        print(f"{group:8} {half(group, swap):3} refused {before['who']:3} then {after['who']:3}, hours {before['hours']:6.0f} then {after['hours']:6.0f}, "
               f"xp an hour {before['xp']:6.0f} then {after['xp']:6.0f}, deaths an hour {before['deaths']:.2f} then {after['deaths']:.2f}")
-    xp, deaths = shuffled(change["xp"]), shuffled(change["deaths"])
+    xp, deaths = shuffled(change["xp"], swap=swap), shuffled(change["deaths"], swap=swap)
     print(f"experience an hour: on less off {xp[0]:+.0f}; as large in {xp[1]:.1%} of shuffles, as small in {xp[2]:.1%}")
     print(f"deaths an hour: on less off {deaths[0]:+.3f}; as large in {deaths[1]:.1%} of shuffles, as small in {deaths[2]:.1%}")
     print(verdict(xp, deaths))
@@ -156,14 +160,15 @@ def main():
     p.add_argument("what", choices=("start", "stop", "measure"))
     p.add_argument("--start", type=dt.datetime.fromisoformat)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--swap", action="store_true", help="the second day: the halves changed over")
     p.add_argument("--root", default=os.getcwd(), help="the live checkout (default: here)")
     a = p.parse_args()
     if a.what == "measure":
         if not a.start:
             sys.exit("measure needs --start, the time that start printed")
-        measure(a.root, a.start)
+        measure(a.root, a.start, a.swap)
     else:
-        tell(a.root, None if a.what == "start" else "off", a.dry_run)
+        tell(a.root, None if a.what == "start" else "off", a.dry_run, a.swap)
 
 
 if __name__ == "__main__":

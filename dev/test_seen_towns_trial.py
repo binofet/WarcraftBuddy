@@ -13,6 +13,17 @@ class Trial(unittest.TestCase):
     def test_halves(self):
         self.assertEqual([T.half(g) for g in ("born3a", "born4h", "born17h", "born4a-manbel", "aw")], ["on", "off", "on", None, None])
 
+        self.assertEqual([T.half(g, True) for g in ("born3a", "born4h", "born4a-manbel")], ["off", "on", None])
+
+    def test_second_day(self):
+        groups = [f"born{n}{s}" for n in range(3, 18) for s in "ah"]
+        # The rule changed over: one half gains it, one loses it. Each group a little different, as groups are: of two values
+        # only, the middle one of nearly every shuffle is the same.
+        gain = {g: (250 if T.half(g, True) == "on" else -250) + 10 * int(g[4:-1]) for g in groups}
+        self.assertEqual(T.shuffled(gain, 2000, swap=True)[0], 500)
+        self.assertEqual(T.verdict(T.shuffled(gain, 2000, swap=True), (0, 1, 1)), "better: seen towns last")
+        self.assertEqual(T.verdict(T.shuffled(gain, 2000), (0, 1, 1)), "worse: the rule stays")      # read without --swap: the wrong way round
+
     def test_days(self):
         lines = ["23:59:58.1 INF Abel: lua: a", "00:00:01.1 INF Abel: lua: b", "23:59:59.9 INF Bea: lua: c", "00:00:02.1 INF Abel: lua: d",
                  "not a line", "12:00:00.1 INF Abel: lua: e", "11:59:59.1 INF Bea: lua: f"]
