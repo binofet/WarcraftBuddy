@@ -1,8 +1,12 @@
-// The raid team: one small JSON file, read again every minute; the raids, the parties and a card per raider are all there is.
+// The raid team: one small JSON file, read again every minute; the raids, the parties and a sheet per raider are all there is.
 // Nothing here keeps a list of slots, sets, classes or resistances: whatever the file holds is drawn, in the file's order,
 // and a field the page does not know is shown plainly instead of breaking the page.
+// The forty are the way in — one compact line each, in its party; a raider opens to a character sheet (raid/#maldan):
+// the gear in the file's slot order down the left and right of the picture, one tab per set. Every piece of gear is a
+// link to its Wowhead page for this game version; Wowhead's own script (loaded once, in index.html) turns the links into
+// icons with hover tooltips, and when that script does not load the page works exactly as before: plain links, no icons.
 'use strict';
-const $ = id => document.getElementById(id), S = { d: null };
+const $ = id => document.getElementById(id), S = { d: null, tab: null, for: null };
 const cap = s => s == null ? s : String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== '')); return e; };
 // the class colours the dungeon board already uses, so a raider reads the same on either page; a class not in the list keeps the plain colour
@@ -37,59 +41,116 @@ function extra(obj, known) {
 }
 const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
 
-function pieceRow(slot, it) {
+// --- the armory: the forty are the way in, one raider opens to a character sheet ---
+const WH_ITEM = 'https://www.wowhead.com/wotlk/item=';
+const hashNow = () => { let h = ''; try { h = String((typeof location !== 'undefined' && location.hash) || ''); } catch (e) { h = ''; } try { return decodeURIComponent(h.replace(/^#/, '')).toLowerCase(); } catch (e) { return h.replace(/^#/, '').toLowerCase(); } };
+// Wowhead's script adds the icons and the hover tooltips to every item link; called after each draw or redraw.
+// When the script did not load, this does nothing and the links stay plain.
+function refreshWow() { try { const w = window.$WowheadPower; if (w && w.refreshLinks) w.refreshLinks(); } catch (e) { /* not loaded: the page works as before */ } }
+// one piece of gear: a link to its Wowhead page for this game version, in a new tab, in its quality colour
+function itemLink(it) {
+  if (!isObj(it) || it.item == null || it.item === '') return null;
+  const a = document.createElement('a');
+  a.href = WH_ITEM + it.item; a.target = '_blank'; a.rel = 'noopener';
+  a.className = 'pitem ' + (QUALITY[it.quality] || '');
+  a.textContent = it.name != null ? String(it.name) : 'item ' + it.item;
+  return a;
+}
+// one slot of the paper doll: the slot's name, the piece's icon and name (once Wowhead's script has iconised the link),
+// and on hover everything the cell does not show — level, resistances, worn status, unknown fields — plainly
+function slotCell(slot, it, notWorn) {
   it = isObj(it) ? it : {};
-  const kids = [el('span', 'slot', slot), el('span', 'item ' + (QUALITY[it.quality] || ''), it.name != null ? it.name : '')];
-  if (it.item_level != null) kids.push(el('span', 'ilvl', `(${it.item_level})`));
-  if (isObj(it.resistances) && Object.keys(it.resistances).length) kids.push(el('span', 'res', resLine(it.resistances)));
-  if (it.worn_now) kids.push(el('span', 'worn', 'worn now'));
-  for (const [k, v] of Object.entries(it)) if (!ITEM_KEYS.includes(k)) kids.push(el('span', 'extra inline', `${k}: ${fmt(v)}`));
-  return el('li', '', ...kids);
+  const has = it.item != null || it.name != null;
+  const cell = el('div', 'pslot' + (has ? '' : ' empty') + (notWorn ? ' notworn' : ''));
+  cell.append(el('span', 'sname', String(slot)));
+  cell.append(itemLink(it) || el('span', 'item ' + (QUALITY[it.quality] || ''), it.name != null ? String(it.name) : ''));
+  const bits = [];
+  if (it.item_level != null) bits.push('item level ' + it.item_level);
+  if (isObj(it.resistances) && Object.keys(it.resistances).length) bits.push(resLine(it.resistances));
+  if (notWorn) bits.push('not worn now'); else if (it.worn_now === true) bits.push('worn now');
+  for (const [k, v] of Object.entries(it)) if (!ITEM_KEYS.includes(k)) bits.push(`${k}: ${fmt(v)}`);
+  if (bits.length) cell.title = bits.join(' · ');
+  return cell;
 }
-const gearList = entries => { const ul = el('ul', 'gear'); for (const [slot, it] of entries) ul.append(pieceRow(slot, it)); return ul; };
+// the doll: the file's slot order down the left and right sides, weapons (a hand slot, or the ranged one) in a row
+// under the picture; no list of slots is kept here, whatever the file holds is drawn in its order
+function dollColumns(pieces, mark) {
+  const entries = Object.entries(isObj(pieces) ? pieces : {});
+  const isWeapon = s => /hand$/.test(String(s)) || String(s) === 'ranged';
+  const rest = entries.filter(([s]) => !isWeapon(s));
+  const half = Math.ceil(rest.length / 2);
+  const notWorn = ([, it]) => mark && isObj(it) && it.worn_now === false;
+  const column = list => { const c = el('div', 'col'); for (const e of list) c.append(slotCell(e[0], e[1], notWorn(e))); return c; };
+  const weapons = el('div', 'weapons');
+  for (const e of entries) if (isWeapon(e[0])) weapons.append(slotCell(e[0], e[1], notWorn(e)));
+  return { left: column(rest.slice(0, half)), right: column(rest.slice(half)), weapons };
+}
 
-function raiderCard(r) {
+function sheet(r) {
+  const host = $('sheet');
   r = isObj(r) ? r : {};
-  const art = el('article', 'raider');
-  const hasSets = isObj(r.sets) && Object.keys(r.sets).length > 0;
-  const stale = typeof r.read_at === 'number' && (Date.now() / 1000 - r.read_at) > HOUR;
-  const info = [el('span', 'nm', r.name != null ? r.name : ''),
-    r.class != null ? el('span', 'cls', r.class) : null,
-    r.race != null ? el('span', 'race', r.race) : null,
-    r.role != null ? el('span', 'role', r.role) : null,
-    r.spec != null ? el('span', 'spec', r.spec) : null,
-    r.item_level != null ? el('span', 'ilvl', `item level ${r.item_level}`) : null,
-    stale ? el('span', 'stale', `read ${span(Date.now() / 1000 - r.read_at)} ago`) : null];
-  const head = el(hasSets ? 'button' : 'div', 'head' + (hasSets ? '' : ' static'), ...info);
-  if (r.class && CLASS[r.class]) head.querySelector('.cls').style.color = CLASS[r.class];
-  const sets = el('div', 'sets'); sets.hidden = true;
-  if (hasSets) {
-    for (const [name, ss] of Object.entries(r.sets)) {
-      const s = isObj(ss) ? ss : {};
-      const kids = [];
-      const rule = isObj(S.d.set_rules) ? S.d.set_rules[name] : null;
-      if (rule != null) kids.push(el('p', 'rule', String(rule)));
-      kids.push(el('h5', '', String(name), s.status != null ? el('span', 'status', ' · ' + s.status) : null));
-      if (isObj(s.resistances_from_items) && Object.keys(s.resistances_from_items).length) kids.push(el('p', 'setres', 'set resistances: ' + resLine(s.resistances_from_items)));
-      if (isObj(s.pieces) && Object.keys(s.pieces).length) kids.push(gearList(Object.entries(s.pieces)));
-      kids.push(...extra(s, SET_KEYS));
-      sets.append(el('div', 'set', ...kids));
-    }
-    const toggle = el('span', 'toggle', 'sets ▾');
-    head.append(toggle);
-    head.type = 'button'; head.setAttribute('aria-expanded', 'false');
-    head.onclick = () => { const open = !sets.hidden; sets.hidden = open; head.setAttribute('aria-expanded', String(!open)); toggle.textContent = open ? 'sets ▾' : 'sets ▴'; };
+  if (S.for !== r.name) { S.for = r.name; S.tab = null; }
+  // the views: what is worn now, then each set by its name — the file's order, no list kept here
+  const views = [{ key: null, label: 'Worn now', pieces: r.worn, res: r.resistances_from_items, set: null }];
+  for (const [name, ss] of Object.entries(isObj(r.sets) ? r.sets : {})) {
+    const s = isObj(ss) ? ss : {};
+    views.push({ key: name, label: String(name), pieces: isObj(s.pieces) ? s.pieces : {}, res: s.resistances_from_items, set: s });
   }
-  const body = el('div', 'body');
-  if (isObj(r.talents) && Object.keys(r.talents).length) body.append(el('p', 'trees', Object.entries(r.talents).map(([k, v]) => `${k} ${v}`).join(' · ')));
-  if (isObj(r.resistances_from_items) && Object.keys(r.resistances_from_items).length) body.append(el('p', 'resists', resLine(r.resistances_from_items)));
-  if (isObj(r.worn) && Object.keys(r.worn).length) body.append(gearList(Object.entries(r.worn)));
-  body.append(...extra(r, RAIDER_KEYS));
-  art.append(head, body, sets);
-  return art;
+  const v = views.find(x => x.key === S.tab) || views[0];
+  const stale = typeof r.read_at === 'number' && (Date.now() / 1000 - r.read_at) > HOUR;
+
+  const head = el('div', 'sheet-h',
+    el('span', 'nm', r.name != null ? String(r.name) : ''),
+    r.class != null ? el('span', 'cls', String(r.class)) : null,
+    r.race != null ? el('span', 'race', String(r.race)) : null,
+    r.level != null ? el('span', 'race', 'level ' + r.level) : null,
+    r.role != null ? el('span', 'role', String(r.role)) : null,
+    r.party != null ? el('span', 'party', String(r.party) + "'s party") : null,
+    stale ? el('span', 'stale', `read ${span(Date.now() / 1000 - r.read_at)} ago`) : null);
+  const clsEl = head.querySelector('.cls');
+  if (clsEl && r.class && CLASS[r.class]) clsEl.style.color = CLASS[r.class];
+
+  const tabs = el('div', 'tabs');
+  for (const view of views) {
+    const b = el('button', 'tab', view.label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(view.key === v.key));
+    b.onclick = () => { S.tab = view.key; draw(); };
+    tabs.append(b);
+  }
+
+  const { left, right, weapons } = dollColumns(v.pieces, v.key != null);
+  // the middle: the picture when there is one (another job makes the pictures; nothing shows when the file is not there),
+  // under it the spec, the talent points by tree, the item level and the resistances of this view
+  const portrait = el('div', 'portrait');
+  if (r.name != null && String(r.name) !== '') {
+    const img = document.createElement('img');
+    img.src = '../data/portraits/' + String(r.name).toLowerCase() + '-full.webp';
+    img.alt = String(r.name);
+    img.onerror = () => img.remove();
+    portrait.append(img);
+  }
+  const info = el('div', 'info');
+  if (r.spec != null) info.append(el('p', 'spec', String(r.spec)));
+  if (isObj(r.talents) && Object.keys(r.talents).length) info.append(el('p', 'trees', Object.entries(r.talents).map(([k, x]) => `${k} ${x}`).join(' · ')));
+  if (r.item_level != null) info.append(el('p', 'ilvl-line', `item level ${r.item_level}`));
+  if (isObj(v.res) && Object.keys(v.res).length) info.append(el('p', 'resists', (v.key != null ? 'set resistances: ' : 'resistances: ') + resLine(v.res)));
+  if (v.key != null) {
+    if (v.set.status != null) info.append(el('p', 'status', 'set status: ' + v.set.status));
+    const rule = isObj(S.d.set_rules) ? S.d.set_rules[v.key] : null;
+    if (rule != null) info.append(el('p', 'rule', String(rule)));
+    info.append(...extra(v.set, SET_KEYS));
+  }
+  const mid = el('div', 'mid', portrait, weapons, info);
+  const dollEl = el('div', 'doll', left, mid, right);
+
+  const back = el('a', 'back', '« the forty');
+  back.href = '#';
+  host.replaceChildren(el('article', 'sheetbox', back, head, tabs, dollEl, ...extra(r, RAIDER_KEYS)));
+  host.hidden = false;
 }
 
-function team() {
+function roster() {
   const t = $('team'), raiders = (isObj(S.d) && Array.isArray(S.d.raiders)) ? S.d.raiders : [];
   const groups = new Map();
   for (const r of raiders) { const p = (isObj(r) && r.party) || '(no party)'; if (!groups.has(p)) groups.set(p, []); groups.get(p).push(r); }
@@ -97,12 +158,22 @@ function team() {
   for (const [party, rs] of groups) {
     const sec = el('section', 'party');
     sec.append(el('h3', 'party-h', party === '(no party)' ? 'No party' : cap(party) + "'s party", el('span', 'count', String(rs.length))));
-    const grid = el('div', 'cards');
-    for (const r of rs) grid.append(raiderCard(r));
-    sec.append(grid); kids.push(sec);
+    const rows = el('div', 'rows');
+    for (const rr of rs) {
+      const r = isObj(rr) ? rr : {};
+      const a = el('a', 'rrow', el('span', 'rname', r.name != null ? String(r.name) : ''));
+      a.href = '#' + encodeURIComponent(String(r.name != null ? r.name : '').toLowerCase());
+      if (r.class != null) { const c = el('span', 'rcls', String(r.class)); if (CLASS[r.class]) c.style.color = CLASS[r.class]; a.append(c); }
+      if (r.role != null) a.append(el('span', 'rrole', String(r.role)));
+      if (r.item_level != null) { const il = el('span', 'rilvl', String(r.item_level)); il.title = 'item level'; a.append(il); }
+      rows.append(a);
+    }
+    sec.append(rows);
+    kids.push(sec);
   }
   if (!kids.length) kids.push(el('p', 'none', 'No raiders right now.'));
   t.replaceChildren(...kids);
+  t.hidden = false;
 }
 
 function raidRow(raid) {
@@ -190,7 +261,22 @@ function age() {
   const w = S.d.written_at;
   if (typeof w === 'number') { const s = Date.now() / 1000 - w; a.textContent = s >= 0 ? `Updated ${span(s)} ago` : `Written ${fmtUTC(w)}`; }
 }
-function draw() { glance(); raidsSection(); team(); about(); age(); }
+function draw() {
+  glance(); raidsSection();
+  const h = hashNow();
+  const raiders = (isObj(S.d) && Array.isArray(S.d.raiders)) ? S.d.raiders : [];
+  const r = h ? raiders.find(x => isObj(x) && x.name != null && String(x.name).toLowerCase() === h) : null;
+  const view = r ? 'sheet' : 'roster';
+  if (r) { const t = $('team'); if (t) t.hidden = true; sheet(r); }   // a raider's name in the hash: that sheet, and the list gives way to it
+  else { const s = $('sheet'); if (s) s.hidden = true; roster(); }
+  // the sheet opens where it can be seen; the list comes back where it was; a redraw never moves the page
+  if (view !== S.view && (view === 'sheet' || S.view)) {
+    const node = $(view === 'sheet' ? 'sheet' : 'team');
+    try { if (node && node.scrollIntoView) node.scrollIntoView(); } catch (e) {}
+  }
+  S.view = view;
+  about(); age(); refreshWow();
+}
 async function load() {
   try {
     const r = await fetch('../data/raidteam.json', { cache: 'no-cache' }); if (!r.ok) throw 0;
@@ -198,4 +284,6 @@ async function load() {
   } catch { if (!S.d) $('age').textContent = 'The raid team cannot be read right now. It tries again in a minute.'; return; }
   draw();
 }
+window.addEventListener('hashchange', draw);
+window.addEventListener('load', refreshWow);
 load(); setInterval(load, 60000);
