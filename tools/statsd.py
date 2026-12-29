@@ -1126,6 +1126,19 @@ class Collector:
                 os.replace(dst + '.tmp', dst)
         except OSError: pass
 
+    def portraits(self):
+        """The raiders' pictures (tools/portraits draws them), copied when they are newer: each whole or not at all, the list of them last. No folder, no pictures."""
+        src, dst = self.data + 'portraits/', self.data + 'site/data/portraits/'
+        try: names = [f for f in os.listdir(src) if re.fullmatch(r'[a-z]+-(full|bust|turn)\.webp', f)] + ['portraits.json']
+        except OSError: return
+        os.makedirs(dst, exist_ok=True)
+        for f in names:
+            try:
+                if os.path.exists(dst + f) and os.path.getmtime(src + f) <= os.path.getmtime(dst + f): continue
+                shutil.copyfile(src + f, dst + '.' + f)
+                os.replace(dst + '.' + f, dst + f)
+            except OSError: pass
+
     def rankings(self):
         """Every fifteen minutes everybody who fights in battlegrounds is asked for their honor and kills. A failed reading leaves the last one."""
         try: subprocess.run([sys.executable, HERE + 'rankings.py', '--data', self.data], timeout=50, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
@@ -1142,6 +1155,7 @@ class Collector:
             self.write_live(extra)
             self.board()
             self.raidteam()
+            self.portraits()
             if n % 15 == 0: self.rankings()
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')
