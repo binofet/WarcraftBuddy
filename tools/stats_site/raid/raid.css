@@ -18,6 +18,8 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .glance ul, .raids ul { margin: 0; padding-left: 20px; } .glance li, .raids li { margin: 2px 0; }
 .raids { background: var(--slab); border: 1px solid var(--edge); border-radius: 4px; padding: 16px 20px; margin-bottom: 22px; }
 .raid { border-top: 1px solid var(--line); padding: 12px 0; } .raid:first-of-type { border-top: 0; }
+.level-h { font: 700 1.15rem/1.2 var(--serif); color: var(--gold); margin: 16px 0 8px; }
+.level-h + .raid { border-top: 0; }
 .raid-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .raid-nm { font: 700 1.15rem/1.2 var(--serif); color: var(--ink); }
 .raid-players, .raid-clears { color: var(--dim); font-size: .84rem; }
@@ -31,6 +33,7 @@ footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16
 .chip.empty { color: var(--faint); border-style: dashed; background: transparent; }
 .opt, .closed, .reset { margin: 4px 0 0; color: var(--dim); font-size: .84rem; }
 .closed { color: var(--ink); }
+.notyet { margin: 6px 0 0; color: var(--faint); font-size: .84rem; font-style: italic; }
 .rn-h { margin-top: 14px; }
 .party { margin-bottom: 26px; }
 .party-h { font: 700 1.3rem/1.2 var(--serif); color: var(--gold); margin: 0 0 10px; }

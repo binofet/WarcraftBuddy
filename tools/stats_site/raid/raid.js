@@ -16,7 +16,7 @@ const TOP_KEYS = ['written_at', 'every_seconds', 'raiders', 'raids', 'raid_notes
 const RAIDER_KEYS = ['name', 'class', 'race', 'level', 'role', 'party', 'read_at', 'spec', 'talents', 'talent_picks', 'item_level', 'worn', 'resistances_from_items', 'sets'];
 const SET_KEYS = ['status', 'pieces', 'resistances_from_items'];
 const ITEM_KEYS = ['item', 'name', 'item_level', 'quality', 'resistances', 'worn_now'];
-const RAID_KEYS = ['name', 'key', 'players', 'bosses', 'clears', 'clears_without_a_full_wipe', 'saved_until', 'next_reset', 'reset_every_seconds', 'groups', 'visits', 'optional_bosses', 'closed'];
+const RAID_KEYS = ['name', 'key', 'players', 'level', 'sizes', 'state', 'bosses', 'clears', 'clears_without_a_full_wipe', 'saved_until', 'next_reset', 'reset_every_seconds', 'groups', 'visits', 'optional_bosses', 'closed'];
 const HOUR = 3600;
 
 const span = s => s < 90 ? 'a minute' : s < 5400 ? Math.round(s / 60) + ' minutes' : s < 129600 ? Math.round(s / 3600) + ' hours' : Math.round(s / 86400) + ' days';
@@ -184,7 +184,10 @@ function raidRow(raid) {
   const closed = raid.closed != null;
   const head = [el('span', 'raid-nm', raid.name != null ? raid.name : '')];
   if (raid.players != null) head.push(el('span', 'raid-players', `${raid.players}-player`));
-  head.push(el('span', !closed && mastered ? 'badge ok' : 'badge', closed ? 'closed' : mastered ? 'mastered' : 'in progress'));
+  else if (Array.isArray(raid.sizes) && raid.sizes.length) head.push(el('span', 'raid-players', raid.sizes.join(' or ') + '-player'));
+  // the state the file names is the state shown, as its own word; without one, the page's old reading stands
+  const stateWord = raid.state != null ? String(raid.state) : (closed ? 'closed' : mastered ? 'mastered' : 'in progress');
+  head.push(el('span', stateWord === 'mastered' || stateWord === 'cleared' ? 'badge ok' : 'badge', stateWord));
   if (!closed && (raid.clears != null || raid.clears_without_a_full_wipe != null)) head.push(el('span', 'raid-clears', `${raid.clears != null ? raid.clears : 0} clears · ${raid.clears_without_a_full_wipe != null ? raid.clears_without_a_full_wipe : 0} without a full wipe`));
   row.append(el('div', 'raid-head', ...head));
   if (bosses.length) {
@@ -204,6 +207,8 @@ function raidRow(raid) {
       chips.append(chip);
     }
     row.append(bar, chips);
+  } else {
+    row.append(el('p', 'notyet', 'not yet'));   // a raid the file lists with no bosses: a plain "not yet"
   }
   if (Array.isArray(raid.optional_bosses) && raid.optional_bosses.length) row.append(el('p', 'opt', 'optional bosses: ' + raid.optional_bosses.join(', ')));
   if (closed) row.append(el('p', 'closed', String(raid.closed)));
@@ -221,7 +226,20 @@ function raidsSection() {
   if (!raids.length) { host.replaceChildren(); host.hidden = true; return; }   // the part is not there: show nothing
   host.hidden = false;
   const kids = [el('h2', '', 'The Raids')];
-  for (const raid of raids) kids.push(raidRow(raid));
+  // every raid of the file, in the file's order, grouped under its level; a raid the file gives no level is
+  // listed plainly where it stands — no row is ever dropped for a missing field
+  const groups = [];
+  for (const rr of raids) {
+    const r0 = isObj(rr) ? rr : {};
+    const key = r0.level != null ? String(r0.level) : null;
+    let g = key != null ? groups.find(x => x.key === key) : null;
+    if (!g) { g = { key: key, rows: [] }; groups.push(g); }
+    g.rows.push(r0);
+  }
+  for (const g of groups) {
+    if (g.key != null) kids.push(el('h3', 'level-h', 'Level ' + g.key));
+    for (const r0 of g.rows) kids.push(raidRow(r0));
+  }
   host.replaceChildren(...kids);
 }
 
