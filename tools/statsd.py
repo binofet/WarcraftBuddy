@@ -1092,7 +1092,7 @@ class Collector:
     # ---- main -------------------------------------------------------------------------------------------------
     def page(self):
         """Copies the page's own files beside the data, when they are newer: the statistics page, and the rankings and the dungeon board below it."""
-        for sub in ('', 'rankings/', 'board/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
+        for sub in ('', 'rankings/', 'board/', 'raid/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
 
     def copy_page(self, src, dst):
         os.makedirs(dst, exist_ok=True)
@@ -1117,6 +1117,15 @@ class Collector:
         try: subprocess.run([sys.executable, HERE + 'board.py', '--data', self.data], timeout=30, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
         except (OSError, subprocess.SubprocessError): pass
 
+    def raidteam(self):
+        """The raid team file another program keeps, copied as it stands when it is newer, so the raid page can read it. A missing or unreadable file leaves the last one."""
+        try:
+            src, dst = self.data + 'raidteam.json', self.data + 'site/data/raidteam.json'
+            if os.path.exists(src) and (not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst)):
+                with open(src, 'rb') as f, open(dst + '.tmp', 'wb') as g: shutil.copyfileobj(f, g)
+                os.replace(dst + '.tmp', dst)
+        except OSError: pass
+
     def rankings(self):
         """Every fifteen minutes everybody who fights in battlegrounds is asked for their honor and kills. A failed reading leaves the last one."""
         try: subprocess.run([sys.executable, HERE + 'rankings.py', '--data', self.data], timeout=50, stdout=subprocess.DEVNULL, env=dict(os.environ, WB_ROOT=ROOT))
@@ -1132,6 +1141,7 @@ class Collector:
             extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
             self.board()
+            self.raidteam()
             if n % 15 == 0: self.rankings()
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')
