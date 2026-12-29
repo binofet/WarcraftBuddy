@@ -43,6 +43,12 @@ def main():
     (out / 'portraits.json').write_text('{')                                    # a broken list: all are drawn again
     clock[0] = day(12, 0)
     assert go(raider('Ana', 14)) == (['Ana'], [])
+    try: from PIL import Image
+    except ImportError: print('portraits: no Pillow here, the shadow is not checked')
+    else:                                                                         # the shadow runs out at the border, a raider there stays
+        image = Image.new('RGBA', (100, 100), (0, 0, 0, 120)); image.paste((200, 90, 40, 255), (40, 0, 60, 100))
+        image = portraits.clear(image)
+        assert image.getpixel((0, 50))[3] == image.getpixel((20, 99))[3] == 0 and image.getpixel((20, 50))[3] > 100 and image.getpixel((50, 99)) == (200, 90, 40, 255)
     print('portraits: all checks pass')
 
 

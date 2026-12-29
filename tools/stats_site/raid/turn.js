@@ -20,15 +20,16 @@ function turnable(picture, sheet, turn) {
     if (held) canvas.focus();
   };
   views.onerror = () => { wanted = false; };               // the next touch tries again
+  // Across the whole picture is once round.
+  const move = p => { at = from[1] + (p.clientX - from[0]) / ((here ? canvas : picture).clientWidth || 1) * turn.frames; show(); };
+  const ENDS = ["pointerup", "pointercancel"], stop = () => { removeEventListener("pointermove", move); for (const end of ENDS) removeEventListener(end, stop); };
   const ready = e => {
     e.tabIndex = 0; e.style.touchAction = "pan-y"; e.style.cursor = "grab"; e.draggable = false;
     e.setAttribute("role", "img"); e.setAttribute("aria-label", (picture.alt || "The character") + ". Drag, or use the left and right arrow keys, to turn.");
     e.addEventListener("pointerenter", load); e.addEventListener("focus", load);
-    e.addEventListener("pointerdown", p => { if (p.button) return; load(); from = [p.clientX, at]; });
+    e.addEventListener("pointerdown", p => { if (p.button) return; load(); from = [p.clientX, at];
+      addEventListener("pointermove", move); for (const end of ENDS) addEventListener(end, stop); });
     e.addEventListener("keydown", k => { const way = { ArrowRight: 1, ArrowLeft: -1 }[k.key]; if (way) { k.preventDefault(); load(); at += way; show(); } });
   };
-  // Across the whole picture is once round.
-  addEventListener("pointermove", p => { if (from) { at = from[1] + (p.clientX - from[0]) / ((here ? canvas : picture).clientWidth || 1) * turn.frames; show(); } });
-  for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { from = null; });
   ready(picture);
 }
