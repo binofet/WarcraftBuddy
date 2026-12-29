@@ -11,7 +11,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local said, kept, told, used, cast = {}, nil, {}, {}, {}
 local none = function() end
 local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal", [6770] = "Sap", [355] = "Taunt", [1161] = "Challenging Shout",
-                 [100] = "Charge", [1784] = "Stealth" }
+                 [100] = "Charge", [1784] = "Stealth", [20773] = "Redemption" }
 local moved   -- the last place walked to
 local function base(name, extra)
   said, kept, told, used, cast, moved = {}, nil, {}, {}, {}, nil
@@ -134,16 +134,17 @@ local function vain(opt)
   local lead = opt.who == nil
   base(opt.who or "Degdan", {
     spell_count = function() return 1 end, uses = function() return {} end, on_mount = function() return false end,
+    spellbook = function() return opt.raises and { { id = 20773, name = "Redemption", level = 60, passive = false } } or {} end,
     path = function(x) if opt.no_way or math.abs(x - 182.3) > 1 then return nil, "no path" end return { points = OUT, length = 90, partial = true } end,
   })
   memory.phase, memory.stop, memory.since, memory.on_map, memory.arrived, memory.arrived_time = "ready", 2, 50000, 289, 0, 0
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {}, vain = opt.vain }
   memory.in_vain, memory.kept_all = opt.memory, opt.memory
   for t = 1, opt.ticks or 400 do
-    local o = obs_of(50000 + t, lead and ME or "0000000000000402", lead and 1 or 8, { x = 239, y = 184, z = 110, map = map, moving = first ~= nil, power_type = lead and 1 or 0, power = 1000, level = 60,
+    local o = obs_of(50000 + t, lead and ME or "0000000000000402", lead and (opt.raises and 2 or 1) or 8, { x = 239, y = 184, z = 110, map = map, moving = first ~= nil, power_type = lead and 1 or 0, power = 1000, level = 60,
                                                                                 in_combat = map == 289, free_slots = 5 })
     local round = t % 112
-    if lead and round >= 20 and round < 36 then
+    if lead and not opt.raises and round >= 20 and round < 36 then
       local health = opt.hurt and 7000 - t or 6791
       o.units[1] = { guid = "F1300028ED000140", entry = 10477, name = "Scholomance Necromancer", x = 239, y = 210, z = 110, distance = 26, level = 59, health = health, max_health = 7107, hostile = true,
                      target = ME, unit_flags = 0x80000, in_view = true, reach = 1.5, facing = 0, moving = false, casting_spell = 0 }
@@ -153,6 +154,13 @@ local function vain(opt)
       if n ~= (opt.who or "Degdan") then
         o.party[#o.party + 1] = { name = n, guid = n == "Degdan" and ME or string.format("%016X", 0x3FF + i), unit = 100 + i, in_view = true, online = true, distance = 4, x = o.x - 3, y = o.y, z = 110,
                        health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 60, dead = false }
+        local m = o.party[#o.party]
+        if opt.raises and (n == "Degmir" and not opt.healer or n == opt.fallen) then m.dead, m.health = true, 0 end
+        if opt.raises then
+          o.units[#o.units + 1] = { guid = m.guid, name = n, class = n == "Degmir" and 5 or 8, is_player = true, hostile = false, dead = m.dead, x = m.x, y = m.y, z = m.z, distance = 4, health = m.health,
+                                    max_health = 900, level = 60, unit_flags = 0, casting_spell = 0 }
+          m.unit = #o.units
+        end
       end
     end
     memory.now = o.time
@@ -182,5 +190,12 @@ expect(not at and n == 0 and has("no free way out, we go on as before"), "no way
 at = vain({ who = "Degzan", ticks = 60 })
 expect(at and at < 24, "one of the four goes at the leader's word, full of mana", tostring(at) .. " " .. all())
 expect(not vain({ who = "Degzan", from = "Degbel", ticks = 60 }), "not at another's", all())
+-- The leader is the only one left who raises, and it is he who is kept (29 Dec 2026).
+at, n = vain({ raises = true })
+expect(at and at > 100 and at < 140 and n == 4 and has("1 to raise: out by the portal"), "the healer dead, the leader raises and is kept: all of us out", tostring(at) .. " " .. tostring(n) .. " " .. all())
+expect(#told > 0 and not string.find(table.concat(told, " | "), "degmir: release", 1, true), "the fallen are not told to release", table.concat(told, " | "))
+expect(not vain({ raises = true, healer = true, fallen = "Degbel" }), "a healer lives: hers to go", all())
+at, n = vain({ raises = true, vain = { ["2"] = true } })
+expect(not at and n == 0 and string.find(table.concat(told, " | "), "degmir: release", 1, true), "a second time at one stop: the dead release", tostring(at) .. " " .. table.concat(told, " | "))
 expect(vain({ memory = "x" }), "memory of another shape: no error", all())
 if bad > 0 then error("failed: " .. bad) end
