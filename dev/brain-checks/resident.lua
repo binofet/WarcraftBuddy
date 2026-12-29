@@ -1696,5 +1696,48 @@ do
   life.decide, memory = was, mem
 end
 
+-- A dungeon with four more, called from the board (company.lua): the whole tick is the party's (chance.lua).
+do
+  local ch, mem, life = include("dungeon/chance"), memory, include("life")
+  local was = { ch.tick, ch.message, ch.invite, life.decide }
+  local ticks, lifes, heard, kept = 0, 0, 0, nil
+  rawset(wb, "kept", function() return kept end) rawset(wb, "keep", function(k) kept = k end)
+  local FIVE = { "sordan", "b", "c", "d", "e" }
+  life.decide = function() lifes = lifes + 1 end
+  local function start(company)
+    ticks, lifes = 0, 0
+    memory = { resident = { kept_read = true, home_done = true, inn_checked = 6, inn_level = 30 }, company = company }
+    kept = { chance = { names = FIVE, key = "mara" }, other = 1 }
+    memory.dungeon_memory = { chance = { names = FIVE, key = "mara" } }
+  end
+  ch.tick = function() ticks = ticks + 1 wb.use_item(stone.guid) end
+  start({ run = { quest = 1, at = 1 } })
+  memory.shown = { items = { stone } }
+  local had = #uses
+  for t = 20000, 20009 do local o = at(t, 0, 0) o.items = { stone } decide(o) end
+  expect(ticks == 10 and lifes == 0, "a run on: every tick is the party's, none life's", ticks .. " " .. lifes)
+  expect(#uses == had + 10, "and the party's hearthstone is not held back", #uses - had)
+  ch.message = function() heard = heard + 1 return true end ch.invite = function() heard = heard + 1 return true end
+  on_message("b", "hi") on_invite("b")
+  expect(heard == 2, "its words and invitations too", heard)
+  ch.message, ch.invite = was[2], was[3]
+  local o = at(20010, 0, 0) memory.resting = true decide(o)
+  expect(ticks == 10, "held by order: held", ticks)
+  memory.resting = nil
+  -- Left over from before: put away once, and the next one is driven.
+  start({})
+  decide(at(20020, 0, 0))
+  expect(ticks == 0 and not ch.on() and kept.chance == nil and kept.other == 1, "a run nobody drove: put away, the rest of the file kept", ticks .. " " .. tostring(ch.on()))
+  memory.dungeon_memory = { chance = { names = FIVE, key = "mara" } } memory.company.run = { quest = 1, at = 1 }
+  decide(at(20021, 0, 0))
+  expect(ticks == 1, "the next run: driven", ticks)
+  start(nil) memory.dungeon_memory = nil
+  decide(at(20030, 0, 0))
+  expect(ticks == 1, "after a restart, from the file: driven", ticks)
+  ch.tick, ch.message, ch.invite, life.decide = was[1], was[2], was[3], was[4]
+  rawset(wb, "kept", nil) rawset(wb, "keep", nil)
+  memory = mem
+end
+
 if bad > 0 then error(bad .. " wrong") end
 

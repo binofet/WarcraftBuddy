@@ -552,6 +552,14 @@ function M.begin(names, key)
   return true
 end
 
+-- A run nobody ever drove, put away: no word to the others, no group left.
+function M.drop()
+  memory.dungeon_memory = nil
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and k.chance ~= nil and wb.keep then k.chance = nil wb.keep(k) end
+  read_for = nil
+end
+
 -- A fault is said once and costs the tick; twenty in a row end the run.
 function M.tick(obs)
   -- The offers of loot come to the holder's on_roll, into its memory: handed

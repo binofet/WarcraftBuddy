@@ -36,6 +36,8 @@ local glance = include("world/glance")
 local far_lessons = include("world/far_lessons")
 local unreleased = include("world/unreleased")
 local combat = include("combat")
+local chance = include("dungeon/chance")   -- a dungeon with four more, called from the board (company.lua)
+local in_dungeon_run = false
 local artisan = include("artisan")
 local fishing = include("fishing")
 local ride = include("ride")
@@ -120,8 +122,9 @@ end
 -- And once under way to the riding trainer (mount.lua), it is seen through: no watch, queue
 -- or alchemist's half hour takes it over. A watch would have walked us home, or on another
 -- map had us stand still for the shift.
+-- So is a five called together from the board (company.lua), from the call to its end.
 local function on_trip()
-  return type(memory.mount) == "table" and type(memory.mount.trip) == "table"
+  return include("company").on() or type(memory.mount) == "table" and type(memory.mount.trip) == "table"
 end
 
 local INNKEEPER = 0x10000
@@ -862,6 +865,7 @@ local function guard_hearth()
   guarded = true
   wb.resident_use_item = rawget(wb, "resident_use_item") or wb.use_item
   wb.use_item = function(guid, ...)
+    if in_dungeon_run then return wb.resident_use_item(guid, ...) end      -- the party's stone, and `memory` is the party's then
     local s = store()
     if not (s.bound or (s.inn and at_home(s.inn))) then
       for _, item in ipairs(memory.shown and memory.shown.items or {}) do
@@ -1487,10 +1491,34 @@ local function steps(obs)
   return "life"
 end
 
+-- In a dungeon with four more the whole tick is the party's, as in alliance.lua and horde.lua. Without this
+-- each run a resident was called to was over in its first tick (29 Dec, 00:08 to 00:28: 25 of 25). True: it had the tick.
+local function dungeon(obs)
+  if memory.resting or in_field(obs) or not chance.on() then return false end
+  local c = memory.company
+  if store().runs_driven ~= true then
+    store().runs_driven = true
+    -- Begun before this file drove any: its five went home long ago.
+    if type(c) == "table" and type(c.run) ~= "table" then
+      wb.log("resident: a dungeon run that nobody drove is put away")
+      chance.drop()
+      return false
+    end
+  end
+  memory.shown = obs
+  lineage.step(obs)
+  in_dungeon_run = true
+  local ok, why = pcall(chance.tick, obs)
+  in_dungeon_run = false
+  if not ok then error(why, 0) end
+  return true
+end
+
 -- While our own call says run, which step took each tick: a line when it changes
 -- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
 function decide(obs)
   unreleased.step(obs)
+  if dungeon(obs) then return end
   -- Emotes (emotes.lua, Jaina, #669): a cheer, a wave, a joke in town. It never takes the
   -- tick and presses no spell; a fault in it is said once and costs no tick either.
   local fine, why = pcall(emotes.tick, obs)
@@ -1597,8 +1625,9 @@ function on_input(text)
   end
 end
 
-function on_invite(name) include("band").invited(name) end
+function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 function on_message(peer, text)
+  if chance.message(peer, text) then return end
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
   if include("water").heard(peer, text) then return end
