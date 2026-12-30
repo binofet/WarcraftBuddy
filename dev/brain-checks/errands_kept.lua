@@ -66,6 +66,30 @@ memory = {}
 errands.see(obs(40, 90000 + 4000))
 expect(memory.errands.cool[7] == nil, "an hour on: the trainer's mark run out", memory.errands.cool[7])
 
+-- The clock set back 38 hours between two starts (Quasar, 30 Dec): marks that lie ahead are of before and say nothing.
+do
+  local BACK = 38 * 3600
+  local was = kept
+  local far = { from = 1, x = 0, y = 0, z = 0, to = 0, since = 90000 - 900, leg = 90000 - 300, rides = 1, back = 0, deaths = 0, tries = 0 }
+  local function marks(shift)
+    memory = {}
+    kept = { errands = { training = { trip_failed = 90000 - 250, trip_quick = { 90000 - 50 }, trip_level = 28, cool = { { entry = 7, till = 90000 + 3500 } }, owed = 19000, far = far } } }
+    errands.see(obs(40, 90000 + 60 - shift))
+    return memory.errands, kept.errands.training
+  end
+  local m, k = marks(BACK)
+  expect(m.trip_failed == nil and #m.trip_quick == 0, "set back: the failed trips of before are gone", m.trip_failed)
+  expect(m.cool[7] == nil, "set back: a trainer passed for an hour is not passed for 39", m.cool[7])
+  expect(k.trip_failed == nil and #k.trip_quick == 0 and #k.cool == 0, "and gone from the kept table: they do not come round again", k.trip_failed)
+  expect(m.owed == 19000, "the savings stay", m.owed)
+  local f = m.far
+  expect(f and f.since == 90060 - BACK and f.leg == f.since, "under way over the sea: its time runs from now", f and f.leg)
+  far.since, far.leg = 90000 - 900, 90000 - 300
+  m = marks(0)
+  expect(m.trip_failed == 40 - 1240 and #m.trip_quick == 1 and m.cool[7] == 40 + 3440 * 4 and m.far.leg == 89700, "not set back: all as before", m.trip_failed)
+  kept = was
+end
+
 -- Odd shapes in the kept table, and no clock: nothing breaks.
 for _, odd in ipairs({ "x", { training = "x" }, { training = { trip_failed = "x", cool = { 1, { entry = "a" } }, ahead = { 3 } } } }) do
   memory, kept = {}, { errands = odd }
