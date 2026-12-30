@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as d:
         os.environ.pop('WB_KEPT_DIR')
         if old is not None: os.environ['WB_KEPT_DIR'] = old
     ids = [b['id'] for b in o['boards']]
-    assert len(ids) == 29 and len(set(ids)) == 29 and -72720 in ids and -132821 in ids and -36 in ids, len(ids)
+    assert len(ids) == 29 and len(set(ids)) == 29 and -72720 in ids and -132821 in ids and -36 in ids and -93190 in ids, len(ids)   # Zul'Farrak, Maraudon, the march, Blackrock Depths: the owner's, by id
     assert all(b['notes'] == [] for b in o['boards'])
 
 with tempfile.TemporaryDirectory() as d:
