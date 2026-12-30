@@ -222,12 +222,12 @@ do
     end
     return asked
   end
-  M, WAY = fresh(), { partial = true, points = { { x = 0, y = 0, z = 89 } } }
+  M, WAY = fresh(), { partial = true, points = { { 0, 0, 89 } } }
   local at = run(1, 14)
   expect(at and at >= 10 and at <= 13 and has(told, "lock:sum") >= 1 and has(said, "no way to the leader, 50 yards above us") == 1, "no way up to the leader: asked for after two looks", tostring(at) .. " " .. table.concat(said, " | "))
   M, WAY = fresh(), { partial = false, points = {} }
   expect(not run(1, 30), "a way round: walked, not asked")
-  M, WAY = fresh(), { partial = true, points = { { x = 5, y = 2, z = 134 } } }
+  M, WAY = fresh(), { partial = true, points = { { 5, 2, 134 } } }
   expect(not run(1, 30), "a way cut short beside the leader: a way")
   M, WAY = fresh(), nil
   expect(not run(1, 30), "still planning: not asked")

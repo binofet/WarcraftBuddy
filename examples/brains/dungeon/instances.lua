@@ -418,7 +418,12 @@ M.instances.ulda = {
 --   to: he and his turn on those who ask him for his rod;
 --   Ukorz and Ruuzlu stand together behind that door.
 -- Left out: Zerillis, Sandarr Dunereaver and Dustwraith, who are rare.
+-- Five cages side by side with one lock, and any of them will do: from the right of them the way to the middle one leads
+-- through its neighbour's door. (Huldan's five, 30 Dec 2026, 01:07:34: that neighbour shut "across our way", the cage given
+-- up unasked, and the key in Soxnus's bag all the while.)
+local CAGES = { [141070] = true, [141071] = true, [141072] = true, [141073] = true, [141074] = true }
 M.instances.zf = {
+  cells = CAGES,   -- opened at their own stop, never doors in our way
   levels = { 42, 51 },
   name = "Zul'Farrak", map = 209,
   -- By the client's Spell.dbc: the Lava Spout Totem (8265) burns for 65 within eight yards every three seconds, the Ward of
@@ -436,7 +441,7 @@ M.instances.zf = {
     { name = "the gong of Gahz'rilla", click = 141832, brings = 7273, x = 1650.9, y = 1171.9, z = 10.9 },
     { boss = 7273, name = "Gahz'rilla", x = 1650.9, y = 1171.9, z = 10.9 },
     { boss = 7274, name = "Sandfury Executioner", x = 1886.8, y = 1289.9, z = 46.0 },
-    { name = "a cage of the captives", click = 141073, opens = 141073, x = 1886.8, y = 1289.9, z = 46.0 },
+    { name = "a cage of the captives", click = 141073, opens = 141073, like = CAGES, x = 1886.8, y = 1289.9, z = 46.0 },
     { boss = 7275, name = "Shadowpriest Sezz'ziz", comes = true, x = 1886.8, y = 1289.9, z = 46.0 },
     { boss = 7796, name = "Nekrum Gutchewer", comes = true, x = 1886.8, y = 1289.9, z = 46.0 },
     -- At the foot of the stair, 60 yards from its top and 96 from the door: he is in view from here wherever he stands.

@@ -166,8 +166,10 @@ function M.cut_off(obs, party, me, say)
     local way, why = wb.path(lead.x, lead.y, lead.z)
     if not way and why == "planning" then return false end
     -- Cut short beside the leader it is a way all the same: the map has holes.
+    -- (A way's points are { x, y, z } by number. Read as .x they were nothing, and the rule failed each time it was
+    -- needed: Rexhil, 29 Dec 2026, 17:41:19, and Puxhil, Zul'Farrak, 30 Dec, 01:13:33, thrown out of the party for it.)
     local last = way and way.partial and type(way.points) == "table" and way.points[#way.points]
-    if way and (not way.partial or type(last) == "table" and field.gap(last, lead) <= FLOOR and math.abs((last.z or 0) - lead.z) < FLOOR) then memory.sum_cut = nil return false end
+    if way and (not way.partial or type(last) == "table" and type(last[1]) == "number" and field.gap({ x = last[1], y = last[2], z = last[3] }, lead) <= FLOOR) then memory.sum_cut = nil return false end
     c.tick, c.n = obs.tick, c.n + 1
     if c.n < 2 then return false end
     say(obs, string.format("no way to the leader, %.0f yards %s us", math.abs(lead.z - obs.z), lead.z > obs.z and "above" or "below"))
