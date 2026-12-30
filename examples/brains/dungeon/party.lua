@@ -6550,6 +6550,7 @@ local function clear(obs, foes, goal)
   if obs.map == here.map then include("came_with").seen(obs) end
   local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs), true)
   if pack and stop and include("lure").below(stop, pack[1], obs) then pack = nil end   -- those the tank swims to
+  if pack and not stop and include("whole").slips(obs, party, me) then pack = nil end   -- coming out alone
   -- One standing where we killed in two fights before: the place fills again
   -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
   -- where the last ones fell, three lots fifteen yards apart; a pull grew to 12
