@@ -402,19 +402,23 @@ M.instances.ulda = {
   },
 }
 
--- Zul'Farrak (map 209), in the north-west of Tanaris: a first look, once Uldaman's
--- top is reached. Entrance and exit from areatrigger 922 and 924 of the published
--- data, bosses from their spawns; each leg asked of the map and found whole. The creatures inside are 43 to 45, these four
--- bosses 46: from 42, four below the bosses, as Uldaman's row is to Archaedas.
--- Zum'rah stands there a friend (faction 35) and turns on those who come near; that
--- the party's walk to his stop is near enough is not seen yet.
--- Not written: the stair of the pyramid (the five cages, 141070 to 141074, want a
--- key, item 8444; then the trolls come in waves, Nekrum and Sezz'ziz last, and Bly's
--- people), Chief Ukorz behind the End Door (146084, blown open by the
--- goblin freed there), and Gahz'rilla, who comes to the gong (141832) for one who
--- carries the mallet. Not walked by a party yet.
+-- Zul'Farrak (map 209), in the north-west of Tanaris. Entrance and exit from areatrigger 922 and
+-- 924 of the published data, bosses from their spawns; each leg asked of the map and found whole.
+-- The creatures inside are 43 to 45, the bosses 45 and 46: from 42, four below the bosses, as
+-- Uldaman's row is to Archaedas. Zum'rah stands there a friend (faction 35) and turns on those who
+-- come near. The first four were walked by both sides on 28 and 29 December 2026.
+-- From the gong on not walked by a party yet; the order of things from the public guides
+-- (almarsguides.com, warcraft.wiki.gg: Zul'Farrak, Sergeant Bly, Weegli Blastfuse, Gahz'rilla):
+--   the gong brings Gahz'rilla. It wants no thing in the bags: its lock (99) is the Larva Spewer's,
+--   struck open by hand, and the mallet is not needed since patch 3.0.8;
+--   the Executioner at the top of the stair carries the key (8444) of the five cages (lock 420), and
+--   one cage opened begins the fight on the stair: the trolls come up in waves, and we stay up there
+--   ("not too far down"). Nekrum and Sezz'ziz come last;
+--   then Weegli, one of the five set free, blows the End Door open when asked. Bly is not spoken
+--   to: he and his turn on those who ask him for his rod;
+--   Ukorz and Ruuzlu stand together behind that door.
+-- Left out: Zerillis, Sandarr Dunereaver and Dustwraith, who are rare.
 M.instances.zf = {
-  without = { alliance = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla", horde = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla" },   -- not written (next.lua)
   levels = { 42, 51 },
   name = "Zul'Farrak", map = 209,
   outside = { map = 1, door = { x = -6773.5, y = -2889.8, z = 15.1 }, meet = { x = -6796.5, y = -2890.8, z = 8.9 }, unchecked = true },
@@ -424,6 +428,15 @@ M.instances.zf = {
     { boss = 8127, name = "Antu'sul", x = 1815.9, y = 670.4, z = 15.0 },
     { boss = 7271, name = "Witch Doctor Zum'rah", x = 1912.2, y = 1016.1, z = 11.6 },
     { boss = 7795, name = "Hydromancer Velratha", x = 1698.2, y = 1210.7, z = 9.4 },
+    { name = "the gong of Gahz'rilla", click = 141832, brings = 7273, x = 1650.9, y = 1171.9, z = 10.9 },
+    { boss = 7273, name = "Gahz'rilla", x = 1650.9, y = 1171.9, z = 10.9 },
+    { boss = 7274, name = "Sandfury Executioner", x = 1886.8, y = 1289.9, z = 46.0 },
+    { name = "a cage of the captives", click = 141073, opens = 141073, x = 1886.8, y = 1289.9, z = 46.0 },
+    { boss = 7275, name = "Shadowpriest Sezz'ziz", comes = true, x = 1886.8, y = 1289.9, z = 46.0 },
+    { boss = 7796, name = "Nekrum Gutchewer", comes = true, x = 1886.8, y = 1289.9, z = 46.0 },
+    -- At the foot of the stair, 60 yards from its top and 96 from the door: he is in view from here wherever he stands.
+    { talk = 7607, opens = 146084, says = "door", name = "Weegli Blastfuse and the End Door", x = 1877.0, y = 1230.0, z = 11.2 },
+    { boss = 7267, name = "Chief Ukorz Sandscalp", x = 1727.5, y = 1017.4, z = 54.9 },
   },
 }
 

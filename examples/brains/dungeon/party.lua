@@ -5446,7 +5446,7 @@ function doors(obs)
     -- A door the row gives a lock of its own is opened at that lock, not by hand:
     -- the server opened "Giant Door Fake Collision" to a bare press, without the
     -- key (Maldan's five, 2026-12-23 09:42:40); a player cannot do that.
-    if o.ready and not (here.locks and here.locks[o.entry]) and (o.type == DOOR or o.type == BUTTON or o.type == GOOBER) and not d.tried[o.guid] and
+    if o.ready and not (here.locks and here.locks[o.entry]) and not include("shut_doors").asked(here, o.entry) and (o.type == DOOR or o.type == BUTTON or o.type == GOOBER) and not d.tried[o.guid] and
        field.gap(o, d) < 25 and (o.guid == d.guid or not include("shut_doors").between(o)) and (not best or o.guid == d.guid or (best.guid ~= d.guid and o.distance < best.distance)) then
       best = o
     end
