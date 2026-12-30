@@ -7,9 +7,9 @@ Every press the server answered is an example: the frame before it, the spell, t
 refused (a cast that began and was cut short was not). The body starts from the policy's. The matches N of
 <recordings>, counted as train.py counts them, are held out and scored; every tenth 30 s block of the others chooses
 the epoch. --also adds older recordings to learn from, whole; none of their matches is scored.
-What is withheld: of the advised presses in those blocks, the likeliest refusals, until the rest was refused no more
-often than the characters' own presses there, class by class (a class without advised presses there: the same over all). An ability that no own press of a class ever launched is not offered
-to it at all (a spellbook also holds what switches talents or starts a duel). Without advised presses to learn from: what is likelier refused than not.
+What is withheld: whatever the head thinks likelier refused than the own presses of that class were, outside the
+matches held out. An ability that no own press of a class ever launched is not offered to it at all (a spellbook
+also holds what switches talents or starts a duel).
 """
 import argparse
 import glob
@@ -81,20 +81,12 @@ def gather(folder):
     return {k: np.concatenate([r[k] for r in recs]) for k in recs[0]}, lost
 
 
-def threshold(p, refused, advised):
-    """The highest odds of a refusal at which the advised presses up to it were refused no more often than own ones."""
-    if not advised.any() or advised.all():
-        return LIKELIER_THAN_NOT
-    own = refused[~advised].mean()
-    order = np.argsort(p[advised], kind="stable")
-    share = np.cumsum(refused[advised][order]) / np.arange(1, len(order) + 1)
-    fine = np.flatnonzero(share <= own)
-    return float(p[advised][order][fine[-1]]) if len(fine) else 0.0
-
-
-def thresholds(p, refused, advised, cls):
-    """The same per class: one class refused far more often than the others would slip under a threshold for all."""
-    return {int(c): threshold(p[cls == c], refused[cls == c], advised[cls == c]) for c in np.unique(cls)}
+def own_rates(refused, advised, cls):
+    """How often the own presses were refused: over all, and of each class that has any. What the head thinks likelier
+    refused than that is withheld. Nothing in it depends on what an earlier head let through: a threshold fitted to
+    advised presses did, and rose with every refit until some classes had nothing withheld (30 Dec 2026)."""
+    own = ~advised
+    return float(refused[own].mean()), {int(c): float(refused[own & (cls == c)].mean()) for c in np.unique(cls[own])}
 
 
 def verdict(p, refused, limit):
@@ -161,9 +153,8 @@ def main():
         net.train()
         return out
 
-    best, course = (1e9, None, 0, 0.0, {}), []
-    judged = (offered | ~d["advised"])[tune]
-    seen = [v[tune][judged] for v in (d["refused"], d["advised"], cls)]
+    best, course = (1e9, None, 0), []
+    limit, each = own_rates(d["refused"][~test], d["advised"][~test], cls[~test])
     for epoch in range(args.epochs):
         net.train()
         for i in torch.as_tensor(np.random.permutation(fit)).split(args.batch):
@@ -173,10 +164,8 @@ def main():
         p = torch.as_tensor(odds(np.flatnonzero(tune)))
         course.append(float(F.binary_cross_entropy(p, y[tune])))
         if course[-1] < best[0]:
-            best = (course[-1], {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch,
-                    threshold(p.numpy()[judged], *seen[:2]), thresholds(p.numpy()[judged], *seen))
+            best = (course[-1], {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch)
     net.load_state_dict(best[1])
-    limit, each = best[3], best[4]
     p, refused, advised, offered, cls = odds(np.flatnonzero(test)), d["refused"][test], d["advised"][test], offered[test], cls[test]
     never, advised = advised & ~offered, advised & offered
     own, limits = ~advised & ~never, np.array([each.get(int(c), limit) for c in cls])

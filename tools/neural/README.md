@@ -14,7 +14,7 @@ On a machine with two GPUs, train and serve on GPU 0, the RTX 4090. Prefix comma
 | `features.py` | Turns recorded or live observations into model inputs. |
 | `model.py` | The policy network. |
 | `train.py <recordings> <dbc> <out> [--hold-out N] [--leave-out list]` | Behaviour cloning of the Lua ability choice. Whole matches are held out. |
-| `refusal.py <recordings> <dbc> <policy.pt> <out.pt> --hold-out N… [--also folder]` | The refusal head for `serve.py --refusal`: which presses will the server refuse? Scored on matches held out; withholds advice until the rest is refused no more often than own presses. |
+| `refusal.py <recordings> <dbc> <policy.pt> <out.pt> --hold-out N… [--also folder]` | The refusal head for `serve.py --refusal`: which presses will the server refuse? Scored on matches held out; withholds what it thinks likelier refused than a class's own presses are. |
 | `serve.py <policy.pt> <dbc> <socket> [--minutes M]` | The advice service a character's brain asks (`brain input advice <socket>`). `--arms SEED --log <folder>`: on or off per life by coin, every choice logged; `--draw SHARE`: some choices drawn from the net's odds. |
 | `arms.py` | The coin and the log behind `--arms`; `arms.read(folder)` gives the lives and the choices. |
 | `lean.py <recordings> <log folder> <policy.pt> <dbc> <out.json>` | From such a run with drawn choices: which abilities paid more than usual in the 6 s after the press, as a push on the net's odds for `serve.py --lean`. Only what gains on matches held out. |

@@ -547,15 +547,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert own["caught"] > 0.9 * own["refused"] and own["good_withheld"] < 0.1 * (60 - own["refused"]), (own, report["tune_loss"])
     assert [v["open_match"] for v in report["lost"].values()] == [1, 1], report["lost"]
     serve.Adviser(policy, sys.argv[1], device="cpu", refusal=out)            # The service takes it as it is.
-# The threshold: own presses here are refused one time in four; of the advised, in the order of their odds, the first
-# four are refused that often and the first five no longer.
-odds, no = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.9, 0.9, 0.9, 0.9]), np.array([0, 1, 0, 0, 1, 1, 1, 0, 0, 0], bool)
-assert refusal.threshold(odds, no, np.arange(10) < 6) == 0.4
-assert refusal.threshold(odds, no, np.zeros(10, bool)) == refusal.LIKELIER_THAN_NOT
-assert refusal.threshold(odds[1:], no[1:], np.arange(9) < 1) == 0.0               # Not even the safest is good enough: all is withheld.
-# Per class: the class whose advice is refused far more often gets its own, and no longer hides behind the other.
-cls = np.array([1] * 5 + [8] * 5)
-assert refusal.thresholds(odds, no, np.array([1, 1, 1, 0, 0, 1, 1, 1, 0, 0], bool), cls) == {1: 0.3, 8: 0.0}
+# The threshold is how often own presses are refused, of each class and over all; the advised ones have no say in it.
+no, cls = np.array([0, 1, 0, 0, 1, 1, 1, 0, 0, 0], bool), np.array([1] * 5 + [8] * 5)
+mine = np.array([1, 1, 1, 0, 0, 1, 1, 1, 0, 0], bool)
+assert refusal.own_rates(no, mine, cls) == (0.25, {1: 0.5, 8: 0.0})
+assert refusal.own_rates(np.where(mine, ~no, no), mine, cls) == refusal.own_rates(no, mine, cls)
+assert refusal.own_rates(no[:8], mine[:8], cls[:8]) == (0.5, {1: 0.5})                # A class without own presses: the one for all.
 print("refusal.py learns which presses the server refuses, class by class, and is scored on a match it never saw")
 
 # Leaning: where one ability of three pays more, the push finds it and its gain holds on matches not fitted on; where
