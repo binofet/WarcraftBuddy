@@ -5362,6 +5362,14 @@ local function lead(obs, foes)
       memory.down_told = obs.tick
       say(obs, string.format("regroup needed: %d dead, no try begun", down))
     end
+    -- Counted lost with four still fighting, the try was over, the phase went on to "ready", and as the last
+    -- fell there was no try left to lose: twenty lay there three minutes until released by hand (30 Dec
+    -- 01:54:43 to 01:58:33). The same forty seconds as after a try (below), and only where we walk in again.
+    if up == 0 and #foes == 0 and here.walk_back and obs.dead and obs.map == here.map and memory.phase ~= "lost" and memory.phase ~= "wipe"
+       and obs.tick - memory.down_since > 160 then
+      say(obs, "RELEASE: all dead and no try begun: released, and we walk in")
+      set_phase(obs, "wipe")
+    end
   end
   -- Only a try that has begun can be lost: raised one by one afterwards, the
   -- few on their feet are no second wipe (11:37, three told for one).
