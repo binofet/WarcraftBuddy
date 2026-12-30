@@ -91,6 +91,29 @@ def check_looks():
     except ValueError as e: assert "--moving" in str(e)
 
 
+def check_ground():
+    """Ground is closed at its round edge down to a plate, and what is under that is gone; what an eye sees from behind is left out."""
+    def land(s, w):
+        sheet(s, w, "ground a", s.material("g", s.picture(red(), "red"), both=False), size=30, z=-2)
+        sheet(s, w, "cellar", s.material("c", s.picture(red(), "red")), z=-6)
+    data, told = flat.Maker().tile([(scene(land), flat.SAME)], 10)
+    doc = opened(data); low = min(doc["accessors"][p["attributes"]["POSITION"]]["min"][2] for p in doc["meshes"][0]["primitives"])
+    assert abs(low + 2 + flat.DEEP) < 1e-4, low
+    square = [(x, y, -2, 0, 0, 1, 0, 0, 1, 1, 1) for x, y in ((-30, -30), (30, -30), (30, 30), (-30, 30))]
+    new, faces = [], []
+    for f in ((0, 1, 2), (0, 2, 3)):
+        flat.add(new, faces, flat.Maker.rounded([square[i] for i in f], 10, 5, 5))
+    side, quads = flat.Maker.edge(new, faces, 10, -3)
+    around = sum(math.dist(side[a][:2], side[b][:2]) for a, b, c in quads[::2])
+    assert abs(around - 2 * math.pi * 10) < .2 and {round(c[2], 4) for c in side} == {-2, -3}                 # all the way round, and no edge within
+    wall = (0, 0, 0), (0, 1, 0), (0, 0, 1)                                      # looks to +x
+    assert not flat.behind(*wall, (5, 0, 1)) and flat.behind(*wall, (-5, 0, 1))
+    floor = (0, 0, 0), (1, 0, 0), (0, 1, 0); assert not flat.behind(*floor, (0, 0, math.inf)) and flat.behind(*floor[::-1], (0, 0, math.inf))
+    f = scene(lambda s, w: sheet(s, w, "floor", s.material("f", s.picture(red(), "red"))))
+    count = lambda **o: flat.Maker().tile([(f, flat.SAME)], 10, **o)[1]["triangles"] - (flat.SIDES - 2)
+    assert count(eye=(0, -20, 5)) == 2 and count(eye=(0, -20, -5)) == 0
+
+
 def check_pages():
     """Small pictures share a page; one that repeats keeps its own, or is cut when there are too many."""
     def many(n):
@@ -134,6 +157,16 @@ def check_around():
     a.hear({"world": 2, "follow": "Bob"}, 24); assert not a.pieces and not a.figures
 
 
+def check_eye():
+    """The room turns a tile as Unreal turns: its x is the game's y, and back."""
+    away = math.hypot(*table.EYE[:2]) / table.TABLE * 30
+    for yaw in (0, 90, 160, -30):
+        x, y, z = table.eye(30, yaw)
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        across, along = c * y - s * x, s * y + c * x                            # what the room makes of the game's (y, x)
+        assert near((along, across, z), [v / table.TABLE * 30 for v in table.EYE], 1e-9) and abs(math.hypot(x, y) - away) < 1e-9
+
+
 def check_room(folder):
     """The orders, their order, and hands off when somebody else uses the table."""
     (folder / "Source").mkdir(); (folder / "Scenes").mkdir(); (folder / "Work/live").mkdir(parents=True)
@@ -166,8 +199,8 @@ def check_room(folder):
 
 
 if __name__ == "__main__":
-    check_edges(); check_around()
-    if Image: check_cutting(); check_looks(); check_pages()
+    check_edges(); check_around(); check_eye()
+    if Image: check_cutting(); check_looks(); check_ground(); check_pages()
     else: print("table: no Pillow here, the pictures are not checked")
     with tempfile.TemporaryDirectory() as folder:
         check_room(Path(folder))

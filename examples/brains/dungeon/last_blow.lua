@@ -14,6 +14,11 @@
 -- losses, and the Warder killed our tank 36 seconds later. What is saved for
 -- certain is the next one, every ten seconds. One fight is not a measure:
 -- count the next ones.)
+-- And one with whom all it called do go (the row says "all"): it first, whatever they have left, for the reckoning
+-- above knows only those already up. Landslide in Maraudon calls four Shardlings of 1,848 health some 29 seconds
+-- apart (15, 48, 79 and 105 seconds into the fight). The Horde 46s, 29 December 2026, struck the Shardlings first:
+-- each four took them as long as the next four took to come, the healer was dry after 60 seconds, and in 112, 112
+-- and 128 seconds it fell to 45, 47 and 37%: twelve deaths. Four residents' fives killed it in 28 to 60 seconds.
 local M = {}
 
 -- `foes`: those awake and on our ground; `now`: whom we are on; `lords`: the
@@ -28,6 +33,7 @@ function M.first(foes, now, lords)
   local n = 0
   for _, u in ipairs(foes) do if not u.dead then n = n + 1 end end
   if n < 2 then return nil end
+  if lords[lord.entry] == "all" then return lord, "all it called go with it, and more come while it lives" end
   local best
   for _, u in ipairs(foes) do
     if not u.dead and u.guid ~= lord.guid and type(u.health) == "number" and u.health * n < lord.health then

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """A scene of world.py, or pieces of follow.py, as one round tile for a table: few parts, everything solid.
 
-  flat.py SCENE.glb OUT.glb [--radius 40] [--up YARDS] [--down YARDS] [--at x,y,z] [--detail 256] [--life]
+  flat.py SCENE.glb OUT.glb [--radius 40] [--up YARDS] [--down YARDS] [--at x,y,z] [--detail 256] [--eye x,y,z] [--life]
 
 For a receiver that draws only solid triangles with one picture and colours at the corners, and takes a limited number of them:
 - Pictures with holes, and what is half clear, are cut along a grid: a leaf is a leaf with coarse edges. The grid is the finest that fits.
 - Glows are left out: solid, they would be slabs. Water is solid, and hides its ground. The lines and the walking mesh are left out.
 - Small pictures share a page; one that repeats keeps its own while there is room for it, or is cut where it repeats.
 - What lies outside the circle, or too high or low, is cut off, and a dark plate under it holds the middle and the size of the tile.
-- What one sees only from below (a ceiling, from above) is left out, for a table draws both sides of everything. --life keeps it.
+- Ground is closed with earth at the round edge, down to the plate; what reaches further down (posts, cellars) is cut off there.
+- What the game does not draw because one sees it from behind is left out, for a table draws both sides of everything: seen from straight
+  above, or from --eye x,y,z (yards from the middle), as a camera that stands still sees it. --life keeps all of it.
 Places are the game's own (x north, y west, z up, yards), from the middle of the scene. Nobody's skeleton: make the scene without --moving.
 """
 import argparse
@@ -30,6 +32,7 @@ SIDES = 64                                      # corners of the round edge; by 
 GRIDS = 16, 8, 4, 2, 1                          # cells a side a picture with holes is cut into; by choice
 SOLID = .4                                      # so much of a cell is there: it stays. By eye: at half, thin twigs and ropes go
 PLATE = .02, .017, .015                         # the plate's colour; by eye
+EARTH, DEEP = (.05, .032, .02), 1               # the side of the ground at the round edge, and the yards of it under the lowest ground; by eye
 NEAR = 1e-3                                     # of a picture: so far over its edge is still on it; by choice
 KINDS = {5121: ("B", 255), 5123: ("H", 65535), 5125: ("I", 1), 5126: ("f", 1)}
 
@@ -58,8 +61,8 @@ SAME = (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0)
 
 class Shape:
     """Triangles with one look. Corners are (place, normal, place on the picture, colour) in one row of eleven numbers."""
-    def __init__(self, picture, both, holes, corners, triangles, water=False):
-        self.picture, self.both, self.holes, self.corners, self.triangles, self.water, self.cut = picture, both, holes, corners, triangles, water, {}
+    def __init__(self, picture, both, holes, corners, triangles, water=False, ground=False):
+        self.picture, self.both, self.holes, self.corners, self.triangles, self.water, self.ground, self.cut = picture, both, holes, corners, triangles, water, ground, {}
 
     def solid(self, grid, masks):
         """(corners, triangles) without its holes."""
@@ -145,7 +148,7 @@ class Scene:
                         corners.append(placed(m, (*places[c], *normals[c], *(on[c] if on else (0, 0)), *shade)))
                 for t in range(0, len(order), 3):
                     triangles.append(tuple(new[c] for c in order[t:t + 3]))
-                self.shapes.append(Shape(picture, both, holes if picture else None, corners, triangles, water))
+                self.shapes.append(Shape(picture, both, holes if picture else None, corners, triangles, water, n.get("name", "").startswith("ground ")))
         for child in n.get("children", ()):
             self.walk(child, m)
 
@@ -223,6 +226,15 @@ def blocks(there):
 
 # ---- the tile
 
+def behind(a, b, c, eye):
+    """Whether an eye sees the back of a triangle; one at an endless height looks straight down."""
+    u, v = [q - p for p, q in zip(a[:3], b)], [q - p for p, q in zip(a[:3], c)]
+    up = u[0] * v[1] - u[1] * v[0]
+    if eye[2] == math.inf:
+        return up < 0
+    return (u[1] * v[2] - u[2] * v[1]) * (eye[0] - a[0]) + (u[2] * v[0] - u[0] * v[2]) * (eye[1] - a[1]) + up * (eye[2] - a[2]) < 0
+
+
 class Maker:
     """Keeps opened pictures, for the next tile shows mostly the same things."""
     def __init__(self, detail=256):
@@ -265,16 +277,22 @@ class Maker:
             self.small[data] = image.resize([max(1, round(s * share)) for s in image.size], Image.Resampling.BOX if share < 1 else Image.Resampling.NEAREST)
         return self.small[data]
 
-    def tile(self, scenes, radius=40, up=None, down=None, at=(0, 0, 0), life=False):
+    def tile(self, scenes, radius=40, up=None, down=None, at=(0, 0, 0), life=False, eye=None):
         """(the GLB file, what is in it). scenes: [(Scene, where it goes: three rows of four)]"""
         up, down = UP * radius if up is None else up, DOWN * radius if down is None else down
+        scenes = [(scene, tuple((*r[:3], r[3] - a) for r, a in zip(m, at))) for scene, m in scenes]
+        rim, sight = [], None if life else (eye or (0, 0, math.inf))
+        if not life:
+            ground = [self.cropped(shape, m, 1, radius, up, down, None) for scene, m in scenes for shape in scene.shapes if shape.ground]
+            if any(faces for _, faces in ground):
+                down = min(down, DEEP - min(0, *(c[2] for corners, _ in ground for c in corners)))
+                rim = [self.edge(corners, faces, radius, -down) for corners, faces in ground]
         for grid in GRIDS:
-            looks, points, triangles = {}, 0, 0
+            looks, points, triangles = {None: [g for g in rim if g[1]]} if any(g[1] for g in rim) else {}, 0, 0
             try:
                 for scene, m in scenes:
-                    m = tuple((*r[:3], r[3] - a) for r, a in zip(m, at))
                     for shape in scene.shapes:
-                        corners, faces = self.cropped(shape, m, grid, radius, up, down, life)
+                        corners, faces = self.cropped(shape, m, grid, radius, up, down, sight)
                         points, triangles = points + len(corners), triangles + len(faces)
                         if points > POINTS or triangles > TRIANGLES:
                             raise TooMuch(f"over {POINTS} corners or {TRIANGLES} triangles, even with coarse holes: take a smaller radius")
@@ -285,7 +303,7 @@ class Maker:
                 if grid == GRIDS[-1]:
                     raise
 
-    def cropped(self, shape, m, grid, radius, up, down, life):
+    def cropped(self, shape, m, grid, radius, up, down, eye):
         corners, faces = shape.solid(grid, self.cells)
         corners = [placed(m, c) for c in corners]
         inner = (radius * math.cos(math.pi / SIDES)) ** 2
@@ -293,8 +311,8 @@ class Maker:
         new, out, order = [], [], {}
         for f in faces:
             a, b, c = (corners[i] for i in f)
-            if not (life or shape.both or shape.water) and (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0:
-                continue                        # looks down
+            if eye and not (shape.both or shape.water) and behind(a, b, c, eye):
+                continue
             if fine[f[0]] and fine[f[1]] and fine[f[2]]:
                 for i in f:
                     if i not in order:
@@ -304,6 +322,20 @@ class Maker:
             else:
                 add(new, out, self.rounded([a, b, c], radius, up, down))
         return new, out
+
+    @staticmethod
+    def edge(corners, faces, radius, low):
+        """The side of the ground where it was cut round, from its edge down to the plate."""
+        inner, out, order = radius * math.cos(math.pi / SIDES), [], []
+        for f in faces:
+            for i, k in zip(f, (*f[1:], f[0])):
+                a, b = corners[i], corners[k]
+                x, y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                n = (2 * math.floor(math.atan2(y, x) * SIDES / (2 * math.pi)) + 1) * math.pi / SIDES
+                n = math.cos(n), math.sin(n), 0
+                if all(abs(c[0] * n[0] + c[1] * n[1] - inner) < 1e-4 * radius for c in (a, b)):
+                    add(out, order, [(*p, *n, 0, 0, *EARTH) for p in ((*a[:2], low), (*b[:2], low), b[:3], a[:3])])
+        return out, order
 
     @staticmethod
     def rounded(piece, radius, up, down):
@@ -438,12 +470,13 @@ def main():
     a.add_argument("--down", type=float)
     a.add_argument("--at", type=lambda t: tuple(float(v) for v in t.split(",")), default=(0, 0, 0))
     a.add_argument("--detail", type=int, default=256)
+    a.add_argument("--eye", type=lambda t: tuple(float(v) for v in t.split(",")))
     a.add_argument("--life", action="store_true")
     o = a.parse_args()
     if o.out.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
         sys.exit("not into the repository: the file holds the game's own models and textures")
     scene = Scene(o.scene.read_bytes())
-    data, told = Maker(o.detail).tile([(scene, SAME)], o.radius, o.up, o.down, o.at, o.life)
+    data, told = Maker(o.detail).tile([(scene, SAME)], o.radius, o.up, o.down, o.at, o.life, o.eye)
     part = o.out.with_suffix(".part")
     part.write_bytes(data)
     part.replace(o.out)

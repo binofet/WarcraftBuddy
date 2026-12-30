@@ -8,7 +8,8 @@
 --   workshop.lacks(obs)         -- { item, count } a vendor sells and the next piece wants, or nil
 --   workshop.idle(line)         -- true when nothing we know of that craft teaches us much any more: back to a teacher
 --   workshop.choose(obs, crafts, place_of)   -- the craft to take up, or nil. place_of(craft, far): a teacher, his distance
---   workshop.materials(obs)     -- { [item] = true }: what our recipes go through; not for sale
+--   workshop.materials(obs, sells)   -- { [item] = true }: what our recipes go through; not for sale. sells: we offer what we
+--                                  do not need, so cloth for bandages we have plenty of is left out
 --
 -- memory.workshop holds only plain values.
 local M = {}
@@ -158,6 +159,7 @@ local function prize_made(obs)
   for _, i in ipairs(all(obs)) do if prize.mine(i) then return true end end
   return false
 end
+M.prized = prize_made
 -- What is left for all else once the prize has its share: its reagents, or what those that are lacking are made of.
 local function rest(obs, b, have)
   local p = prize.order()
@@ -176,12 +178,22 @@ local function rest(obs, b, have)
   else for item, n in pairs(p.also) do if left[item] then left[item] = math.max(left[item] - n, 0) end end end
   return left
 end
-local function goals(b, have, made)
+-- A bandage is for ourselves alone: whoever has begun a second stack of a kind has plenty, and winds more once they are used.
+-- (29 Dec: some 33,000 linen wound since the 27th, two and three full stacks in many bags, and 154 linen left in the world
+-- for 186 tailors.) The client does not tell how high a thing stacks; a second stack says that the first is full.
+local FIRST_AID = 129
+local function plenty(obs, r)
+  if r.skill ~= FIRST_AID or not r.makes then return false end
+  local stacks = 0
+  for _, i in ipairs(all(obs)) do if i.entry == r.makes then stacks = stacks + 1 end end
+  return stacks >= 2
+end
+local function goals(obs, b, have, made)
   local list = {}
   for _, r in ipairs(b.list) do
-    local rank = r == b.prize and made == false and 0.5 or
+    local rank = not plenty(obs, r) and (r == b.prize and made == false and 0.5 or
                   M.ONCE[r.makes or 0] and 0 or      -- a tool before all that waits for it
-                  RANK[r.colour or ""] or sells(r, have) and 4
+                  RANK[r.colour or ""] or sells(r, have) and 4) or nil
     if rank and not (M.ONCE[r.makes or 0] and (have[r.makes] or 0) > 0) then list[#list + 1] = { r = r, rank = rank, loss = loss(r), prize = rank == 0.5 or nil } end
   end
   table.sort(list, function(x, y)
@@ -301,7 +313,7 @@ end
 -- The next piece: { r, target, place }, or what to break: { spell, item }. nil: nothing to be made of what we hold.
 local function next_piece(obs, w, b, have)
   local made, left = prize_made(obs), rest(obs, b, have)
-  for _, g in ipairs(goals(b, have, made)) do
+  for _, g in ipairs(goals(obs, b, have, made)) do
     local r = first(g.r, g.prize and have or left, b.by, 3)
     if r and not blocked(obs, w.no, tostring(r.spell)) and tooled(obs, r) then
       local target = not r.makes and piece(obs, w, r) or nil
@@ -323,7 +335,7 @@ function M.lacks(obs, money)
   if #b.list == 0 or not wb.sellers then return nil end
   local all_we_have = counts(obs)
   local left = rest(obs, b, all_we_have)
-  for _, g in ipairs(goals(b, all_we_have, prize_made(obs))) do
+  for _, g in ipairs(goals(obs, b, all_we_have, prize_made(obs))) do
     local r, item, count = g.r, nil, nil
     local have = g.prize and all_we_have or left
     if g.rank <= 2 and not blocked(obs, w.no, tostring(r.spell)) and (r.makes or piece(obs, w, r)) and tooled(obs, r) then
@@ -355,7 +367,7 @@ function M.missing(obs)
   local b, out, seen = known(obs), {}, {}
   local all_we_have = counts(obs)
   local left, made = rest(obs, b, all_we_have), prize_made(obs)
-  for _, g in ipairs(goals(b, all_we_have, made)) do
+  for _, g in ipairs(goals(obs, b, all_we_have, made)) do
     local r = g.r
     local have = g.prize and all_we_have or left
     if g.rank <= 2 and (r.makes or piece(obs, store(), r)) and tooled(obs, r) then
@@ -395,7 +407,7 @@ function M.missing(obs)
 end
 
 -- What our recipes go through, their parts too: kept from the vendor and the auction house while it teaches us.
-function M.materials(obs)
+function M.materials(obs, sells_rest)
   local b, out = known(obs), {}
   local function add(r, depth)
     for _, g in ipairs(r.reagents) do
@@ -405,7 +417,10 @@ function M.materials(obs)
       end
     end
   end
-  for _, r in ipairs(b.list) do if RANK[r.colour or ""] then add(r, 2) end end
+  for _, r in ipairs(b.list) do if RANK[r.colour or ""] and not (sells_rest and plenty(obs, r)) then add(r, 2) end end
+  -- What a prize not learnt yet will take was laid by for it: not for the next buyer.
+  local p = prize.order()
+  if p and not prize_made(obs) then for item in pairs(p.also or {}) do out[item] = true end end
   -- A scribe's plants are in no recipe: they were sold on to the next scribe the minute they came (27 Dec).
   if b.breaks[MILL] then
     for _, i in ipairs(all(obs)) do
@@ -425,6 +440,17 @@ function M.slow(line)
   if not book or not book.skills[line] then return false end
   for _, r in ipairs(book.list) do if r.skill == line and r.colour == "orange" then return false end end
   return true
+end
+-- The prize ordered of us is all that is lacking: skilled enough for it, and not learnt. A jeweler with 42 of the 30 it
+-- asks for, and both its stones, never went to the teacher: an old pattern still taught something (29 Dec).
+function M.owes(line)
+  local p = prize.order()
+  if not p or p.line ~= line or not p.asks or not book or not book.skills[line] or book.prize then return nil end
+  return book.skills[line].value >= p.asks and p.spell or nil
+end
+function M.knows(spell)
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do if r.spell == spell then return true end end      -- (the book is older than the lesson)
+  return false
 end
 -- Within the first rank of it, whose ceiling is 75, and not yet at that.
 function M.novice(line)

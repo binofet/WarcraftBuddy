@@ -101,11 +101,19 @@ function M.drop(held)
   wb.log(string.format("DROP %s %s (item %d) %s, %d more in the bags", ok and "thrown away:" or "refused:", f and f.name or "?", d.entry, d.guid, others))
   return ok and true or false
 end
+-- What a class uses up is no junk though it be grey: a rogue with four places free threw away all twenty
+-- of the Flash Powder, and had no Vanish for the night (29 Dec 21:39).
+local function used_up(entry)
+  for _, list in pairs(include("keep").REAGENTS) do
+    for _, e in ipairs(list) do if e == entry then return true end end
+  end
+  return false
+end
 -- One thing a tick; `held`: what we carry (camp.holdings).
 function M.junk(held)
   for _, item in ipairs(held) do
     local f = not item.worn and wb.item(item.entry)
-    if f and (f.quality == 0 or memory.junk == "all" and MEAT[item.entry]) then
+    if f and (f.quality == 0 and not used_up(item.entry) or memory.junk == "all" and MEAT[item.entry]) then
       if not wb.destroy(item.guid) then break end
       wb.log(string.format("JUNK thrown away: %d %s (item %d)", item.count or 1, f.name or "?", item.entry))
       return true

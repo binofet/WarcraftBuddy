@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stays with a character and tells whoever listens what the world round it consists of, piece by piece, as it moves.
 
-  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR]
+  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR] [--moving]
 
 Each 33-yard square of ground with what stands on it, each room of a building and each dressed figure is a GLB file of its own, made
 once and kept in ~/.cache/wb-world/pieces (they hold the game's own models and textures: they stay on this machine). A program such as
@@ -11,9 +11,13 @@ Unreal connects to the port on this machine and gets one JSON object a line: fir
   {"light": {..}, "room_fog": {..} or null}                     see light.py
   {"piece": id, "layer": "terrain" | "water" | "buildings" | "walking mesh", "file": path, "at": [x, y, z]}
   {"gone": id}
-  {"figure": guid, "name": .. or "creature": its number, "dead": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..], "ms": time left on it}
-  {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes along the path in that time; no path: stands there
+  {"figure": guid, "name": .. or "creature": its number, "dead": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..] from there on, "ms": time left on it}
+  {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes from there along the path in that time; no path: stands there
   {"left": guid}
+
+With --moving the file of one who is alive holds a skeleton and up to three clips to play round and round, `stand`, `walk` and `run`; each says
+in its extras how many `seconds` it takes and, where the model knows it, the `speed` it is made for in yards a second (times the figure's
+`size`). While there is a path, play the clip whose speed is the nearer to the path's, faster or slower by as much as they differ.
 
 Places are the game's own (x north, y west, z up, in yards): put a file's root at `at`. A line sent back, {"follow": "Name"}, changes who
 is followed. Only what our characters see is known; it listens to one of them, as the stream's cameras do, and presses nothing.
@@ -37,6 +41,7 @@ from light import rgb
 from world import HERE, World, everybody
 from live import REPO
 
+MIDDLE = 32 * 16                                # squares from the map's corner to its middle
 LOOK = .5                                       # seconds between looks at where the followed one is; by choice
 SILENCE = 10                                    # seconds without a word from the stream until it is asked anew; by choice
 QUEUE = 1 << 24                                 # bytes a listener may be behind before it is let go; by choice
@@ -45,7 +50,7 @@ QUEUE = 1 << 24                                 # bytes a listener may be behind
 def squares_near(x, y, radius):
     """{(column, row) counted over the whole map: how far} of the squares a circle touches."""
     out = {}
-    middle = 32 * 16
+    middle = MIDDLE
     column, row = (math.floor(middle - v / SQUARE) for v in (y, x))
     many = math.ceil(radius / SQUARE)
     for r in range(row - many, row + many + 1):
@@ -59,15 +64,15 @@ def squares_near(x, y, radius):
 
 class Pieces:
     """Makes the files. Everything here runs in one thread of its own."""
-    def __init__(self, game, folder, detail, mesh_dir=None):
-        self.game, self.detail, self.mesh_dir = game, detail, mesh_dir
+    def __init__(self, game, folder, detail, mesh_dir=None, moving=False):
+        self.game, self.detail, self.mesh_dir, self.moving = game, detail, mesh_dir, moving
         code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "live", "world", "../portraits/dress", "../portraits/client_files"))
-        self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}"          # made another way, they are other files
+        self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}{'-moving' * moving}"          # made another way, they are other files
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.first, self.maps, self.tiles, self.made, self.seconds = None, {}, {}, 0, 0.0
+        self.first, self.maps, self.tiles, self.meshes, self.made, self.seconds = None, {}, {}, {}, 0, 0.0
 
     def world(self, number, at, hour=12, radius=math.inf):
-        w = World(self.game, number, at, radius, self.detail, hour, like=self.first)
+        w = World(self.game, number, at, radius, self.detail, hour, like=self.first, moving=self.moving)
         self.first = self.first or w
         return w
 
@@ -90,10 +95,20 @@ class Pieces:
         square = next((s for s in tile.squares if (s.column, s.row) == (c % 16, r % 16)), None) if tile else None
         return square and (tile, square)
 
+    def meshed(self, number, c, r):
+        """The corner of a square with walking mesh, also where a dungeon has no ground; None: no mesh there."""
+        file = Path(self.mesh_dir) / f"{number:03}{r // 16:02}{c // 16:02}.mmtile"
+        if file not in self.meshes:
+            self.meshes[file] = file.exists()
+        found = self.meshes[file] and self.square(number, c, r)
+        return self.meshes[file] and (found[1].corner if found else ((MIDDLE - r) * SQUARE, (MIDDLE - c) * SQUARE, 0.0))
+
     def wanted(self, number, at, radius, hour):
         """{piece: (layer, how far, where its root goes)} round a spot, and the fog of the room it is in."""
         out, buildings, fog = {}, {b.number: b for b in self.map(number)[1].buildings}, None
         for (c, r), away in squares_near(*at[:2], radius).items():
+            if self.mesh_dir and (corner := self.meshed(number, c, r)):
+                out[f"{number}-mesh-{c}-{r}"] = "walking mesh", away, corner
             if not (found := self.square(number, c, r)):
                 continue
             tile, square = found
@@ -101,8 +116,6 @@ class Pieces:
             out[f"{number}-ground-{c}-{r}"] = "terrain", away, square.corner
             if square.water:                    # its colour is the hour's
                 out[f"{number}-water-{c}-{r}-h{int(hour)}"] = "water", away, square.corner
-            if self.mesh_dir:
-                out[f"{number}-mesh-{c}-{r}"] = "walking mesh", away, square.corner
         w = self.world(number, at)
         for b in buildings.values():
             key, root, rooms = w.opened(b)
@@ -138,7 +151,7 @@ class Pieces:
                 w.building(self.buildings[int(more[0])], int(more[1]))
                 return w
             c, r = int(more[0]), int(more[1])
-            tile, square = self.square(number, c, r)
+            tile, square = self.square(number, c, r) or (None, None)
             mine = lambda x, y, *_: at[0] - SQUARE < x <= at[0] and at[1] - SQUARE < y <= at[1]
             if kind == "mesh":
                 w.radius = 0                    # only the tile of the walking mesh the square is in
@@ -172,7 +185,7 @@ class Pieces:
             self.first.dresser = w.dresser      # opening the wardrobe takes a second, once
             if not made:
                 return None
-            w.scene.node(who.get("race") or who["character"], w.root, made[0])
+            w.put(who.get("race") or who["character"], w.root, (made[0], 1), clips="")
             note.write_text(str(made[1]))
             self.keep(name, lambda: w)
         return str(file), float(note.read_text())
@@ -337,9 +350,7 @@ class Follower:
 
     @staticmethod
     def way(b, now):
-        at, facing = b.place(now)
-        left = max(0, b.path[0] + b.path[1] - now) if b.path else 0
-        return {"at": at, "facing": facing, "path": b.path[2] if left else [], "ms": left}
+        return dict(zip(("at", "facing", "path", "ms"), b.way(now)))
 
 
 async def serve(o, pieces):
@@ -357,6 +368,7 @@ def main():
     a.add_argument("--port", type=int, default=7331)
     a.add_argument("--detail", type=int, default=512)
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
+    a.add_argument("--moving", action="store_true")
     a.add_argument("--folder", type=Path, default=Path.home() / ".cache/wb-world/pieces")
     o = a.parse_args()
     if o.folder.resolve().is_relative_to(REPO):
@@ -364,7 +376,7 @@ def main():
     os.nice(19)
     from client_files import Game
     try:
-        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir)))
+        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir, o.moving)))
     except KeyboardInterrupt:
         pass
 

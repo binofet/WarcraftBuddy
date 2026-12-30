@@ -2897,8 +2897,9 @@ local function off_planted(obs, after)
   end
   local ux, uy = ax / a, ay / a
   local best, best_dot
-  -- The tank stays where his healer sees him (step_off.lua).
-  local healer, spots = leading and not after and include("step_off").healer(obs) or nil, {}
+  -- The tank stays where his healer sees him, and the healer on the tank's side of it (step_off.lua).
+  local mends = not leading and role_of(obs) == "healer"
+  local healer, spots = (leading or mends) and not after and include("step_off").healer(obs, mends and "tank" or nil) or nil, {}
   if #idle > 0 or healer then
     for i = 0, 7 do
       local t = i * math.pi / 4
@@ -2914,7 +2915,7 @@ local function off_planted(obs, after)
       if ok and (not best_dot or dot > best_dot) then best, best_dot = spot, dot end
       if ok then spot.dot = dot spots[#spots + 1] = spot end
     end
-    best = healer and include("step_off").pick(obs, spots, healer, step) or best
+    best = healer and include("step_off").pick(obs, spots, healer, step, mends and found or nil, planted_reach) or best
   end
   include("mines").free = true
   go(obs, best or { x = obs.x + ux * step, y = obs.y + uy * step, z = obs.z }, "off the planted")
@@ -9783,6 +9784,7 @@ function decide(obs)
     local o = memory.orders
     if type(o) == "table" and o.map == obs.map and type(o.time) == "number" and obs.time >= o.time and obs.time - o.time < 15 then field.led = o.phase end
   end
+  if leading and party and not party.escort then field.led = "lead" end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
   if leading and party and not party.escort then field.tell_aside(obs, tell_all) end
   -- A pack on another floor awake, its way to us through all the rest: out before they come (outrun.lua).
