@@ -12,7 +12,7 @@ local STANCE = 9101
 local AURAS = { [STANCE] = "Defensive Stance", [9102] = "Demoralizing Shout", [9103] = "Polymorph" }
 local ALL = { ["Taunt"] = { 30 }, ["Challenging Shout"] = { 0 }, ["Thunder Clap"] = { 0 }, ["Demoralizing Shout"] = { 0 },
               ["Sunder Armor"] = { 5 }, ["Cleave"] = { 5 }, ["Heroic Strike"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 },
-              ["Retaliation"] = { 0 }, ["Overpower"] = { 5 }, ["Revenge"] = { 5 }, ["Intimidating Shout"] = { 8 } }
+              ["Retaliation"] = { 0 }, ["Overpower"] = { 5 }, ["Revenge"] = { 5 }, ["Intimidating Shout"] = { 8 }, ["Rend"] = { 5 }, ["Battle Shout"] = { 0 } }
 
 -- how: spells (names known), foes ({ distance, target, bearing }), grouped, stance, rest, moving,
 -- unseen (the group is there but out of sight), health, combo (someone dodged),
@@ -169,7 +169,7 @@ expect(p == "Retaliation", "in no group, in Battle Stance: Retaliation as before
 
 -- Three and more in reach: the rage is kept for Thunder Clap, which holds them all (655 fights of the dungeon parties,
 -- 23 to 30 Dec 2026: 4.2 Sunders and 2.2 shouts a minute against 0.8 claps, less than 20 rage at five of six looks).
-local PRICE = { ["Thunder Clap"] = 200, ["Sunder Armor"] = 150, ["Demoralizing Shout"] = 100, ["Revenge"] = 50 }
+local PRICE = { ["Thunder Clap"] = 200, ["Sunder Armor"] = 150, ["Demoralizing Shout"] = 100, ["Revenge"] = 50, ["Rend"] = 100, ["Battle Shout"] = 100 }
 local SPENT = { ["Thunder Clap"] = 3 }
 local FIVE = {}
 for i = 1, 5 do FIVE[i] = { 2 + i, "00000000000003A0" } end
@@ -194,6 +194,13 @@ p = wave{ power = 150, spells = { "Thunder Clap", "Demoralizing Shout", "Sunder 
 expect(p == "Revenge", "Revenge is never kept back", p)
 p = wave{ power = 190, foes = { FIVE[1], FIVE[2], FIVE[3], FIVE[4], { 7, "00000000000003A1" } } }
 expect(p == "", "one of five on the healer, all but one shouted: not shouted at again", p)
+-- What stood behind Sunder in the list and was seldom reached (Varian's find).
+for _, name in ipairs({ "Rend", "Battle Shout" }) do
+  p = wave{ power = 250, cools = SPENT, spells = { "Thunder Clap", "Sunder Armor", name } }
+  expect(p == "", "25 rage, the clap ready in 3 s: no " .. name, p)
+  p = wave{ power = 310, cools = SPENT, spells = { "Thunder Clap", name } }
+  expect(p == name, "31 rage: " .. name .. ", and the clap's price stays", p)
+end
 -- Where the clap cannot be pressed nothing waits for it.
 p = wave{ power = 190, spells = { "Demoralizing Shout", "Sunder Armor" } }
 expect(p == "Sunder Armor", "the clap not learned: Sunder", p)

@@ -233,7 +233,9 @@ end
 -- looks the tank had less than the clap's 20 rage. The shout went out again for each newcomer.)
 -- Nothing is kept where it cannot be pressed: not known, refused or held back a moment ago, or one of its reach asleep
 -- or one of ours turned against us.
-local CROWD = 3   -- a clap's threat on each (1.85 times its damage, near 200) against a Sunder's 345 on one, for 20 rage and 15
+-- Three: at level 48 (rank 4, 209 attack power, Ragdan) a clap's threat is near 200 on each, 1.85 times its damage, for
+-- 20 rage; a Sunder's is 345 on one for 15. Not reckoned for lower levels, where the clap does less.
+local CROWD = 3
 local function clap_price(c, near)
   local id = near >= CROWD and c.known("Thunder Clap")
   local f = id and wb.spell(id)
@@ -300,8 +302,8 @@ local function tank(c, e, alone)
       or (spare(c, "Devastate", kept) and c.cast("Devastate", e))
       or (spare(c, "Sunder Armor", kept) and c.cast("Sunder Armor", e))
       or (c.power >= 450 and c.dist <= 5 and not laid(o) and (near >= 2 and c.cast("Cleave", e, NEXT_SWING) or c.cast("Heroic Strike", e, NEXT_SWING)))
-      or (c.power >= 200 and c.dist <= 8 and c.buff("Battle Shout"))
-      or (c.power >= 200 and e.health > e.max_health * 0.5 and c.dot("Rend", e))
+      or (c.power >= 200 and c.dist <= 8 and spare(c, "Battle Shout", kept) and c.buff("Battle Shout"))
+      or (c.power >= 200 and e.health > e.max_health * 0.5 and spare(c, "Rend", kept) and c.dot("Rend", e))
       or false
 end
 
