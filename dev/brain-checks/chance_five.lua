@@ -165,6 +165,23 @@ expect(not heard("given up"), "a stranger's word gives nothing up")
 on_message("Mago", "giveup no_way") decide(obs_at(2902, 43, { "Healo" }))
 expect(heard("given up (mago: no way), walking out"), "a member's does", said[#said])
 
+-- inside without our healer in the group (Huldan's five, Zul'Farrak, 30 December 2026, after a restart)
+do
+  local function quit(mates, map, again)
+    store = nil
+    start("Tanko", "dungeon") party() on_input(FIVE)
+    if again then start("Tanko", "dungeon") party() end   -- a restart: only what is kept
+    decide(obs_at(2950, map or 43, mates)) decide(obs_at(2951, map or 43, mates))
+    return memory.chance.quit
+  end
+  local gone = "our healer healo is not in our group any more"
+  expect(quit({ "Mago", "Roga" }, 43, true) == gone and heard("walking out"), "after a restart, in a group of three without the healer: given up", quit({ "Mago", "Roga" }, 43, true))
+  expect(quit({ "Mago", "Roga" }) == gone, "without a restart: the same", quit({ "Mago", "Roga" }))
+  expect(quit({ "Mago", "Healo" }) == nil, "the healer in it: on", quit({ "Mago", "Healo" }))
+  expect(quit({}, 43, true) == nil, "after a restart, the group not told yet: on", quit({}, 43, true))
+  expect(quit({ "Mago", "Roga" }, 1) == nil, "still gathering outside: on", quit({ "Mago", "Roga" }, 1))
+end
+
 -- never all at the door
 start("Tanko", "dungeon") party() on_input(FIVE)
 for t = 3000, 5600, 20 do decide(walked(t, 1, nil, t % 40 * 3)) end

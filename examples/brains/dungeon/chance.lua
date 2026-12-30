@@ -201,6 +201,17 @@ local function astray(inside)
   return not inside and type(d) == "table" and d.by == true and "killed outside by one far above us" or nil
 end
 
+-- Inside, and in a group that our healer is not in: no run of ours any more. (One logged off stays in the group; and the
+-- group's list comes in one piece, so a list with anybody on it is the whole one. Nobody on it: not told yet.) Huldan's
+-- five, Zul'Farrak, 30 December 2026: back after a restart at 11:10:32, the dungeon still theirs by what is kept, in a group
+-- of three without the healer, who was off on other business; in by the door, and the tank dead in each of five fights, 11:14 to 11:28.
+local function unhealed(obs, party, inside)
+  local healer = party.healer
+  if not inside or type(healer) ~= "string" or healer == string.lower(wb.name or "") or type(obs.party) ~= "table" or #obs.party == 0 then return nil end
+  for _, m in ipairs(obs.party) do if string.lower(m.name or "") == healer then return nil end end
+  return "our healer " .. healer .. " is not in our group any more"
+end
+
 -- Undressed on the other side's land (enemy_ground.lua): the gear is on again
 -- before we part, or whoever has the character next finds it in the bags.
 -- True while at it; a fight and a death on the way are the party's.
@@ -345,7 +356,7 @@ function M.step(obs, party, p)
       c.quit = string.format("nothing fought and nothing passed for %d minutes%s", math.floor((obs.time - on.time) / 60), type(memory.fighting) == "number" and ", in a fight that does not end" or "")
     elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
-    else c.quit = c.began and astray(inside) or beaten(obs, c, party) or gone(obs, c, party) or never(obs, c, party, p.here) or stuck(obs, c) end
+    else c.quit = c.began and astray(inside) or unhealed(obs, party, inside) or beaten(obs, c, party) or gone(obs, c, party) or never(obs, c, party, p.here) or stuck(obs, c) end
   end
   if not c.quit then return false end
   if not c.leaving then
