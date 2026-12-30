@@ -30,11 +30,20 @@ local function answered(obs, say)
   local w = memory.ward_press
   if type(w) ~= "table" or type(w.tick) ~= "number" then return end
   if obs.tick < w.tick or obs.tick - w.tick > 40 then memory.ward_press = nil return end
-  local alive = false   -- a dead one is a bad target too
-  for _, u in ipairs(obs.units or {}) do if u.guid == w.guid and not u.dead and (u.health or 0) > 0 then alive = true end end
-  for _, p in ipairs(alive and obs.presses or {}) do
-    local f = p.stage == "failed" and p.reason == BAD_TARGET and p.spell and wb.spell(p.spell)
+  local him   -- alive: a dead one is a bad target too
+  for _, u in ipairs(obs.units or {}) do if u.guid == w.guid and not u.dead and (u.health or 0) > 0 then him = u end end
+  for _, p in ipairs(him and obs.presses or {}) do
+    local went = p.stage == "launched"   -- the server's word that the cast went off
+    local f = (went or p.stage == "failed" and p.reason == BAD_TARGET) and p.spell and wb.spell(p.spell)
     if type(f) == "table" and named(f.name) and math.abs(obs.tick - (p.age or 0) * 4 - w.tick) <= 2 then   -- that very press
+      if went then
+        if memory.ward_yes ~= w.guid and say then   -- the first on each of them
+          memory.ward_yes = w.guid
+          say(obs, string.format("our %s on %s went through: %.0f%% health at the press, %.0f%% now", f.name, w.name, 100 * (w.part or 0), 100 * part(him)))
+        end
+        memory.ward_press = nil
+        return
+      end
       if type(memory.ward_no) ~= "table" then memory.ward_no = {} end
       memory.ward_no[w.entry], memory.ward_press = true, nil
       if say then say(obs, string.format("%s cannot be healed by us: the server refuses it", w.name)) end
@@ -96,7 +105,7 @@ function M.press(obs, him, press, say)
   for _, name in ipairs(HEALS) do
     if press(obs, name, him.guid) then
       -- A cast that waits for our halt has not gone out yet (camp.press).
-      if not obs.moving then memory.ward_press = { tick = obs.tick, guid = him.guid, entry = him.entry, name = him.name or tostring(him.entry) } end
+      if not obs.moving then memory.ward_press = { tick = obs.tick, guid = him.guid, entry = him.entry, name = him.name or tostring(him.entry), part = part(him) } end
       if say and memory.ward_heal ~= him.guid then
         memory.ward_heal = him.guid
         say(obs, string.format("mending %s, who walks with us: %.0f%% health", him.name or tostring(him.entry), 100 * part(him)))

@@ -138,12 +138,17 @@ local function stair(o2)
 end
 local n = stair({ scratch = true })
 expect((n[B] or 0) > 0, "Bly at half, ours nearly whole: healed before our scratches", all())
+local went = 0
+for _, s in ipairs(said) do if s:find("our Heal on Sergeant Bly went through: 50% health at the press", 1, true) then went = went + 1 end end
+expect(went == 1, "the server's answer to it is said, once", went .. " " .. all())
 n = stair({ bly = 6000, raven = 2000 })
 expect((n[B] or 0) > 0 and not n[R], "Raven worse off: Bly first all the same", all())
 n = stair({ bly = 9000, raven = 2000, refused = R })
 expect(n[R] == 1 and table.concat(said, " "):find("Raven cannot be healed by us", 1, true), "Raven refused by the server: tried once, and said", (n[R] or 0) .. " " .. all())
 n = stair({ refused = R })
 expect((n[B] or 0) > 1, "and Bly healed on", all())
+n = stair({ refused = B })
+expect(n[B] == 1 and not table.concat(said, " "):find("went through", 1, true), "Bly himself refused: once, and no word of a heal gone through", all())
 n = stair({ tank = 400 })
 expect(not n[B], "the tank at 67%: the tank first", all())
 n = stair({ mate = 300 })
