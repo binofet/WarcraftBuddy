@@ -445,6 +445,7 @@ M.instances = {
   },
   aq = {
     name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    walk_back = true,      -- a ghost walks in at the door and stands up there (29 and 30 Dec)
     -- Ossirian's field, where the Anubisath Guardians walk: fought on the ramp we came up by.
     open = { { x = -9320.0, y = 1920.0, wide = 130, anchor = { x = -9152.0, y = 2090.7, z = 47.0 } } },
     -- Below the ledge at the field's ramp lies twenty yards of ground the walking map joins to
