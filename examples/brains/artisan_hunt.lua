@@ -4,6 +4,7 @@
 --
 --   local hunt = include("artisan_hunt")
 --   hunt.step(obs, s, go)   -- true while it hunts; `s` is artisan.lua's store, go(obs, place, within) walks
+--   hunt.step(obs, s, go, { want = { item, ... }, open = function(obs, place) })   -- only what leads to those, only there
 --   hunt.grey(level)        -- the highest level that gives no experience at `level`
 --
 -- A tailor goes for humanoids, a skinner with a knife for beasts. Where they
@@ -44,15 +45,22 @@ end
 
 -- However much we hold: what is over a hundred of a kind is sold (artisan_work.lua), and nobody stands idle.
 -- What we hunt: { [creature type] = the highest level worth killing }, and the items that lead there.
-local function game(obs)
+local function game(obs, want)
   local kinds, leads = {}, {}
   local top = M.grey(obs.level)
-  if work.skill(TAILORING) then
+  local function wanted(list)
+    if not want then return list end
+    local out = {}
+    for _, item in ipairs(list) do for _, w in ipairs(want) do if w == item then out[#out + 1] = item end end end
+    return out
+  end
+  local cloth = wanted(CLOTH)
+  if work.skill(TAILORING) and #cloth > 0 then
     kinds[HUMANOID] = top
-    for _, item in ipairs(CLOTH) do leads[#leads + 1] = item end
+    for _, item in ipairs(cloth) do leads[#leads + 1] = item end
   end
   local skin = work.skill(SKINNING)
-  if skin and work.has_knife(obs) then
+  if skin and #wanted(HIDES) > 0 and work.has_knife(obs) then
     -- To level 20 a hide asks ten points a level past ten, above it five a level.
     kinds[BEAST] = math.min(top, skin < 100 and 10 + math.floor(skin / 10) or math.floor(skin / 5))
     for _, item in ipairs(MEAT) do leads[#leads + 1] = item end
@@ -86,7 +94,7 @@ end
 local function key_of(map, p) return string.format("%d:%d:%d", map, math.floor(p.x), math.floor(p.y)) end
 
 -- The nearest place where such a creature stands, all about it grey too.
-local function ground(obs, s, h, leads)
+local function ground(obs, s, h, leads, open)
   local best, least = nil, math.huge
   local side, seen = ALLIANCE[obs.race] and "alliance" or "horde", {}
   for _, item in ipairs(leads) do
@@ -99,7 +107,7 @@ local function ground(obs, s, h, leads)
           if d < least and not (rests and obs.tick < rests) and (not s.origin or apart(s.origin, p) <= ROAM) then
             local _, highest = nil, nil
             if wb.ground_levels then _, highest = wb.ground_levels(obs.map, p.x, p.y, side) end
-            if not highest or highest <= M.grey(obs.level) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, entry = src.entry }, d end
+            if (not highest or highest <= M.grey(obs.level)) and (not open or open(obs, { map = obs.map, x = p.x, y = p.y, z = p.z })) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, entry = src.entry }, d end
           end
         end
       end
@@ -144,7 +152,8 @@ local function corpse(obs, h)
   return false
 end
 
-function M.step(obs, s, go)
+function M.step(obs, s, go, o)
+  o = o or {}
   local h = s.hunt
   if not h then h = {} s.hunt = h end
   h.tried, h.looted, h.empty, h.kills = h.tried or {}, h.looted or {}, h.empty or {}, h.kills or 0     -- one from an earlier version too
@@ -167,7 +176,7 @@ function M.step(obs, s, go)
     end
   end
   if not obs.in_combat and corpse(obs, h) then s.doing = "taking cloth and hides" return true end
-  local kinds, leads = game(obs)
+  local kinds, leads = game(obs, o.want)
   if not kinds then return false end
   if not obs.in_combat and (obs.health < obs.max_health * 0.5 or obs.power_type == 0 and obs.power < obs.max_power * 0.3) and combat.upkeep and combat.upkeep(obs) then
     s.doing = "resting" return true
@@ -186,7 +195,7 @@ function M.step(obs, s, go)
   if place and place.map ~= obs.map then place = nil end
   if place and apart(obs, place) < 25 then empty(obs, h, place, leads) place = nil end
   if not place and not (h.at and obs.tick >= h.at and obs.tick - h.at < 5 * TICKS) then
-    place = ground(obs, s, h, leads)
+    place = ground(obs, s, h, leads, o.open)
     if not place then h.at = obs.tick end
   end
   h.place = place

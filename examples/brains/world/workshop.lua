@@ -159,6 +159,7 @@ local function prize_made(obs)
   for _, i in ipairs(all(obs)) do if prize.mine(i) then return true end end
   return false
 end
+M.prized = prize_made
 -- What is left for all else once the prize has its share: its reagents, or what those that are lacking are made of.
 local function rest(obs, b, have)
   local p = prize.order()
@@ -439,6 +440,17 @@ function M.slow(line)
   if not book or not book.skills[line] then return false end
   for _, r in ipairs(book.list) do if r.skill == line and r.colour == "orange" then return false end end
   return true
+end
+-- The prize ordered of us is all that is lacking: skilled enough for it, and not learnt. A jeweler with 42 of the 30 it
+-- asks for, and both its stones, never went to the teacher: an old pattern still taught something (29 Dec).
+function M.owes(line)
+  local p = prize.order()
+  if not p or p.line ~= line or not p.asks or not book or not book.skills[line] or book.prize then return nil end
+  return book.skills[line].value >= p.asks and p.spell or nil
+end
+function M.knows(spell)
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do if r.spell == spell then return true end end      -- (the book is older than the lesson)
+  return false
 end
 -- Within the first rank of it, whose ceiling is 75, and not yet at that.
 function M.novice(line)

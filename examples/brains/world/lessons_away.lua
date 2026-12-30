@@ -151,6 +151,10 @@ end
 local function next_rank(obs, d)
   local own = d.onward and d.onward(obs)
   local p = own and (M.CRAFT_TEACHERS[own.line] or {})[d.side(obs)]
+  -- The one recipe a prize ordered of us waits for: no rank to be paid, only the way.
+  if p and p.map ~= obs.map and own.lesson then
+    return own.line, { lesson = own.lesson }, not d.affords(obs, FARES) and "too little money for the way to the lesson" or nil
+  end
   local r = p and p.map ~= obs.map and p.ranks and p.ranks[own.max]
   if not r or own.value < own.max - UNDER or obs.level < r.level then return nil end
   return own.line, { cost = r.cost, max = own.max }, not d.affords(obs, r.cost + FARES) and "too little money for the next rank" or nil
@@ -179,9 +183,9 @@ local function for_craft(obs, m, d)
     return false
   end
   m.far = { from = obs.map, x = obs.x, y = obs.y, z = obs.z, to = p.map, since = obs.time, rides = 1, back = 0, deaths = 0, tries = 0, craft = line,
-            price = rank and rank.cost, max = rank and rank.max,
+            price = rank and rank.cost, max = rank and rank.max, lesson = rank and rank.lesson,
             by = way.to.map ~= p.map and way.to.map or nil }
-  wb.log(string.format("lessons away: for a craft%s to %s by the %s%s, level %d, money %d", rank and "'s next rank" or "", wb.creature_name(p.entry) or p.entry, way.name, m.far.by and " and another" or "", obs.level, obs.money))
+  wb.log(string.format("lessons away: for a craft%s to %s by the %s%s, level %d, money %d", rank and (rank.lesson and ", a prize's recipe," or "'s next rank") or "", wb.creature_name(p.entry) or p.entry, way.name, m.far.by and " and another" or "", obs.level, obs.money))
   d.keep(obs, m)
   return board(obs, way, true)
 end
@@ -249,12 +253,12 @@ function M.step(obs, m, d, start)
   if obs.map ~= f.to and not (f.home and f.by and obs.map == f.by) then return false end
   if not f.home and f.craft then
     local p = (M.CRAFT_TEACHERS[f.craft] or {})[d.side(obs)]
-    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES, f.max, f.tries == 0)
+    local how = p and d.visit(obs, f.craft, p, f.tries < TRIES, f.max, f.tries == 0, f.lesson)
     if how == "busy" then return false end                -- trades.lua's way: errands.lua goes on with it
     if how == "going" then f.tries = f.tries + 1 d.keep(obs, m) return true end
     f.home, f.learned = true, how == "learnt" and 1 or 0
     if how ~= "learnt" then m.trip_failed = obs.tick end    -- not again within the hour
-    local what = f.max and "the next rank" or "the craft"
+    local what = f.lesson and "the recipe" or f.max and "the next rank" or "the craft"
     wb.log("lessons away: " .. what .. (how == "learnt" and " is learnt: home" or " was not to be had: home"))
     d.keep(obs, m)
   end
@@ -329,6 +333,7 @@ function M.kept(t)
   if t.by ~= nil and type(t.by) ~= "number" or t.leg ~= nil and type(t.leg) ~= "number" then return nil end
   if type(t.price) ~= "number" then t.price = nil end
   if type(t.max) ~= "number" then t.max = nil end
+  if type(t.lesson) ~= "number" then t.lesson = nil end
   t.stone, t.dead = nil, nil
   return t
 end
