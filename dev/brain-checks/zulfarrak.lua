@@ -129,7 +129,10 @@ scene(HOLD)
 s9 = include("instances").instances.zf.stops[at[7275]]
 expect(s9.y == 1289.9 and not has("first="), "none of them about: the place of the row, and a stranger's fight is not ours", tostring(s9.y) .. " " .. all())
 
-local FOOT = { x = 1877.0, y = 1230.0, z = 11.2 }
+local ask = zf.stops[at[7607]]
+expect(math.sqrt((ask.x - 1878) ^ 2 + (ask.y - 1200) ^ 2) < 20 and math.sqrt((ask.x - 1877) ^ 2 + (ask.y - 1230.5) ^ 2) > 10,
+       "Weegli is asked from beside where he stands, not from the spot of two floors", ask.x .. " " .. ask.y)
+local FOOT = { x = ask.x, y = ask.y, z = ask.z }
 n = scene({ stop = at[7607], x = FOOT.x, y = FOOT.y, z = FOOT.z, weegli = true, goes = 60, ticks = 300 })
 expect(n and chosen == 1 and not used[END] and has("done: Weegli"), "Weegli is asked once, and we go on when his door is open", tostring(n) .. " " .. all())
 -- Before the End Door, still shut, Ukorz behind it: three yards from it and walking at it. (Without the rule: "opening End Door, shut across our way".)

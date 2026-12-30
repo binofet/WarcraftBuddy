@@ -446,8 +446,10 @@ M.instances.zf = {
     { name = "a cage of the captives", click = 141073, opens = 141073, like = CAGES, x = 1886.8, y = 1289.9, z = 46.0 },
     { boss = 7275, name = "Shadowpriest Sezz'ziz", comes = true, by = 7604, x = 1886.8, y = 1289.9, z = 46.0 },
     { boss = 7796, name = "Nekrum Gutchewer", comes = true, by = 7604, x = 1886.8, y = 1289.9, z = 46.0 },
-    -- At the foot of the stair, 60 yards from its top and 96 from the door: he is in view from here wherever he stands.
-    { talk = 7607, opens = 146084, says = "door", name = "Weegli Blastfuse and the End Door", x = 1877.0, y = 1230.0, z = 11.2 },
+    -- At the foot of the stair, 13 yards from where he stands when the waves are over (1878 1200). Not at 1877 1230: the
+    -- client has two floors there, and no way led on from it. (30 December 2026: Vixdan 03:56:33 and Jixdan 05:56:35, asked
+    -- from there, "30 yards off, no nearer after two approaches", the door shut; from 1880 1213, Jixdan 03:15:38, he went.)
+    { talk = 7607, opens = 146084, says = "door", name = "Weegli Blastfuse and the End Door", x = 1880.0, y = 1213.0, z = 9.2 },
     { boss = 7267, name = "Chief Ukorz Sandscalp", x = 1727.5, y = 1017.4, z = 54.9 },
   },
 }

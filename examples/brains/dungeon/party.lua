@@ -6160,11 +6160,13 @@ local function open_on(obs, pack, others)
   local d = callers_data()
   if not d then return false end
   if type(memory.run.opened) ~= "table" then memory.run.opened = {} end
-  local s
+  -- Not on a boss: he is not shot down from afar before anything reaches us, the tank goes to him with all of us.
+  local s, chief = nil, {}
+  for _, stop in ipairs(here.stops or {}) do if stop.boss then chief[stop.boss] = true end end
   for _, list in ipairs({ pack, others or {} }) do
     for _, u in ipairs(list) do
       local c = u.entry and d[u.entry]
-      if type(c) == "table" and c.how == "summons" and not u.dead and not memory.run.opened[u.guid] and type(u.distance) == "number" and
+      if type(c) == "table" and c.how == "summons" and not chief[u.entry] and not u.dead and not memory.run.opened[u.guid] and type(u.distance) == "number" and
          u.distance <= 60 and (list == pack or field.gap(u, pack[1]) <= field.ASSIST) and (not s or u.distance < s.distance) then
         s = u
       end
