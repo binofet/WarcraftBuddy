@@ -5,7 +5,7 @@
 
 The odds of every draw are known, so where the same character might have been told something else, what differs
 afterwards is the choice's doing. For each class and ability this fits how much more, or less, than usual was
-yielded (own damage and effective healing) in the 6 s after a press, and turns it into a push on the net's odds.
+yielded (own damage and effective healing, but not the healing of an own pet or totem) in the 6 s after a press, and turns it into a push on the net's odds.
 Give --refusal and --lean as they were served; what is written holds the served push as well.
 
 Every number is judged on matches it was not fitted on: the push is as strong as the strength whose gain is
@@ -26,13 +26,21 @@ import serve
 import train
 import wbrec
 
-HEAL, OURS = 2, 3
+HEAL, OURS, PET = 2, 3, 2
 LAUNCHED, FAILED = wbrec.STAGES.index("launched"), wbrec.STAGES.index("failed")
 # Measured on 8,079 drawn choices of 28 Dec 2026: on matches held out, what was chosen told apart the yield of the
 # first 1.5 s, of 1.5 to 3 s and of 3 to 6 s after the press, and none of 6 to 12, 12 to 24, 24 to 48 or 48 to 96 s.
 HORIZON_MS = 6000
 STRENGTHS = 2.0 ** np.arange(8)       # Only where it is looked: the matches held out say which.
 FOLDS = 7
+
+
+def yielded(combat):
+    """The rows that count as yield: what we or ours did, less the healing of our own pets and totems. Counted, it made
+    Mend Pet the hunter's second choice: advised 164 times in three matches (30 Dec 2026)."""
+    m = combat[(combat["who"] & OURS) != 0]
+    theirs = np.unique(m["source"][(m["who"] & OURS) == PET])              # Ours, and not ourselves.
+    return m[(m["kind"] != HEAL) | ~np.isin(m["target"], theirs)]
 
 
 def presses(job):
@@ -50,7 +58,7 @@ def presses(job):
         if j >= 0 and c["spell"][j] == p["spell"] and i < len(r.obs) and r.obs["tick"][i] == c["tick"][j]:
             hit.append(k), at.append(i)
     at, t = np.array(at, "i8"), q["pressed_ms"][hit].astype("i8")
-    m = r.combat[(r.combat["who"] & OURS) != 0]
+    m = yielded(r.combat)
     m = m[np.argsort(m["time_ms"], kind="stable")]
     total = np.r_[0, np.cumsum(m["amount"].astype("f8") - np.where(m["kind"] == HEAL, m["over"], 0))]
     upto = lambda ms: total[np.searchsorted(m["time_ms"].astype("i8"), ms)]

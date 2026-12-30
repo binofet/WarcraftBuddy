@@ -580,4 +580,8 @@ assert all(f["gain"] < 0.02 for f in found if f["counts_as"] > kept.sum() / 2), 
 served = {"8": {"Fireball": 0.5, "Scorch": -1.0}}
 assert lean.added(served, [("8", "Fireball", 0.25), ("1", "Execute", 1.0)]) == {"8": {"Fireball": 0.75, "Scorch": -1.0}, "1": {"Execute": 1.0}}
 assert served == {"8": {"Fireball": 0.5, "Scorch": -1.0}} and lean.added({}, []) == {}
+# Healing an own pet or totem is no yield; healing a friend, the pet's own damage and our damage are.
+rows = np.zeros(5, wbrec.COMBAT)
+rows["source"], rows["target"], rows["kind"], rows["who"], rows["amount"] = [1, 7, 1, 1, 9], [5, 5, 7, 2, 1], [1, 0, 2, 2, 2], [1, 2, 1, 1, 4], [10, 20, 30, 40, 50]
+assert lean.yielded(rows)["amount"].tolist() == [10, 20, 40]
 print("lean.py finds which choices paid from drawn ones, and gains only where there is something to gain")
