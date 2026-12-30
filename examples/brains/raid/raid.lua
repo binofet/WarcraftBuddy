@@ -5390,6 +5390,12 @@ local function lead(obs, foes)
     if h.dead and not h.counted then h.counted = true count("deaths") say(obs, h.name .. " is dead")
     elseif not h.dead and not h.ghost then h.counted = nil end
   end
+  -- A boss who died out of our leader's sight, on the word of one who sees the body (raid/fallen.lua).
+  for _, d in ipairs(include("raid/fallen").news(here)) do
+    count("bosses")
+    wb.log(string.format("SEEN DEAD %s by %s", d.name, d.by))
+    say(obs, "boss down " .. d.name)
+  end
   -- Down without a try (11:53, between two): no wipe, but a word for whoever
   -- fetches us: fifteen dead for twenty seconds and fewer than five alive, told every three
   -- minutes. With more alive it is no such case: at sixteen dead and twenty-four standing the
@@ -5910,6 +5916,7 @@ local function follow(obs, foes)
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 14) then return go(obs, combat.spot(obs, here.outside.meet, 10)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  include("raid/fallen").tell(obs, here, data.leader)
   if keep_off(obs) then return end
   if disarm(obs, foes) then return end
   -- Our leader fell on the march: the next tank leads it, or all stand round
@@ -5944,13 +5951,20 @@ local function follow(obs, foes)
   -- not back to the body, which lies by the boss (16:46: each batch ran from
   -- the entrance to Vaelastrasz as it was raised, and he came after them).
   if o.down and o.map == obs.map and field.gap(obs, o) > 60 then
-    if raise.run(obs, place_in(data.members, me)) or camp.consume(obs, true) or combat.upkeep(obs) then return end
-    -- But with no boss by the body, and it not far: a healer goes and raises him. He died eighty
+    if raise.run(obs, place_in(data.members, me)) then return end
+    -- The boss's body is opened meanwhile: Ossirian lay seven minutes with all he had, fifteen of us alive
+    -- about him, because our leader was dead 175 yards off (30 Dec 03:39:54 to 03:46:38).
+    if role ~= "healer" and camp.loot(obs) then return end
+    if camp.consume(obs, true) or combat.upkeep(obs) then return end
+    -- But with no boss by the body: a healer goes and raises him. He died eighty
     -- yards ahead of us at a Flesh Hunter and lay four minutes, nobody coming (24 Dec 16:42).
-    if role == "healer" and not obs.in_combat and field.gap(obs, o) < 150 then
+    -- From however far, that same night: a boss by him is looked for at every step among all the client
+    -- knows of, so one who comes from the entrance stops as soon as he is in sight.
+    if role == "healer" and not obs.in_combat then
       local boss_by = false
-      for _, u in ipairs(wb.foes and wb.foes(150) or obs.units) do
-        if is_boss(u.entry) and not u.dead and u.x and field.gap(u, o) < 60 then boss_by = true end
+      for _, u in ipairs(rawget(wb, "foes") and wb.foes(400) or obs.units) do
+        -- On a long way (150 yards and more, not gone at all until that night) nor past one living near us.
+        if is_boss(u.entry) and not u.dead and u.x and (field.gap(u, o) < 60 or field.gap(obs, o) >= 150 and field.gap(obs, u) < 60) then boss_by = true end
       end
       if not boss_by then
         if not memory.to_leader or obs.tick - memory.to_leader > 240 or obs.tick < memory.to_leader then
@@ -6678,6 +6692,7 @@ function on_message(peer, text)
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end
+  elseif w[1] == "rfell" and data.role[peer] and leading then include("raid/fallen").word(peer, w)
   elseif w[1] == "rj" and data.role[peer] then include("raid/healthstone").heard(peer, w, memory.now_tick or 0)
   elseif w[1] == "rv" then include("raid/bot").heard(string.lower(peer), w, memory.now_tick or 0, leading, peer == data.leader)
   elseif w[1] == "rq" and leading then include("raid/stone").no(peer, w, memory.now_tick or 0)      -- a soulstone: the warlock's no, or the order
