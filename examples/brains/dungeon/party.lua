@@ -5765,6 +5765,19 @@ end
 
 local function start_seek(obs, stop)
   local s = { stop = memory.stop, points = {}, since = obs.tick, still = 0 }
+  -- It stands farther off than obs.units shows: there, and nowhere else. One that is called has no spawn, and no place
+  -- where it was seen before. (Tuldan's five, Zul'Farrak, 2026-12-30 11:07:21: the gong rung, "seeking Gahz'rilla: 0
+  -- places", "seen in passing, 63 yards off" a second later. So too Vixdan's 03:35, Jixdan's 03:01 and 05:42, Huldan's 06:44.)
+  if rawget(wb, "foes") then
+    local ok, far = pcall(wb.foes, 150)   -- as far as one seen in passing is looked for, below
+    for _, u in ipairs(ok and type(far) == "table" and far or {}) do
+      if u.entry == stop.boss and not u.dead and (u.health or 0) > 0 and type(u.x) == "number" and type(u.y) == "number" and
+         not (here.exit and field.gap(u, here.exit) < 15) then
+        s.points[1], memory.seek = { x = u.x, y = u.y, z = u.z or obs.z }, s
+        return say(obs, string.format("seeking %s: it stands at %.0f %.0f, %.0f yards off", stop.name, u.x, u.y, u.distance or field.gap(obs, u)))
+      end
+    end
+  end
   for _, p in ipairs(wb.spawns and wb.spawns(stop.boss, 8) or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
   for _, p in ipairs(memory.roams and memory.roams[stop.boss] or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
   -- A boss with one or two known places may roam out of sight of them (Kresh
@@ -6905,6 +6918,7 @@ local function clear(obs, foes, goal)
         passed[i] = true
         memory.run.backing, memory.run.resume = i, memory.stop
         local first = include("lever").first(here.stops, i)
+        if here.stops[first].brings == seen.entry then first = i end   -- called already: while he stands there it cannot be pressed
         memory.stop, memory.nearing, memory.await, memory.gave_up_at = first, nil, nil, nil
         if first ~= i then memory.chore = nil end
         -- Sought at once, where it was seen: not at its stop's places again.
