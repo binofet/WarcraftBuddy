@@ -40,6 +40,28 @@ for _, shape in ipairs({ 4, "x", {}, { since = "a" }, { since = 9999 } }) do
   expect(ok and why == "healer elsewhere", "memory of another shape: no error", why)
 end
 
+-- After a restart (Jixdan, Zul'Farrak, 30 December 2026): nobody heard yet.
+do
+  local FIVE = { "tank", "healer", "rogue", healer = "healer" }
+  local HERE = { map = 209, stops = {} }
+  local function back(sec, group, heard, names)
+    memory.heard = heard
+    return M.lacks({ guid = "01", time = sec, tick = sec * 4, map = 209, party = group }, names or FIVE, "tank", say, HERE)
+  end
+  local rogue, off, here = { name = "Rogue", in_view = true }, { name = "Healer", online = false, in_view = false }, { name = "Healer", online = true, in_view = true }
+  fresh() expect(back(10, {}, nil) == "nobody with us", "in no group and nobody heard: no pull", back(10, {}, nil))
+  fresh() expect(back(10, {}, {}, { "tank", "healer", "rogue" }) == "nobody with us", "a five of our own list: the same")
+  fresh() expect(back(10, {}, {}, { "tank" }) == nil, "a party of one: its own business")
+  fresh() expect(back(10, {}, { rogue = { time = 9, map = 209, role = "damage" } }) == nil, "one of ours heard: not alone")
+  fresh() expect(back(10, { rogue, off }, {}) == "healer elsewhere", "in the group, the healer not back: no pull", back(10, { rogue, off }, {}))
+  fresh() expect(back(10, { rogue, here }, {}) == nil, "the healer in view, not heard yet: pull")
+  fresh() memory.run = { n = 1, at = 5, pulls = 3 }
+  for t = 10, 605 do back(t, {}, nil) end
+  expect(memory.run.unhealed == nil, "alone, under ten minutes: we wait")
+  local why for t = 606, 615 do why = memory.run.unhealed and why or back(t, {}, nil) end
+  expect(memory.run.unhealed == true and why == "nobody with us" and string.find(said[#said], "nobody of ours is here: no pull alone, we come out", 1, true), "ten minutes alone: out, and no pull", said[#said])
+end
+
 -- The healer still out there when the wait ends: we come out to it (Guxdan's
 -- four in Blackfathom, 2026-12-26).
 local HERE = { map = 543, outside = { map = 530 }, stops = { { boss = 1 }, { boss = 2 }, { boss = 3 } } }

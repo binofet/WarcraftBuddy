@@ -17,7 +17,8 @@ local function come_out(here, who, say, after)
   local r = memory.run
   if type(here) ~= "table" or type(here.stops) ~= "table" or type(r) ~= "table" then return false end
   r.unhealed = true   -- party.lua leaves by it
-  say(string.format("%s and our healer %s is still outside: no pull without it, we come out", after, who))
+  say(who and string.format("%s and our healer %s is still outside: no pull without it, we come out", after, who) or
+      after .. " and still nobody of ours is here: no pull alone, we come out")
   return true
 end
 
@@ -26,14 +27,25 @@ end
 -- minutes at most in all, said; then as before, until the party is whole again.
 function M.lacks(obs, party, me, say, here)
   local why
-  local here_one, away
+  local here_one, away, near
   for _, name in ipairs(party) do
     local h = name ~= me and type(memory.heard) == "table" and memory.heard[name]
     if type(h) == "table" and h.role == "healer" and type(h.time) == "number" and obs.time - h.time < 15 then
       if h.map == obs.map then here_one = name else away = away or name end
     end
+    near = near or type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15
   end
-  if away and not here_one then why = away .. " elsewhere" end
+  -- After a restart nobody has been heard, and one who is not back says nothing. In no group and nobody heard: alone. And
+  -- the healer the five was given with, in the group but neither seen nor heard: elsewhere. (Jixdan, Zul'Farrak, 30 December
+  -- 2026: back inside at 12:58:16 in no group, a pull of three at 12:58:19, dead at 12:58:41; the groups came back one after
+  -- another, over most of an hour.)
+  local alone = #party > 1 and not near and #(obs.party or {}) == 0
+  local healer = party.healer
+  if type(healer) == "string" and healer ~= me and not here_one and not away then
+    for _, m in ipairs(obs.party or {}) do if string.lower(m.name or "") == healer and not m.in_view then away = healer end end
+  end
+  if alone then why = "nobody with us" end
+  if not why and away and not here_one then why = away .. " elsewhere" end
   if not why and camp.aura(obs.guid, "Resurrection Sickness") then why = "tank sick" end
   if not why and here_one then
     for _, m in ipairs(obs.party or {}) do
@@ -51,6 +63,7 @@ function M.lacks(obs, party, me, say, here)
   if not w.over then
     w.over = true
     if away and not here_one and come_out(here, away, function(t) say(obs, t) end, "ten minutes") then return away .. " elsewhere" end
+    if alone and come_out(here, nil, function(t) say(obs, t) end, "ten minutes") then return why end
     say(obs, string.format("ten minutes and still %s: on as we are", why))
   end
   return nil

@@ -1032,6 +1032,7 @@ local function engage(obs, target)
     memory.going = nil
     if obs.moving then wb.stop() end
   end
+  if target then include("wake").pet(obs, target, say) end   -- the pet not into a camp that sleeps
   combat.fight(obs, target)
 end
 
@@ -3173,7 +3174,7 @@ function retreat_member(obs, foes, role, orders)
      (not memory.taunt_at or obs.tick - memory.taunt_at > 20) then
     local lead = orders.unit
     for _, u in ipairs(foes) do
-      if u.target and lead and u.target ~= lead.guid and u.guid ~= orders.sleeper then
+      if u.target and lead and u.target ~= lead.guid and u.guid ~= orders.sleeper and not include("wake").wakes(obs, u) then
         for _, sp in ipairs(wb.pet_spells() or {}) do
           if TAUNTS[sp.name or ""] and wb.cooldown(sp.id) == 0 then
             memory.taunt_at = obs.tick
@@ -3487,7 +3488,7 @@ function member_fight(obs, foes, role, orders)
         say(obs, string.format("%s shoots at us from %.0f yards: killed first", far.name or far.entry, far.distance))
       end
       engage(obs, far)
-      if next_far and wb.pet and wb.pet() and wb.pet_attack and (memory.far_pet ~= next_far.guid or obs.tick % 8 == 0) then
+      if next_far and wb.pet and wb.pet() and wb.pet_attack and (memory.far_pet ~= next_far.guid or obs.tick % 8 == 0) and not include("wake").wakes(obs, next_far) then
         memory.far_pet = next_far.guid
         wb.pet_attack(next_far.guid)
       end
@@ -5765,6 +5766,19 @@ end
 
 local function start_seek(obs, stop)
   local s = { stop = memory.stop, points = {}, since = obs.tick, still = 0 }
+  -- It stands farther off than obs.units shows: there, and nowhere else. One that is called has no spawn, and no place
+  -- where it was seen before. (Tuldan's five, Zul'Farrak, 2026-12-30 11:07:21: the gong rung, "seeking Gahz'rilla: 0
+  -- places", "seen in passing, 63 yards off" a second later. So too Vixdan's 03:35, Jixdan's 03:01 and 05:42, Huldan's 06:44.)
+  if rawget(wb, "foes") then
+    local ok, far = pcall(wb.foes, 150)   -- as far as one seen in passing is looked for, below
+    for _, u in ipairs(ok and type(far) == "table" and far or {}) do
+      if u.entry == stop.boss and not u.dead and (u.health or 0) > 0 and type(u.x) == "number" and type(u.y) == "number" and
+         not (here.exit and field.gap(u, here.exit) < 15) then
+        s.points[1], memory.seek = { x = u.x, y = u.y, z = u.z or obs.z }, s
+        return say(obs, string.format("seeking %s: it stands at %.0f %.0f, %.0f yards off", stop.name, u.x, u.y, u.distance or field.gap(obs, u)))
+      end
+    end
+  end
   for _, p in ipairs(wb.spawns and wb.spawns(stop.boss, 8) or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
   for _, p in ipairs(memory.roams and memory.roams[stop.boss] or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
   -- A boss with one or two known places may roam out of sight of them (Kresh
@@ -6905,6 +6919,7 @@ local function clear(obs, foes, goal)
         passed[i] = true
         memory.run.backing, memory.run.resume = i, memory.stop
         local first = include("lever").first(here.stops, i)
+        if here.stops[first].brings == seen.entry then first = i end   -- called already: while he stands there it cannot be pressed
         memory.stop, memory.nearing, memory.await, memory.gave_up_at = first, nil, nil, nil
         if first ~= i then memory.chore = nil end
         -- Sought at once, where it was seen: not at its stop's places again.

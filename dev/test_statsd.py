@@ -93,7 +93,7 @@ def main():
     assert c.nm('pal') == "Owner's companion" and c.nm('walker') == 'Walker'
     assert c.nm('Boss') == 'Owner' and statsd.group_of('owner-alliance.log') == 'owner'
     c.write_history()
-    out = ''.join(open(tmp + '/data/site/data/' + f).read() for f in os.listdir(tmp + '/data/site/data'))
+    out = ''.join(open(os.path.join(d, f)).read() for d, _, fs in os.walk(tmp + '/data/site/data') for f in fs)     # the pulls of each day too
     assert '"Pal"' not in out, 'a companion is named in the data files'
     assert tmp not in out and '/home/' not in out, 'a path is in the data files'
     eco = json.load(open(tmp + '/data/site/data/economy.json'))['hours']
@@ -131,6 +131,13 @@ def main():
     assert [(r['instance'], r['start'], bool(r.get('end')), [b[1] for b in r['bosses']]) for r in two['runs'] if r['instance']] == [
         ('The Deadmines', int(stamp('2026-01-01', '20:00:00')), True, ['First Boss']), ('The Deadmines', int(stamp('2026-01-01', '21:30:00')), False, []),
         ('The Stockade', int(stamp('2026-01-02', '18:00:00')), True, ['Second Boss'])], two['runs']
+    # a run's pulls are not in dungeons.json but in the file of its day, under its group, leader and start; the figures of them are
+    for r in two['runs']:
+        assert 'fights' not in r and (r['pulls'] > 0) == bool(r['day']), r
+        if r['pulls']:
+            got = json.load(open(tmp + '/data/site/data/pulls/%s.json' % r['day']))['%s|%s|%d' % (r['grp'], r.get('leader', ''), r['start'])]
+            assert len(got) == r['pulls'] and all(len(x) == 2 for x in got) and r['pull'] == round(sum(x[1] for x in got) / len(got), 1), (r, got)
+    assert any(r['pulls'] for r in two['runs']), two['runs']
     assert [(b['dungeon'], b['boss'], b['into_median']) for b in two['bosses']] == [('The Deadmines', 'First Boss', 1200), ('The Stockade', 'Second Boss', 1200)], two['bosses']
     wj = json.load(open(tmp + '/data/site/data/world.json'))
     assert 'Boss' not in json.dumps(wj) and 'boss' not in json.dumps(wj['pvp'])

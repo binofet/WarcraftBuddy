@@ -800,6 +800,16 @@ class Collector:
         with open(tmp, 'w') as h: json.dump(obj, h, separators=(',', ':'))
         os.replace(tmp, self.data + 'site/data/' + name)
 
+    def keep(self, name, obj):
+        """A file written only when what it holds has changed: a day that is over is sent to the web server once."""
+        path = self.data + 'site/data/' + name; text = json.dumps(obj, separators=(',', ':'), sort_keys=True)
+        try:
+            if open(path).read() == text: return
+        except OSError: pass
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + '.new', 'w') as h: h.write(text)
+        os.replace(path + '.new', path)
+
     def instances(self):
         """The dungeon rows, read again each time (a new dungeon gets its row while we run); their names replace the keys."""
         inst = load_instances([HERE + '../examples/brains/dungeon/instances.lua', ROOT + 'examples/brains/dungeon/instances.lua'])
@@ -996,7 +1006,17 @@ class Collector:
         for ts, grp, dmg, heal, n in q('select ts, grp, damage, healing, n from rate order by ts'): rate[grp].append([ts, dmg, heal, n])
         hand = self.hand(); inst = self.instances(); dgr = self.dungeon_runs()
         by_dungeon, dg_bosses = dungeon_summary(dgr)
-        self.put('dungeons.json', {'runs': dgr, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'},
+        # The pulls of each run go into one file a day, fetched when a run is picked: with them in dungeons.json that file
+        # was 17 MB for 8,164 runs (30 December 2026) and the page read it again at every refresh.
+        days, slim = collections.defaultdict(dict), []
+        for r in dgr:
+            f = r['fights']; gaps = sorted(f[i][0] - (f[i - 1][0] + f[i - 1][1]) for i in range(1, len(f)))
+            day = time.strftime('%Y%m%d', time.gmtime(r['start'])) if f else None
+            if f: days[day]['%s|%s|%d' % (r['grp'], r.get('leader', ''), r['start'])] = [[x[0], x[1]] for x in f]
+            slim.append({**{k: v for k, v in r.items() if k != 'fights'}, 'pulls': len(f), 'day': day,
+                         'gap': round(gaps[len(gaps) >> 1], 1) if gaps else None, 'pull': round(sum(x[1] for x in f) / len(f), 1) if f else None})
+        for day, runs in days.items(): self.keep('pulls/%s.json' % day, runs)
+        self.put('dungeons.json', {'runs': slim, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'},
                                    'mastery': {'rows': mastery(dgr, inst, hand), 'source': hand.get('source')},
                                    'groups': {**{g: v[0] for g, v in GROUPS.items() if v[1] in ('dungeon', 'raid')}, **{'born-' + s: t for s, t in BORN.items()}}})
         raids = self.runs('raid')
