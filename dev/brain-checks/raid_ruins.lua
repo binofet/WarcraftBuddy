@@ -113,6 +113,20 @@ do   -- On a long leg nobody passes four fifths of his tank's threat.
   expect(not leg(19, 100, 10), "the full stop: not on a short leg")
   expect(leg(20, 180, 10) and leg(21, 60, 10, "mage", nil, 0), "on a long one nobody but the tanks, whoever he looks at")
   expect(not leg(22, 38, 10), "until he is within forty yards")
+  -- With a second tank on his list: under four fifths of that one's threat they strike.
+  h.holder = function(g) return (g == "tank" or g == "next") and 1 or nil end
+  local function two(tick, mine, second, age)
+    h.threat = function() return { holder = "tank", age = age or 0, { guid = "tank", threat = 1000 }, { guid = "mage", threat = 900 }, second and { guid = "next", threat = second } or nil, { guid = "me", threat = mine } } end
+    local o = { guid = "me", tick = tick, x = 0, y = 0, z = 0, attacking = true, casting_spell = 5 }
+    return ruins.over(o, { guid = "boss", x = 0, y = 0, z = 0, target = "tank" }, { guid = "n", x = 180, y = 0, z = 0 }, 30, h)
+  end
+  memory = {}
+  expect(not two(30, 300, 500), "a long leg, under four fifths of his second tank's threat: strikes")
+  expect(two(31, 450, 500), "over it: stops, though far under the first tank's")
+  expect(not two(32, 390, 500), "under it again: strikes")
+  expect(two(33, 300, 500, 9), "an old list: only the tanks")
+  expect(two(34, 10, nil), "no second tank: only the tanks")
+  h.holder, h.threat = nil, function() return list end
   h.stop = nil
   memory, h.long = {}, false
   expect(not leg(20, 180, 950), "the half that does not try it: nobody is held on a long leg")

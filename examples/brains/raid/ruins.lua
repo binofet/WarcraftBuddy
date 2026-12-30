@@ -801,6 +801,20 @@ function M.early(obs, boss)
   return t ~= nil and t < M.FIRST
 end
 
+-- The threat of the second of his living tanks, and ours; nil when his list is not known or old.
+function M.second(how, boss)
+  local list = how.threat and how.holder and how.threat(boss.guid)
+  if not list or (list.age or 0) >= 3 then return nil end
+  local top, next_, mine = nil, nil, 0
+  for _, e in ipairs(list) do
+    if e.guid == how.guid then mine = e.threat
+    elseif how.holder(e.guid) then
+      if not top or e.threat > top then top, next_ = e.threat, top elseif not next_ or e.threat > next_ then next_ = e.threat end
+    end
+  end
+  return next_ and next_ > 0 and { mine = mine, tank = next_ } or nil
+end
+
 function M.over(obs, boss, c, weak, how)
   -- And from his waking to his first weakness the same measure, on whatever leg.
   local t = M.woke(obs, boss)
@@ -819,6 +833,17 @@ function M.over(obs, boss, c, weak, how)
   -- The second trial, on the same half: nobody but the tanks at all on such a leg. With the measure
   -- alone he went 80 yards in forty-two seconds (25 Dec 16:09:36), and with the leading tank stunned
   -- by his winds he went through three damage dealers (16:21:47).
+  -- But who has less than four fifths of the threat of his SECOND tank may strike: his winds take the first
+  -- away for ten seconds, and he then looks at the next on his list, which is still a tank. With nobody at
+  -- all, legs of 149 and 138 yards took a whole weakness each and three points and one of his health (30 Dec
+  -- 02:55:09 to 02:56:36), where the legs of 31 and 88 yards in the other half's kill took 25 and more.
+  how.guid = obs.guid
+  local second = leg and how.stop and M.second(how, boss)
+  if second and second.mine < second.tank * M.SHARE then
+    if memory.leg_free ~= leg.guid then memory.leg_free = leg.guid how.say(string.format("a long leg, my threat %.0f, his second tank's %.0f: I strike", second.mine, second.tank)) end
+    memory.leg_over = nil
+    return false
+  end
   if leg and how.stop then
     if memory.leg_over ~= true then how.say("a long leg: only his tanks strike until he is within forty yards of the next") end
     memory.leg_over = true
