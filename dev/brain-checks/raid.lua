@@ -747,6 +747,23 @@ do
   expect(n == 1 and wipes == 0, "a raid that lies dead before a try asks to be fetched", n .. " " .. wipes)
 end
 
+-- All dead with no try open: where our ghosts walk in by themselves they release; elsewhere help is waited for.
+for _, back in ipairs({ true, false }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  local was = h.instances.mc.walk_back
+  h.instances.mc.walk_back = back or nil
+  local at
+  for tick = 1, 200 do
+    memory.now = tick / 4
+    for i = 2, #h.members do on_message(h.members[i], string.format("rh 409 1000 -900 -180 0 0 1 0 %s", "000000000000000" .. i)) end
+    decide(look(tick, 1, { dead = true, health = 0 }))
+    if memory.phase == "wipe" then at = at or tick end
+  end
+  h.instances.mc.walk_back = was
+  expect(back and at and at > 160 or not back and not at, "all dead, no try begun, " .. (back and "we walk in: released after forty seconds" or "help comes from outside: nobody releases"), at)
+end
+
 -- Gear worn to nothing: in a city a smith mends it; those inside stay inside
 -- while the leader is away; nobody begins in rags.
 follower("Maltok", 8, {})
