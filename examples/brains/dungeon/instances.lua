@@ -421,6 +421,11 @@ M.instances.ulda = {
 M.instances.zf = {
   levels = { 42, 51 },
   name = "Zul'Farrak", map = 209,
+  -- By the client's Spell.dbc: the Lava Spout Totem (8265) burns for 65 within eight yards every three seconds, the Ward of
+  -- Zum'rah (11087, 11088) calls a skeleton every five. By the published creature data they have a twentieth and a tenth of
+  -- a common creature's health: a shot or two. A Servant of Antu'sul walks and bites, and is no planted thing.
+  mends = { [6017] = "burns us", [7785] = "calls the dead" },
+  planted = { [8156] = 0 },
   outside = { map = 1, door = { x = -6773.5, y = -2889.8, z = 15.1 }, meet = { x = -6796.5, y = -2890.8, z = 8.9 }, unchecked = true },
   exit = { x = 1190.4, y = 840.6, z = 13.4 },
   stops = {
