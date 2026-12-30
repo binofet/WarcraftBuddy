@@ -362,7 +362,7 @@ end
 
 function M.barred(obs, entry) return blocked(obs, store().refused, entry) end
 -- What the pieces that teach us still want and no vendor sells: { { item =, each = for one piece, count = to the next rank } },
--- the best piece first; { herb = grade, count = } for a scribe that lacks pigment (M.grade).
+-- the best piece first, prize = true for the one ordered of us (prize.lua) and learnt; { herb = grade, count = } for a scribe that lacks pigment (M.grade).
 function M.missing(obs)
   local b, out, seen = known(obs), {}, {}
   local all_we_have = counts(obs)
@@ -385,7 +385,7 @@ function M.missing(obs)
             if part and part ~= r and depth > 0 then add(part, n, depth - 1)
             else
               local all_of = mine[q.item]
-              out[#out + 1] = { item = q.item, each = all_of, count = all_of * pieces - (have[q.item] or 0), of = r }
+              out[#out + 1] = { item = q.item, each = all_of, count = all_of * pieces - (have[q.item] or 0), of = r, prize = g.prize }
               seen[q.item] = out[#out]
             end
           end

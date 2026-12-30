@@ -115,6 +115,28 @@ local function herb(obs, s, grade)
 end
 function M.worth(entry) local f = wb.item(entry) return f and math.max(f.buy_price or 0, (f.sell_price or 0) * 4) or 0 end
 
+-- What a prize ordered and learnt still lacks is its maker's first: those who only practise leave it lying. A jeweler lacked
+-- four copper bars for one necklace, and in two hours all eleven lots went to others before it looked (30 Dec).
+-- On the board prizewant<side>: { at =, want = { [item] = count } }.
+local wanted
+local function first_for(obs, lacks, coming)
+  local want = {}
+  for _, m in ipairs(lacks) do
+    local n = m.prize and m.item and m.count - (coming[m.item] or 0) or 0
+    if n > 0 then want[m.item] = n end
+  end
+  local name = "prizewant" .. supply.side(obs)
+  if next(want) then wanted = true wb.post(name, { at = obs.time, want = want }) elseif wanted ~= false then wanted = false wb.post(name, nil) end
+end
+local function left_for(obs)
+  local name, out = "prizewant" .. supply.side(obs), {}
+  for _, who in ipairs(wb.posters(name) or {}) do
+    local g = string.lower(who) ~= string.lower(wb.name or "") and wb.posted(name, who)
+    if type(g) == "table" and type(g.want) == "table" and type(g.at) == "number" and math.abs(obs.time - g.at) < FRESH then for item in pairs(g.want) do out[tonumber(item) or item] = true end end
+  end
+  return out
+end
+
 local function buy(obs, s, o)
   local ordered = prize.order() ~= nil
   if s.stuff_look and obs.time >= s.stuff_look and obs.time - s.stuff_look < (ordered and SOON or LOOK) then return end
@@ -128,10 +150,13 @@ local function buy(obs, s, o)
     end
   end
   if ordered then asked = {} end
+  local lacks = ordered and workshop.missing(obs)
+  if lacks then first_for(obs, lacks, coming) end
   if open >= (ordered and math.min(MANY, obs.free_slots or 0) or OPEN) or (obs.free_slots or 0) < 2 then return end
-  for _, m in ipairs(workshop.missing(obs)) do
+  local others = not (lacks and lacks[1] and lacks[1].prize) and left_for(obs) or {}
+  for _, m in ipairs(lacks or workshop.missing(obs)) do
     local g
-    if m.item and not asked[m.item] then g = offer(obs, s, m.item, M.worth(m.item), of) elseif m.herb then g = herb(obs, s, m.herb) end
+    if m.item and not asked[m.item] and not others[m.item] then g = offer(obs, s, m.item, M.worth(m.item), of) elseif m.herb then g = herb(obs, s, m.herb) end
     if g and not asked[g.entry] and not of[g.seller .. g.entry] then
       local each = m.herb and STACK or ordered and 1 or m.each or STACK      -- of no use in smaller numbers, from one alone
       local n = math.min(m.count - (coming[g.entry] or 0), g.stock, math.floor(money / g.price))
