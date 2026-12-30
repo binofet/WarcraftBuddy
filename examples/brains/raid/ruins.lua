@@ -193,16 +193,22 @@ local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does no
 
 -- Seconds he is still weak; 0 when he is not.
 function M.weak(obs, boss)
+  -- Two may lie on him, the last one's end and the new one's beginning: the one that lasts longest counts.
+  -- The first of the list was read, three seconds were left of it and forty of the other, and the next
+  -- crystal was used with thirty-five to go; standing still he lost 13% in the nineteen before (30 Dec 02:03:25).
+  local best
   for _, a in ipairs(wb.auras(boss.guid) or {}) do
-    if WEAK[a.spell] then
-      -- By the aura's own name where the client gives it ("Arcane Weakness"): by number I had
-      -- arcane and shadow each under the other's name for a whole try (25 Dec 11:11).
-      local named = type(a.name) == "string" and string.match(string.lower(a.name), "^(%a+) weakness")
-      memory.weak_to = named and OF[named] and named or WEAK[a.spell]
-      if a.remaining and a.remaining > 0 then return a.remaining end
-      if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
-      return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)
-    end
+    if WEAK[a.spell] and (not best or (a.remaining or 0) > (best.remaining or 0)) then best = a end
+  end
+  if best then
+    local a = best
+    -- By the aura's own name where the client gives it ("Arcane Weakness"): by number I had
+    -- arcane and shadow each under the other's name for a whole try (25 Dec 11:11).
+    local named = type(a.name) == "string" and string.match(string.lower(a.name), "^(%a+) weakness")
+    memory.weak_to = named and OF[named] and named or WEAK[a.spell]
+    if a.remaining and a.remaining > 0 then return a.remaining end
+    if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
+    return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)
   end
   memory.weak_at = nil
   return 0
@@ -438,7 +444,9 @@ function M.crystals(obs, boss, stop, how)
     -- And hurt with him beside it, at once: one stood at the third with him on it and twelve
     -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
     local hurt = gap < M.USE and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
-    if hurt and weak >= 8 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
+    -- But only near the end of a weakness: used for a hurt runner with 24 seconds of it left, those were
+    -- lost, and he was at 41% when the last of us fell (30 Dec 02:01:15). Fourteen, as before a stomp.
+    if hurt and weak >= 8 and weak < 14 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
     -- Its spell is five seconds of casting, by a hidden creature beside the crystal and not by who
     -- uses it. Used one second before his stomp with him eleven yards off, it was gone and no
     -- weakness came (25 Dec 15:34:20); whether the stomp broke that cast is not known. With one due
