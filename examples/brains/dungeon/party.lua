@@ -3210,6 +3210,12 @@ end
 -- over, and wb.cooldown does not show it) we do not ask again this fight.
 -- (dga, Stockade 12:18-12:19: one drunk at 19%, then a refused press every
 -- three seconds, each said as drunk.)
+-- Where the last one was drunk in an earlier fight, its minute runs from that fight's end: asked for again when it is
+-- over, in this fight. (Our five parties' logs to 30 December 2026, from the end of the fight it was drunk in: 37 of 39
+-- refusals as not ready within two minutes came by 57 s, 32 of 35 drunk within two minutes from 61 s on. Zul'Farrak's
+-- stair, the second wave a quarter of a minute after the first: Finnus refused at 03:45:13 with 31% mana, ready at
+-- 03:45:37, at 1% by 03:45:43 and never asked again; Degmir the same, 04:47:47. Both fives died there.)
+local MINUTE = 240   -- ticks
 local function potion_answer(obs)
   -- Memory outlives a reload: #279 kept a tick number here, this keeps a table.
   if type(memory.mana_pot) ~= "table" then memory.mana_pot = nil end
@@ -3221,11 +3227,13 @@ local function potion_answer(obs)
       if press.stage == "launched" then
         say(obs, string.format("mana potion drunk at %.0f%%", p.share * 100))
         p.next = obs.tick + 240
+        p.drunk, p.ended = true, nil
       else
-        p.held = press.reason == 67 and p.late ~= p.sent or nil
-        p.next = obs.tick + 8
+        local runs = press.reason == 67 and not p.drunk and type(p.ended) == "number" and obs.tick >= p.ended and p.ended + MINUTE - obs.tick or 0
+        p.held = press.reason == 67 and runs <= 0 and p.late ~= p.sent or nil
+        p.next = obs.tick + math.max(8, runs)
         say(obs, string.format("mana potion refused at %.0f%% (reason %s)%s", p.share * 100, tostring(press.reason or "?"),
-                               p.held and ": not again this fight" or ""))
+                               p.held and ": not again this fight" or runs > 0 and string.format(": the last one's minute runs, again in %.0f s", runs / 4) or ""))
       end
       p.sent, p.late = nil, nil
       return
@@ -9395,6 +9403,13 @@ function decide(obs)
   -- Here, for potion_answer is asked in fights alone. (Oulmir, 2026-12-27: refused
   -- at 06:30:04, then dry in fight after fight until 07:12, four Greater Mana
   -- Potions in the bags and none pressed.)
+  -- A potion drunk in it, for mana or for health: its minute begins now.
+  if type(memory.mana_pot) == "table" then
+    local p, h = memory.mana_pot, type(memory.potion) == "table" and tonumber(memory.potion.used) or 0
+    if type(p.healed) == "number" and h > p.healed then p.drunk, p.ended = true, nil end
+    p.healed = h
+    if not obs.in_combat and p.drunk then p.drunk, p.ended = nil, obs.tick end
+  end
   if not obs.in_combat and type(memory.mana_pot) == "table" then
     memory.mana_pot.held, memory.mana_pot.late = nil, memory.mana_pot.sent   -- one pressed on the fight's last tick: its answer is that fight's, and holds no other
   end

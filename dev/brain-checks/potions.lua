@@ -158,6 +158,41 @@ do
   run(t, t + 3, false)
   run(t + 4, t + 60, true)
   expect(#used == n + 2, "refused on the last tick of a fight: the next fight asks for itself", #used - n)
+  -- One drunk in the fight before: its minute runs from that fight's end, and it is asked for again when that is over
+  -- (Finnus and Degmir on Zul'Farrak's stair, 30 December 2026).
+  local ready, now_tick = 0, 0
+  wb.use_item = function(g)
+    local ok = now_tick >= ready
+    used[#used + 1] = g
+    table.insert(presses, 1, { id = 1000 + #used, spell = 2023, stage = ok and "launched" or "failed", reason = not ok and 67 or 0, age = 0 })
+    if ok then ready = 1e9 end
+  end
+  local function go_on(from, to, fights)
+    for t = from, to do
+      now_tick = t
+      if not fights and ready == 1e9 then ready = t + 240 end
+      run(t, t, fights)
+    end
+  end
+  memory.mana_pot, used, said = nil, {}, {}
+  go_on(61000, 61100, true)
+  expect(#used == 1 and has("mana potion drunk"), "drunk in the first wave", #used)
+  go_on(61101, 61160, false)
+  go_on(61161, 61500, true)
+  expect(#used == 3 and has("minute runs, again in") and ready == 1e9 and not has("not again this fight"),
+         "the second wave a quarter of a minute later: refused once, then drunk when its minute is over", #used .. " " .. table.concat(said, " | "))
+  -- A healing potion drunk in the fight before counts the same: all potions share the minute.
+  memory.mana_pot, used, said, ready = {}, {}, {}, 0
+  memory.potion = { used = 0, refused = 0 }
+  go_on(62000, 62001, false)
+  now_tick, memory.potion.used, ready = 62002, 1, 1e9
+  local full = obs_of
+  obs_of = function(t, g, d, e) if t < 62060 then e.power = 900 end return full(t, g, d, e) end
+  go_on(62002, 62040, true)
+  go_on(62041, 62060, false)
+  go_on(62061, 62400, true)
+  obs_of = full
+  expect(#used == 2 and has("minute runs, again in") and ready == 1e9, "after a healing potion too", #used .. " " .. table.concat(said, " | "))
   memory.mana_pot = 7
   expect(pcall(run, 60501, 60502, false), "memory.mana_pot of another shape: no error", "")
 end
