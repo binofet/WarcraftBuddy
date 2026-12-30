@@ -497,4 +497,10 @@ local came = ruins.come(up, f, { { guid = "top", x = 0, distance = 40 }, { guid 
 local names = {}
 for i, u in ipairs(came) do names[i] = u.guid end
 expect(table.concat(names, " ") == "down beside unknown", "who stands above is left there; who came, who is at us and whom the map cannot tell of are foes", table.concat(names, " "))
+-- The pack that walks about before Ayamiss: 83 yards from her, 47 from where we stood to pull (30 Dec).
+local found
+local function seek(v, depth) if type(v) ~= "table" or depth > 6 then return end if v.boss == 15369 and v.x then found = v end for _, w in pairs(v) do seek(w, depth + 1) end end
+seek(include("raid/data"), 0)
+local from = found and math.sqrt((found.x + 9645) ^ 2 + (found.y - 1550) ^ 2)
+expect(found and found.clear and from > (found.own or 40) and from < found.clear + 85, "Ayamiss: the pack beside her is in reach from where we clear, and not taken for hers", from)
 if bad > 0 then error(bad .. " wrong") end
