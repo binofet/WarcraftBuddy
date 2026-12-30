@@ -180,6 +180,13 @@ do
   memory = {}
   expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
   expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  memory = {}
+  at(453, 35, 25)
+  expect(not at(454, 35, 24, 600), "but hurt with twenty-four seconds of it left, it does")
+  -- The end of the last weakness and the new one, both on him: the longer counts.
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 3 }, { spell = 25178, name = "Frost Weakness", remaining = 40 } }
+  local left = ruins.weak(look(455, 39), him(35))
+  expect(left == 40 and memory.weak_to == "frost", "two weaknesses on him: the one that lasts longest", tostring(left) .. " " .. tostring(memory.weak_to))
   -- Struck down already, he is not taken for faster than three yards a second.
   memory = {}
   local burst
