@@ -4250,6 +4250,23 @@ for _, case in ipairs({ { 0.6, false }, { 0.3, true }, { 0.6, false, "whole" } }
   elseif not case[2] then expect(shield, "a shield he may have at once", shield) end
 end
 
+-- Thrown out of the crystals' boss's fight by his stomp (out of combat, he beyond our own reach): one
+-- who was in it goes on with it; one who was not, or with him not fighting, does not.
+for _, case in ipairs({ { true, true, true }, { false, true, false }, { true, false, false } }) do
+  follower("Hoxbel", 1, { "Mortal Strike" })
+  local st = include("data").instances.mc.stops[1]
+  local was, keep = st.ruins, rawget(wb, "foes")
+  st.ruins = "crystals"
+  local ran, old = 0, include("raid/ruins").run
+  include("raid/ruins").run = function() ran = ran + 1 return true end
+  local he = foe(82, "m1", 200000, st.boss)
+  he.in_combat = case[2]
+  wb.foes = function(r) return r >= 82 and { he } or {} end
+  if case[1] then memory.his_fight = he.guid end
+  for tick = 1, 40 do memory.now = tick / 4 order("fight", he.guid) decide(look(tick, 1, { in_combat = false })) end
+  include("raid/ruins").run, wb.foes, st.ruins = old, keep, was
+  expect((ran > 0) == case[3], "thrown out of the crystals' fight", string.format("was in it %s, he fights %s: %d", tostring(case[1]), tostring(case[2]), ran))
+end
 -- With a Guardian alive on a way between the crystals their boss is not pulled: we go to that one.
 for _, alive in ipairs({ true, false }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
