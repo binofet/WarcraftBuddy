@@ -165,8 +165,36 @@ do
   inc.supply, inc.stuff = nil, nil
   include("stuff").step(look(23040), function() return "going" end, { money = 5000 })
   expect(told[1] and told[1].text:find("supply:order 2840 3 25", 1, true), "two lacking, three the least: three are ordered", told[1] and told[1].text)
+  -- Its last things are left to it by those who only practise; and no longer once they are on the way, nor by an old word.
+  local up = {}
+  local post = wb.post
+  wb.post = function(b, t) up[b] = t or "down" return post(b, t) end
+  held, memory.supply = { item(GEM, 5) }, { orders = {}, jobs = {} }
+  boards.stuff2840alliance = {}
+  include("stuff").step(look(23200), function() return "going" end, { money = 5000 })
+  local word = up.prizewantalliance
+  expect(type(word) == "table" and word.want[BAR] == 4 and not word.want[GEM], "the four bars are asked for before all", type(word))
+  boards.stuff2840alliance = { Digger = { at = 5800, price = 25, stock = 9, lot = 3 } }
+  told = {}
+  include("stuff").step(look(23280), function() return "going" end, { money = 5000 })
+  include("stuff").step(look(23360), function() return "going" end, { money = 5000 })
+  expect(told[1] and told[1].text:find("supply:order 2840 4 25", 1, true) and up.prizewantalliance == "down", "ordered: the word is taken back", tostring(up.prizewantalliance))
+  trades.input("prize none")
+  boards.prizewantalliance = { Other = { at = 5850, want = { [BAR] = 4 } } }
+  local function practise(t)
+    memory.supply, told = { orders = {}, jobs = {} }, {}
+    inc.supply, inc.stuff = nil, nil
+    include("stuff").step(look(t), function() return "going" end, { money = 5000 })
+    return told[1] ~= nil
+  end
+  recipes = { { spell = 25255, name = "Wire", skill = 197, colour = "orange", makes = WIRE, reagents = { { item = BAR, count = 2 } } } }
+  expect(not practise(23440), "one who practises leaves the bars to the maker", told[1] and told[1].text)
+  boards.prizewantalliance = { Other = { at = 1000, want = { [BAR] = 4 } } }
+  expect(practise(23480), "an old word binds nobody", "")
+  boards.prizewantalliance, wb.post = nil, post
   wb.recipe = old
 end
+trades.input("prize 63742 4306:12 3182:6")
 expect(trades.input("prize none") and prize.order() == nil and not out(22400) and not keep.keep(look(21400), item(CLOAK, 1)), "the order withdrawn: a cloak like any other", "")
 held = { item(CLOAK, 1) }
 combat.gear_up(look(21400))
