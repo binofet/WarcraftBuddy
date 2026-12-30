@@ -109,7 +109,10 @@ function M.eggs(obs, foes, boss, how)
       for _, e in ipairs(list) do
         local mine, his = flat(obs, e), flat(boss, e)
         local cost = mine + math.max(0, mine - his + 10) * 3 + (e.guid == memory.egg_was and 60 or 0)
-        if not best or cost < best then best, egg = cost, e end
+        -- Not one he stands at already: left as he came up, it was chosen again the next tick, the others
+        -- being farther than its sixty; four stepped to and fro beside him until they were dead, and he
+        -- lived at 21% (30 Dec 01:02:45, 01:05:14, 01:06:16, 01:07:04).
+        if his > M.BREAK and (not best or cost < best) then best, egg = cost, e end
       end
       if egg then
         memory.egg, memory.egg_was = egg.guid, egg.guid
