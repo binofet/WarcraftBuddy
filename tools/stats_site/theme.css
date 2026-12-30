@@ -1,0 +1,22 @@
+/* One look for every page of the realm, stone and gold: every page loads this first and keeps only what is its own beside it.
+   The charts read their colours and fonts from the variables below, by name. */
+:root { color-scheme: dark; --stone:#14110d; --slab:#211b14; --slab2:#2a2219; --edge:#5b4a30; --line:#3a2f20; --gold:#e9c46a; --ink:#f1e7d0; --dim:#b8a98a; --paper:#ecdcb6; --pen:#2c2013; --faint:#66543a;
+  --serif: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif; --sans: system-ui, -apple-system, "Segoe UI", sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* the names the statistics page and its charts ask for, on the same stone */
+  --plane:#14110d; --surface:#211b14; --ink2:#b8a98a; --grid:#3a2f20; --axis:#5b4a30; --ring:#5b4a30; --wash:rgba(233,196,106,.07);
+  --good:#a9cf86; --warn:#e0a95e; --crit:#e07a6c;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
+  --q1:#1757ac; --q2:#338ced; --q3:#9dc8f7; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); font: 15px/1.5 var(--sans); background: var(--stone) radial-gradient(ellipse 90% 520px at 50% 0, #3a2d1b, transparent); background-repeat: no-repeat; }
+a { color: var(--gold); text-underline-offset: .2em; }
+:focus-visible, label:has(input:focus-visible) span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 20px; padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: .88rem; color: var(--dim); }
+.top nav { display: flex; flex-wrap: wrap; gap: 4px 18px; } .top a { color: var(--dim); text-decoration: none; padding: 6px 0; } .top a:hover, .top a[aria-current] { color: var(--gold); }
+main { width: min(1240px, 100% - 32px); margin: 0 auto; }
+.title { text-align: center; padding: 34px 0 22px; }
+h1 { font: 700 clamp(2rem, 5.4vw, 3.5rem)/1.05 var(--serif); margin: 0 0 8px; color: var(--gold); text-wrap: balance; text-shadow: 0 2px 0 #000; }
+.title p { margin: 0 auto; color: var(--dim); max-width: 62ch; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+footer { color: var(--dim); text-align: center; font-size: .82rem; padding: 0 16px 24px; }

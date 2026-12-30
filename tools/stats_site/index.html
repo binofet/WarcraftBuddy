@@ -5,16 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emberfallen: live statistics of an AI world</title>
 <meta name="description" content="Live statistics of Emberfallen, a World of Warcraft realm where every character is played by a Lua policy or a neural net, on a handful of computers.">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="viz-root">
+<body>
 <header class="top">
-  <div class="brand"><a class="blog" href="https://www.goobwerx.com/warcraft/">← Blog</a><a class="blog" href="rankings/">Rankings</a><a class="blog" href="board/">Dungeon board</a><a class="blog" href="raid/">Raid team</a><span class="eyebrow">Emberfallen statistics</span></div>
+  <nav aria-label="Site"><a href="https://www.goobwerx.com/warcraft/">Blog</a><a href="../live.html">Watch</a><a href="./" aria-current="page">Live stats</a><a href="rankings/">Rankings</a><a href="board/">Dungeon board</a><a href="raid/">Raid team</a></nav>
   <nav id="nav" aria-label="Sections"></nav>
-  <div class="tools">
-    <span id="age" class="age" title="How old the newest data is"><i class="pulse"></i><span id="age-text">loading</span></span>
-    <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
-  </div>
+  <span id="age" class="age" title="How old the newest data is"><i class="pulse"></i><span id="age-text">loading</span></span>
 </header>
 <div class="filters" id="filters" role="group" aria-label="Time range for every chart over time"></div>
 <main id="main">
