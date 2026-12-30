@@ -62,6 +62,12 @@ ruins.run(look(1, 0, { units = { near, far } }), {}, him(-30, { target = "me" })
 expect(memory.egg == "near" and went and went.x > 40, "he is after us: past the egg he is not nearer to", tostring(memory.egg) .. " " .. tostring(went and went.x))
 ruins.run(look(2, 48, { units = { near, far, egg("next", 100) } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
 expect(memory.egg == "next", "when he has come to it, on to the next", memory.egg)
+memory.egg, memory.egg_was = "near", "near"
+ruins.run(look(3, 48, { units = { near, egg("next", 130) } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
+expect(memory.egg == "next", "and be it eighty yards off: never back to the one he stands at", memory.egg)
+memory.egg, memory.egg_was = "near", "near"
+ruins.run(look(4, 48, { units = { near } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
+expect(memory.egg == nil and went and went.x > 60, "with no other egg, away from him", tostring(memory.egg) .. " " .. tostring(went and went.x))
 memory = {}
 wb.foes = function() return { egg("distant", 70) } end
 ruins.run(look(9, 0, { units = {} }), {}, him(-30, { target = "me" }), { ruins = "eggs" }, how("damage"))
@@ -107,6 +113,20 @@ do   -- On a long leg nobody passes four fifths of his tank's threat.
   expect(not leg(19, 100, 10), "the full stop: not on a short leg")
   expect(leg(20, 180, 10) and leg(21, 60, 10, "mage", nil, 0), "on a long one nobody but the tanks, whoever he looks at")
   expect(not leg(22, 38, 10), "until he is within forty yards")
+  -- With a second tank on his list: under four fifths of that one's threat they strike.
+  h.holder = function(g) return (g == "tank" or g == "next") and 1 or nil end
+  local function two(tick, mine, second, age)
+    h.threat = function() return { holder = "tank", age = age or 0, { guid = "tank", threat = 1000 }, { guid = "mage", threat = 900 }, second and { guid = "next", threat = second } or nil, { guid = "me", threat = mine } } end
+    local o = { guid = "me", tick = tick, x = 0, y = 0, z = 0, attacking = true, casting_spell = 5 }
+    return ruins.over(o, { guid = "boss", x = 0, y = 0, z = 0, target = "tank" }, { guid = "n", x = 180, y = 0, z = 0 }, 30, h)
+  end
+  memory = {}
+  expect(not two(30, 300, 500), "a long leg, under four fifths of his second tank's threat: strikes")
+  expect(two(31, 450, 500), "over it: stops, though far under the first tank's")
+  expect(not two(32, 390, 500), "under it again: strikes")
+  expect(two(33, 300, 500, 9), "an old list: only the tanks")
+  expect(two(34, 10, nil), "no second tank: only the tanks")
+  h.holder, h.threat = nil, function() return list end
   h.stop = nil
   memory, h.long = {}, false
   expect(not leg(20, 180, 950), "the half that does not try it: nobody is held on a long leg")
@@ -174,6 +194,13 @@ do
   memory = {}
   expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
   expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  memory = {}
+  at(453, 35, 25)
+  expect(not at(454, 35, 24, 600), "but hurt with twenty-four seconds of it left, it does")
+  -- The end of the last weakness and the new one, both on him: the longer counts.
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 3 }, { spell = 25178, name = "Frost Weakness", remaining = 40 } }
+  local left = ruins.weak(look(455, 39), him(35))
+  expect(left == 40 and memory.weak_to == "frost", "two weaknesses on him: the one that lasts longest", tostring(left) .. " " .. tostring(memory.weak_to))
   -- Struck down already, he is not taken for faster than three yards a second.
   memory = {}
   local burst
@@ -487,8 +514,30 @@ here.open[1].hidden = nil
 expect(not ruins.hidden(here, up, { x = 80, y = 0, z = 25 }), "nor a place that is only off the open ground")
 local f = { anchor = { x = 80, y = 0, z = 25 } }
 wb.sight = function(_, _, _, x) if x == 7 then return nil end return x > 60 end
+-- A healer who runs after him gives what needs no standing still (30 Dec 01:51:38 to 01:52:08).
+for _, case in ipairs({ { 0.4, true, "Swiftmend his" }, { 0.4, false, "Rejuvenation his" }, { 0.8, true, "Rejuvenation his" } }) do
+  memory, mates, spells = {}, {}, { ["Swiftmend"] = 18562, ["Rejuvenation"] = 25299, ["Wild Growth"] = 48438 }
+  auras = { his = case[2] and { { name = "Rejuvenation" } } or {}, boss = { { spell = 25178, remaining = 30 } } }
+  local h = how("healer")
+  h.holder = function() return case[1] end
+  local got = {}
+  for tick = 1, 3 do
+    pressed = nil
+    ruins.run(look(tick, 0, { class = 11, moving = true, objects = { { guid = "a", entry = 180619, x = 230, y = 0, z = 0, distance = 230 } } }), {}, him(36, { target = "his", distance = 36 }), { ruins = "crystals", runners = { "paxbel" } }, h)
+    got[tick] = pressed
+  end
+  expect(got[1] == case[3], "on the run, his tank at " .. case[1] .. (case[2] and ", under Rejuvenation" or ""), got[1])
+  expect(got[3] ~= got[1], "and the next is another", got[3])
+end
+auras, spells = {}, {}
 local came = ruins.come(up, f, { { guid = "top", x = 0, distance = 40 }, { guid = "down", x = 70, distance = 40 }, { guid = "beside", x = 5, distance = 6 }, { guid = "unknown", x = 7, distance = 40 } })
 local names = {}
 for i, u in ipairs(came) do names[i] = u.guid end
 expect(table.concat(names, " ") == "down beside unknown", "who stands above is left there; who came, who is at us and whom the map cannot tell of are foes", table.concat(names, " "))
+-- The pack that walks about before Ayamiss: 83 yards from her, 47 from where we stood to pull (30 Dec).
+local found
+local function seek(v, depth) if type(v) ~= "table" or depth > 6 then return end if v.boss == 15369 and v.x then found = v end for _, w in pairs(v) do seek(w, depth + 1) end end
+seek(include("raid/data"), 0)
+local from = found and math.sqrt((found.x + 9645) ^ 2 + (found.y - 1550) ^ 2)
+expect(found and found.clear and from > (found.own or 40) and from < found.clear + 85, "Ayamiss: the pack beside her is in reach from where we clear, and not taken for hers", from)
 if bad > 0 then error(bad .. " wrong") end

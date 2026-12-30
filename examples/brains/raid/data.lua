@@ -445,6 +445,7 @@ M.instances = {
   },
   aq = {
     name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    walk_back = true,      -- a ghost walks in at the door and stands up there (29 and 30 Dec)
     -- Ossirian's field, where the Anubisath Guardians walk: fought on the ramp we came up by.
     open = { { x = -9320.0, y = 1920.0, wide = 130, anchor = { x = -9152.0, y = 2090.7, z = 47.0 } } },
     -- Below the ledge at the field's ramp lies twenty yards of ground the walking map joins to
@@ -485,7 +486,11 @@ M.instances = {
       -- via: the map has no whole way to her from the way in; the partial one ends in the hive at
       -- -9333 1382, 409 yards short, and a half walked to that dead end (25 Dec 04:20). By the field
       -- and the island at its far side, where plain steps (ways_out) carry on.
-      { boss = 15369, name = "Ayamiss the Hunter", air = 0.71, steady = true, race = 60, x = -9719.6, y = 1514.8, z = 27.6,
+      -- clear, as before Moam: a pack of five (three Wasps, two Stingers) stood 83 yards from her and 47
+      -- from us, came in the same second as she and did about half of all we took in seventy seconds; seven
+      -- were dead before she was at half, all at 18% (30 Dec 01:29:19 to 01:33:34). Before both wins it had
+      -- been killed first, at -9612 1622 (25 Dec).
+      { boss = 15369, name = "Ayamiss the Hunter", air = 0.71, steady = true, race = 60, clear = 75, x = -9719.6, y = 1514.8, z = 27.6,
         via = { x = -9170, y = 2038, z = 50, name = "the field" } },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
       -- wears off. One of the runners uses them, his tank leads him from one to the next.

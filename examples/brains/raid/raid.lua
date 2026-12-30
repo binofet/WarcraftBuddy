@@ -938,6 +938,13 @@ function ruins.step(obs, foes, holds)
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
     if s and s.ruins and not u.dead then
+      if s.ruins == "crystals" then
+        if obs.in_combat then memory.his_fight, memory.thrown_out = u.guid, nil
+        elseif memory.his_fight == u.guid and u.in_combat and not memory.thrown_out then
+          memory.thrown_out = true
+          say(obs, string.format("out of his fight, he is %.0f yards off: back to him", u.distance or 0))
+        end
+      end
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
@@ -1163,12 +1170,51 @@ local function mend(obs, orders)
   local awake = false
   for _, u in ipairs(obs.units or {}) do
     local s = is_boss(u.entry)
-    if s and s.ruins == "crystals" and not u.dead and ruins.early(obs, u) then
-      local low = obs.health < (obs.max_health or 1) * 0.4
+    local first = s and s.ruins == "crystals" and not u.dead and ruins.early(obs, u)
+    local low = obs.health < (obs.max_health or 1) * 0.4
+    if s and s.ruins == "crystals" then
       for _, a in ipairs(allies.list(obs, 60)) do if not a.dead and (a.health or 1) < math.max(a.max_health or 1, 1) * 0.4 then low = true end end
+    end
+    -- From his waking until his tank is first hurt we go before them to where he is met. They had come up
+    -- the ramp after the one who fetched him, nothing stopped that walk as he woke, the two passed them, and
+    -- at the first blow all four were 31 to 46 yards behind: dead in seven seconds with no heal but his own
+    -- potion (30 Dec 02:42:37).
+    local woke = s and s.ruins == "crystals" and not u.dead and ruins.woke(obs, u) and memory.boss_woke.at
+    if woke and memory.met_at ~= woke then
+      local his = u.target and tank_guids(obs)[u.target] and allies.find(obs, u.target)
+      if his and not his.dead and (his.health or 0) >= (his.max_health or 0) and s.stand and not low then
+        if memory.before_him ~= woke then memory.before_him = woke say(obs, string.format("he comes after his tank, %.0f yards from me: I go before them to where he is met", his.distance or 0)) end
+        if near(obs, s.stand, 3) then if memory.going then stand(obs) end else go(obs, s.stand) end
+        return true
+      elseif his then
+        memory.met_at = woke
+        if memory.going then stand(obs) end
+        say(obs, string.format("his tank is struck: I stand and mend, %.0f yards from me", his.distance or 0))
+      end
+    end
+    -- At that first blow the first priest who lives gives a shield, the others begin their heals: two
+    -- blows of 2,122 and 4,376 killed a tank of 6,099 in 1.9 seconds, with three heals of 2.5 seconds and
+    -- more under way (30 Dec 03:15:59).
+    if woke and memory.met_at == woke and memory.met_shield ~= woke and (u.health or 0) < (u.max_health or 0) and u.target and tank_guids(obs)[u.target] and camp.known("Power Word: Shield") then
+      local priest
+      for _, name in ipairs(data.healers) do
+        local o = have[name] and (name == me and obs or allies.find(obs, have[name]))
+        if o and o.class == 5 and not (o.dead or o.ghost) then priest = name break end
+      end
+      if priest ~= me then memory.met_shield = woke
+      elseif camp.press(obs, "Power Word: Shield", u.target) then
+        memory.met_shield = woke
+        say(obs, "a shield on his tank at the first blow")
+        return true
+      end
+    end
+    if first then
       if not low then
         if memory.first_said ~= memory.boss_woke.at then memory.first_said = memory.boss_woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
-        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.boss_woke.at
+        -- The shield too only when somebody has struck him (he is no longer whole): his tank had not, two
+        -- shields were all he knew, and he killed the healer who gave the first, that tank and the second
+        -- healer, six, eleven and fourteen seconds after he woke (30 Dec 01:50:01).
+        if u.target and u.target ~= obs.guid and (u.health or 0) < (u.max_health or 0) and camp.known("Power Word: Shield") and memory.first_shield ~= memory.boss_woke.at
            and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.boss_woke.at end
         return true
       end
@@ -1869,7 +1915,10 @@ local function clear_off(obs, foes)
       -- Put back the same hour (25 Dec 11:21): with it out, fourteen died in the second a Guardian
       -- fell and no line of ours held his cast, as none had at 10:50. His burst is not seen
       -- coming by every one of us; his health is.
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- Taken out again (30 Dec 01:02:43): all left one at a fifth and his mark came eighteen seconds later;
+      -- nobody struck him, he killed a healer, the next came into the fight at 43 s and all died. That night
+      -- every one of ours alive saw the mark (wb.casts) within 0.4 s, at six bursts of six, and he fell five
+      -- to six seconds after it: time for thirty yards. Six others of the twelve never burst, they enraged.
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
@@ -4843,6 +4892,25 @@ local function lead_inside(obs, foes)
       return go(obs, stop.look)
     end
   end
+  -- One who must be alone and is not: off his ground, and there until he is (raid/standoff.lua).
+  if memory.standoff then
+    local kin = {}
+    for _, u in ipairs(wb.foes and wb.foes(250) or {}) do if u.entry == memory.standoff.entry and not u.dead and u.x then kin[#kin + 1] = u end end
+    local o = memory.standoff
+    local what, p = include("raid/standoff").step(memory, obs, kin, function(y) return field.back(obs, y) end)
+    if o.new then
+      o.new = nil
+      say(obs, string.format("STANDOFF off to %.0f %.0f, %.0f yards from the nearest of his kind", (o.p or obs).x, (o.p or obs).y, math.min(o.room or 0, 999)))
+    end
+    if what == "go" then if memory.phase ~= "walk" then set_phase(obs, "walk") end return go(obs, p) end
+    if what == "stay" then
+      if memory.phase ~= "ready" then set_phase(obs, "ready") end
+      if (obs.tick - o.at) % 240 == 0 then say(obs, string.format("STANDOFF for %.0f s", (obs.tick - o.at) / 4)) end
+      if obs.moving then stand(obs) end
+      return camp.consume(obs, true) or combat.upkeep(obs)
+    end
+    say(obs, string.format("STANDOFF over after %.0f s", (obs.tick - o.at) / 4))
+  end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).
   -- He passes, or comes within reach and is taken by himself. Three minutes.
@@ -5031,6 +5099,10 @@ local function lead_inside(obs, foes)
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")
+        -- From the next tick on the wait is held far off him, wherever he is met: asked only within the
+        -- 130 yards of the field's middle, half B stood 143 from it, waited 54 yards from one with three
+        -- more near, was set upon in four seconds, and all died (30 Dec 00:50:05).
+        include("raid/standoff").begin(memory, obs, pack[1])
         -- Not waited for on the open ground he walks: at our place off it. He came to us at the
         -- ramp's top while we waited, and a second with him (24 Dec 21:30).
         for _, f in ipairs(ruins.open(here, obs)) do
@@ -5333,6 +5405,14 @@ local function lead(obs, foes)
       memory.down_told = obs.tick
       say(obs, string.format("regroup needed: %d dead, no try begun", down))
     end
+    -- Counted lost with four still fighting, the try was over, the phase went on to "ready", and as the last
+    -- fell there was no try left to lose: twenty lay there three minutes until released by hand (30 Dec
+    -- 01:54:43 to 01:58:33). The same forty seconds as after a try (below), and only where we walk in again.
+    if up == 0 and #foes == 0 and here.walk_back and obs.dead and obs.map == here.map and memory.phase ~= "lost" and memory.phase ~= "wipe"
+       and obs.tick - memory.down_since > 160 then
+      say(obs, "RELEASE: all dead and no try begun: released, and we walk in")
+      set_phase(obs, "wipe")
+    end
   end
   -- Only a try that has begun can be lost: raised one by one afterwards, the
   -- few on their feet are no second wipe (11:37, three told for one).
@@ -5364,6 +5444,12 @@ local function lead(obs, foes)
     if not lost(obs) then set_phase(obs, "ready")
     elseif alive > 0 and #foes == 0 and obs.tick - memory.since > 80 then
       say(obs, string.format("RELEASE: lost with %d alive and no healer among them: the dead release and walk in", alive))
+      set_phase(obs, "wipe")
+    -- All dead: whoever has a stone was up within eighteen seconds (four wipes of 29 and 30 Dec), so after forty
+    -- nobody comes. Three times that night all twenty lay there until released by hand. Only where
+    -- our ghosts have walked in by themselves (`walk_back`): elsewhere help from outside is waited for as before.
+    elseif alive == 0 and #foes == 0 and here.walk_back and obs.tick - memory.since > 160 then
+      say(obs, "RELEASE: all dead and nobody got up: released, and we walk in")
       set_phase(obs, "wipe")
     elseif obs.tick - memory.since > 2400 then set_phase(obs, "wipe") end
   end
@@ -5850,7 +5936,10 @@ local function follow(obs, foes)
   if #foes > 0 then return fight(obs, foes, o) end
   -- With no foe in our own reach, a boss of the crystals who fights somewhere on his field is
   -- still ours (see ruins.step).
-  if obs.in_combat and ruins.step(obs, foes, o.holds) then return end
+  -- Out of the fight as well, for who has been in this one: his stomp threw three of our five blades fifty
+  -- yards, with nothing struck they were out of it, and they stood at the waiting place for the rest of the
+  -- weakness, 82 yards from him (30 Dec 02:28:40).
+  if (obs.in_combat or memory.his_fight) and ruins.step(obs, foes, o.holds) then return end
   -- Our leader lies dead far off, and we were raised and set down elsewhere:
   -- not back to the body, which lies by the boss (16:46: each batch ran from
   -- the entrance to Vaelastrasz as it was raised, and he came after them).
@@ -5948,7 +6037,10 @@ local function follow(obs, foes)
     -- eight healers went back toward the leader, 43 yards from their place; so we were never all in
     -- place, he was never fetched, and he woke for one of them (27 Dec 02:32:49).
     local flank, below = staged(o), ruins.hidden(here, obs, o.anchor)
-    if role == "healer" and o.x and not below and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    -- Nor back up to him while we go before him and Ossirian (mend).
+    local woke = type(memory.boss_woke) == "table" and memory.boss_woke.at
+    local before = woke and memory.before_him == woke and memory.met_at ~= woke
+    if role == "healer" and o.x and not below and not before and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     -- The other tanks go with the one who fetches, where no boss's places are set: what comes
     -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
     -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to

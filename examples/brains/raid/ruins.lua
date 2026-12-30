@@ -85,6 +85,14 @@ end
 
 -- ------------------------------------------------------------------ the eggs
 local EGG, HATCHLING = 15514, 15521
+-- What a healer gives while it runs, in this order: ticks between two (the spell's cooldown in Spell.dbc,
+-- or how long it lasts); low: only with his tank under half; on: only over that spell. Four ran 33 to 40
+-- yards from one who led him 232 yards and gave Renew, Rejuvenation and a shield alone, some 1,000 in two
+-- seconds; he died a step short, at 205 (30 Dec 01:51:38 to 01:52:08). All of these reach forty yards.
+M.RUNNING = {
+  { "Swiftmend", 60, low = true, on = "Rejuvenation" }, { "Pain Suppression", 720, low = true }, { "Holy Shock", 24 },
+  { "Power Word: Shield", 60 }, { "Rejuvenation", 40 }, { "Renew", 48 }, { "Wild Growth", 24 },
+}
 M.BREAK, M.READY = 12, 0.3      -- broken when he is this near; worn down to so much before
 local function eggs(obs)
   local list = {}
@@ -109,7 +117,10 @@ function M.eggs(obs, foes, boss, how)
       for _, e in ipairs(list) do
         local mine, his = flat(obs, e), flat(boss, e)
         local cost = mine + math.max(0, mine - his + 10) * 3 + (e.guid == memory.egg_was and 60 or 0)
-        if not best or cost < best then best, egg = cost, e end
+        -- Not one he stands at already: left as he came up, it was chosen again the next tick, the others
+        -- being farther than its sixty; four stepped to and fro beside him until they were dead, and he
+        -- lived at 21% (30 Dec 01:02:45, 01:05:14, 01:06:16, 01:07:04).
+        if his > M.BREAK and (not best or cost < best) then best, egg = cost, e end
       end
       if egg then
         memory.egg, memory.egg_was = egg.guid, egg.guid
@@ -182,16 +193,22 @@ local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does no
 
 -- Seconds he is still weak; 0 when he is not.
 function M.weak(obs, boss)
+  -- Two may lie on him, the last one's end and the new one's beginning: the one that lasts longest counts.
+  -- The first of the list was read, three seconds were left of it and forty of the other, and the next
+  -- crystal was used with thirty-five to go; standing still he lost 13% in the nineteen before (30 Dec 02:03:25).
+  local best
   for _, a in ipairs(wb.auras(boss.guid) or {}) do
-    if WEAK[a.spell] then
-      -- By the aura's own name where the client gives it ("Arcane Weakness"): by number I had
-      -- arcane and shadow each under the other's name for a whole try (25 Dec 11:11).
-      local named = type(a.name) == "string" and string.match(string.lower(a.name), "^(%a+) weakness")
-      memory.weak_to = named and OF[named] and named or WEAK[a.spell]
-      if a.remaining and a.remaining > 0 then return a.remaining end
-      if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
-      return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)
-    end
+    if WEAK[a.spell] and (not best or (a.remaining or 0) > (best.remaining or 0)) then best = a end
+  end
+  if best then
+    local a = best
+    -- By the aura's own name where the client gives it ("Arcane Weakness"): by number I had
+    -- arcane and shadow each under the other's name for a whole try (25 Dec 11:11).
+    local named = type(a.name) == "string" and string.match(string.lower(a.name), "^(%a+) weakness")
+    memory.weak_to = named and OF[named] and named or WEAK[a.spell]
+    if a.remaining and a.remaining > 0 then return a.remaining end
+    if not memory.weak_at or obs.tick < memory.weak_at or obs.tick - memory.weak_at > ALWAYS * 4 then memory.weak_at = obs.tick end
+    return math.max(1, ALWAYS - (obs.tick - memory.weak_at) / 4)
   end
   memory.weak_at = nil
   return 0
@@ -427,7 +444,9 @@ function M.crystals(obs, boss, stop, how)
     -- And hurt with him beside it, at once: one stood at the third with him on it and twelve
     -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
     local hurt = gap < M.USE and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
-    if hurt and weak >= 8 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
+    -- But only near the end of a weakness: used for a hurt runner with 24 seconds of it left, those were
+    -- lost, and he was at 41% when the last of us fell (30 Dec 02:01:15). Fourteen, as before a stomp.
+    if hurt and weak >= 8 and weak < 14 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
     -- Its spell is five seconds of casting, by a hidden creature beside the crystal and not by who
     -- uses it. Used one second before his stomp with him eleven yards off, it was gone and no
     -- weakness came (25 Dec 15:34:20); whether the stomp broke that cast is not known. With one due
@@ -654,9 +673,15 @@ function M.crystals(obs, boss, stop, how)
     if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", off)) end
     if how.role == "healer" and boss.target and obs.moving then
       memory.on_way = type(memory.on_way) == "table" and memory.on_way or {}
-      for name, wait in pairs({ ["Renew"] = 48, ["Rejuvenation"] = 40, ["Power Word: Shield"] = 60 }) do
-        local at = memory.on_way[name]
-        if camp.known(name) and not (at and obs.tick >= at and obs.tick - at < wait) and camp.press(obs, name, boss.target) then memory.on_way[name] = obs.tick return true end
+      local left = how.holder and how.holder(boss.target) or 1
+      for _, h in ipairs(M.RUNNING) do
+        local name, at = h[1], memory.on_way[h[1]]
+        if camp.known(name) and not (at and obs.tick >= at and obs.tick - at < h[2]) and (not h.low or left < 0.5)
+           and (not h.on or camp.aura(boss.target, h.on)) and camp.press(obs, name, boss.target) then
+          memory.on_way[name] = obs.tick
+          if h.low then how.say(string.format("on the way: %s, his tank has %.0f%%", name, left * 100)) end
+          return true
+        end
       end
     end
     how.go(p)
@@ -776,6 +801,20 @@ function M.early(obs, boss)
   return t ~= nil and t < M.FIRST
 end
 
+-- The threat of the second of his living tanks, and ours; nil when his list is not known or old.
+function M.second(how, boss)
+  local list = how.threat and how.holder and how.threat(boss.guid)
+  if not list or (list.age or 0) >= 3 then return nil end
+  local top, next_, mine = nil, nil, 0
+  for _, e in ipairs(list) do
+    if e.guid == how.guid then mine = e.threat
+    elseif how.holder(e.guid) then
+      if not top or e.threat > top then top, next_ = e.threat, top elseif not next_ or e.threat > next_ then next_ = e.threat end
+    end
+  end
+  return next_ and next_ > 0 and { mine = mine, tank = next_ } or nil
+end
+
 function M.over(obs, boss, c, weak, how)
   -- And from his waking to his first weakness the same measure, on whatever leg.
   local t = M.woke(obs, boss)
@@ -794,6 +833,17 @@ function M.over(obs, boss, c, weak, how)
   -- The second trial, on the same half: nobody but the tanks at all on such a leg. With the measure
   -- alone he went 80 yards in forty-two seconds (25 Dec 16:09:36), and with the leading tank stunned
   -- by his winds he went through three damage dealers (16:21:47).
+  -- But who has less than four fifths of the threat of his SECOND tank may strike: his winds take the first
+  -- away for ten seconds, and he then looks at the next on his list, which is still a tank. With nobody at
+  -- all, legs of 149 and 138 yards took a whole weakness each and three points and one of his health (30 Dec
+  -- 02:55:09 to 02:56:36), where the legs of 31 and 88 yards in the other half's kill took 25 and more.
+  how.guid = obs.guid
+  local second = leg and how.stop and M.second(how, boss)
+  if second and second.mine < second.tank * M.SHARE then
+    if memory.leg_free ~= leg.guid then memory.leg_free = leg.guid how.say(string.format("a long leg, my threat %.0f, his second tank's %.0f: I strike", second.mine, second.tank)) end
+    memory.leg_over = nil
+    return false
+  end
   if leg and how.stop then
     if memory.leg_over ~= true then how.say("a long leg: only his tanks strike until he is within forty yards of the next") end
     memory.leg_over = true

@@ -747,6 +747,23 @@ do
   expect(n == 1 and wipes == 0, "a raid that lies dead before a try asks to be fetched", n .. " " .. wipes)
 end
 
+-- All dead with no try open: where our ghosts walk in by themselves they release; elsewhere help is waited for.
+for _, back in ipairs({ true, false }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  local was = h.instances.mc.walk_back
+  h.instances.mc.walk_back = back or nil
+  local at
+  for tick = 1, 200 do
+    memory.now = tick / 4
+    for i = 2, #h.members do on_message(h.members[i], string.format("rh 409 1000 -900 -180 0 0 1 0 %s", "000000000000000" .. i)) end
+    decide(look(tick, 1, { dead = true, health = 0 }))
+    if memory.phase == "wipe" then at = at or tick end
+  end
+  h.instances.mc.walk_back = was
+  expect(back and at and at > 160 or not back and not at, "all dead, no try begun, " .. (back and "we walk in: released after forty seconds" or "help comes from outside: nobody releases"), at)
+end
+
 -- Gear worn to nothing: in a city a smith mends it; those inside stay inside
 -- while the leader is away; nobody begins in rags.
 follower("Maltok", 8, {})
@@ -936,7 +953,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     local m = done("move")
     return m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 22 ^ 2
   end
-  expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
+  expect(not guardian(5000, "m1"), who .. " fights a dying Guardian on until his mark shows")
   expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
   expect(not guardian(40000, "m1"), who .. " stays while he is well")
   -- Out of his burst, and his storm has all called in to him: not back in while he is dying.
@@ -958,7 +975,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     return went
   end
   if who ~= "Vendan" then expect(back_in(40000), who .. " goes in to a storm's Guardian while he is well") end      -- a tank is at him already
-  expect(not back_in(5000), who .. " does not go back in to him as he dies")
+  if who ~= "Vendan" then expect(back_in(5000), who .. " goes in to him as well while he is low and has no mark") end
   -- Marked, he is stunned and looks at nobody: he is left all the same.
   do
     at = at + 60
@@ -966,6 +983,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     local left = false
     for tick = at, at + 8 do
       memory.now = tick / 4 order("fight", "none")
+      auras[boss] = tick >= at + 3 and { { spell = 25698, harmful = true, remaining = 6, stacks = 1 } } or nil
       local u = foe(1, tick < at + 3 and "m1" or nil, 61503, 15355)
       u.x, u.y, u.distance, u.health = 1000, -876, 6, tick < at + 3 and 40000 or 3000
       did = {}
@@ -4204,8 +4222,38 @@ for _, led in ipairs({ false, true }) do
   else expect(back, "any other is brought back to our place") end
 end
 
+-- The crystals' boss comes down after his tank: until that tank is struck a healer goes before them to
+-- where he is met, not up to the tank, however far off; struck, it stands and heals.
+do
+  follower("Malmir", 5, { "Greater Heal", "Flash Heal", "Power Word: Shield" })
+  local st = include("data").instances.mc.stops[1]
+  local was, place = st.ruins, st.stand
+  st.ruins, st.stand = "crystals", { x = 960, y = -900, z = -180 }
+  members = { { guid = "m1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
+  local ahead, back, healed, late, shield, big = 0, false, false, false, nil, nil
+  for tick = 80, 150 do
+    memory.now = tick / 4
+    on_message("maldan", "rs pull 409 1036 -900 -180 f130000000000001 1000 -900 -180 1000 -900 -180 m1 maldan=f130000000000001")
+    local he = foe(1, "m1", 333000, st.boss)
+    he.in_combat, he.distance, he.x = true, 50, 1050
+    local maldan = { guid = "m1", name = "Maldan", class = 1, x = 1036, y = -900, z = -180, distance = 36, health = tick < 130 and 6800 or 3000, max_health = 6800, is_player = true, hostile = false }
+    if tick >= 130 then maldan.x, maldan.distance = 1020, 20 he.health = he.max_health - 200 end      -- the tank's own first blow
+    did = {}
+    decide(look(tick, 5, { units = tick < 100 and {} or { he, maldan }, in_combat = tick >= 100 }))
+    local heal, m = done("cast", "Greater Heal") or done("cast", "Flash Heal"), done("move")
+    if tick >= 101 and tick < 130 then
+      if m and m[1] < 1000 then ahead = ahead + 1 elseif m or done("approach") then back = true end
+      if heal then healed = true end
+    elseif tick >= 130 and heal then late = true big = big or tick end
+    if done("cast", "Power Word: Shield") then shield = shield or tick end
+  end
+  st.ruins, st.stand = was, place
+  expect(ahead > 0 and not back and not healed, "he comes after his tank: a healer goes before them", string.format("%d %s %s", ahead, tostring(back), tostring(healed)))
+  expect(late, "his tank struck: it heals", late)
+  expect(shield and shield >= 130 and shield <= 132 and big and shield < big, "and a shield first, at that blow and not before", tostring(shield) .. " " .. tostring(big))
+end
 -- Their boss just awake: five seconds without a heal but a shield, unless one is under two fifths.
-for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
+for _, case in ipairs({ { 0.6, false }, { 0.3, true }, { 0.6, false, "whole" } }) do
   follower("Malmir", 5, { "Greater Heal", "Flash Heal", "Power Word: Shield" })
   local st = include("data").instances.mc.stops[1]
   local was = st.ruins
@@ -4217,6 +4265,7 @@ for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
     order("fight", "f130000000000001")
     local he = foe(1, "m1", 333000, st.boss)
     he.in_combat, he.distance, he.x = true, 20, 1020
+    if not case[3] then he.health = he.max_health - 1 end
     local maldan = { guid = "m1", name = "Maldan", class = 1, x = 1010, y = -900, z = -180, distance = 10, health = 6800 * case[1], max_health = 6800, is_player = true, hostile = false }
     did = {}
     decide(look(tick, 5, { units = tick < 100 and {} or { he, maldan }, in_combat = tick >= 100 }))
@@ -4227,9 +4276,27 @@ for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
   st.ruins = was
   expect((first or false) == case[2], "just awake, his tank at " .. case[1] .. " of his health: heals " .. tostring(case[2]), tostring(first))
   expect(later, "and after it he is healed", later)
-  if not case[2] then expect(shield, "a shield he may have at once", shield) end
+  if case[3] then expect(not shield, "nobody has struck him yet: no shield either", shield)
+  elseif not case[2] then expect(shield, "a shield he may have at once", shield) end
 end
 
+-- Thrown out of the crystals' boss's fight by his stomp (out of combat, he beyond our own reach): one
+-- who was in it goes on with it; one who was not, or with him not fighting, does not.
+for _, case in ipairs({ { true, true, true }, { false, true, false }, { true, false, false } }) do
+  follower("Hoxbel", 1, { "Mortal Strike" })
+  local st = include("data").instances.mc.stops[1]
+  local was, keep = st.ruins, rawget(wb, "foes")
+  st.ruins = "crystals"
+  local ran, old = 0, include("raid/ruins").run
+  include("raid/ruins").run = function() ran = ran + 1 return true end
+  local he = foe(82, "m1", 200000, st.boss)
+  he.in_combat = case[2]
+  wb.foes = function(r) return r >= 82 and { he } or {} end
+  if case[1] then memory.his_fight = he.guid end
+  for tick = 1, 40 do memory.now = tick / 4 order("fight", he.guid) decide(look(tick, 1, { in_combat = false })) end
+  include("raid/ruins").run, wb.foes, st.ruins = old, keep, was
+  expect((ran > 0) == case[3], "thrown out of the crystals' fight", string.format("was in it %s, he fights %s: %d", tostring(case[1]), tostring(case[2]), ran))
+end
 -- With a Guardian alive on a way between the crystals their boss is not pulled: we go to that one.
 for _, alive in ipairs({ true, false }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
