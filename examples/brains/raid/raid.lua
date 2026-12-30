@@ -1869,7 +1869,10 @@ local function clear_off(obs, foes)
       -- Put back the same hour (25 Dec 11:21): with it out, fourteen died in the second a Guardian
       -- fell and no line of ours held his cast, as none had at 10:50. His burst is not seen
       -- coming by every one of us; his health is.
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- Taken out again (30 Dec 01:02:43): all left one at a fifth and his mark came eighteen seconds later;
+      -- nobody struck him, he killed a healer, the next came into the fight at 43 s and all died. That night
+      -- every one of ours alive saw the mark (wb.casts) within 0.4 s, at six bursts of six, and he fell five
+      -- to six seconds after it: time for thirty yards. Six others of the twelve never burst, they enraged.
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
@@ -5403,6 +5406,12 @@ local function lead(obs, foes)
     if not lost(obs) then set_phase(obs, "ready")
     elseif alive > 0 and #foes == 0 and obs.tick - memory.since > 80 then
       say(obs, string.format("RELEASE: lost with %d alive and no healer among them: the dead release and walk in", alive))
+      set_phase(obs, "wipe")
+    -- All dead: whoever has a stone was up within eighteen seconds (four wipes of 29 and 30 Dec), so after forty
+    -- nobody comes. Three times that night all twenty lay there until released by hand. Only where
+    -- our ghosts have walked in by themselves (`walk_back`): elsewhere help from outside is waited for as before.
+    elseif alive == 0 and #foes == 0 and here.walk_back and obs.tick - memory.since > 160 then
+      say(obs, "RELEASE: all dead and nobody got up: released, and we walk in")
       set_phase(obs, "wipe")
     elseif obs.tick - memory.since > 2400 then set_phase(obs, "wipe") end
   end

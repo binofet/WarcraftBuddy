@@ -936,7 +936,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     local m = done("move")
     return m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 22 ^ 2
   end
-  expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
+  expect(not guardian(5000, "m1"), who .. " fights a dying Guardian on until his mark shows")
   expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
   expect(not guardian(40000, "m1"), who .. " stays while he is well")
   -- Out of his burst, and his storm has all called in to him: not back in while he is dying.
@@ -958,7 +958,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     return went
   end
   if who ~= "Vendan" then expect(back_in(40000), who .. " goes in to a storm's Guardian while he is well") end      -- a tank is at him already
-  expect(not back_in(5000), who .. " does not go back in to him as he dies")
+  if who ~= "Vendan" then expect(back_in(5000), who .. " goes in to him as well while he is low and has no mark") end
   -- Marked, he is stunned and looks at nobody: he is left all the same.
   do
     at = at + 60
@@ -966,6 +966,7 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     local left = false
     for tick = at, at + 8 do
       memory.now = tick / 4 order("fight", "none")
+      auras[boss] = tick >= at + 3 and { { spell = 25698, harmful = true, remaining = 6, stacks = 1 } } or nil
       local u = foe(1, tick < at + 3 and "m1" or nil, 61503, 15355)
       u.x, u.y, u.distance, u.health = 1000, -876, 6, tick < at + 3 and 40000 or 3000
       did = {}
