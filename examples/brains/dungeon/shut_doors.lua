@@ -87,9 +87,17 @@ local function common(o)
   return true
 end
 
+-- Does somebody we speak to open this door (a `talk` stop's `opens`)? Then it is not a hand's, whatever
+-- its lock says: Zul'Farrak's End Door has none at all, and is Weegli's to blow open. (A lever beside
+-- such a door is still a lever: Shadowfang Keep's, from the inside.)
+function M.asked(inst, entry)
+  for _, s in ipairs(type(inst) == "table" and inst.stops or {}) do if s.talk and s.opens and s.opens == entry then return true end end
+  return false
+end
+
 -- May a hand of ours open it? One that is nobody's, and by what its lock says.
 function M.by_hand(o)
-  return common(o) and (camp.may_use(now, o)) == true
+  return common(o) and not M.asked(row, o.entry) and (camp.may_use(now, o)) == true
 end
 
 -- The lever that stands by such a door on our side of it: the nearest to the
