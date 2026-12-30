@@ -4843,6 +4843,25 @@ local function lead_inside(obs, foes)
       return go(obs, stop.look)
     end
   end
+  -- One who must be alone and is not: off his ground, and there until he is (raid/standoff.lua).
+  if memory.standoff then
+    local kin = {}
+    for _, u in ipairs(wb.foes and wb.foes(250) or {}) do if u.entry == memory.standoff.entry and not u.dead and u.x then kin[#kin + 1] = u end end
+    local o = memory.standoff
+    local what, p = include("raid/standoff").step(memory, obs, kin, function(y) return field.back(obs, y) end)
+    if o.new then
+      o.new = nil
+      say(obs, string.format("STANDOFF off to %.0f %.0f, %.0f yards from the nearest of his kind", (o.p or obs).x, (o.p or obs).y, math.min(o.room or 0, 999)))
+    end
+    if what == "go" then if memory.phase ~= "walk" then set_phase(obs, "walk") end return go(obs, p) end
+    if what == "stay" then
+      if memory.phase ~= "ready" then set_phase(obs, "ready") end
+      if (obs.tick - o.at) % 240 == 0 then say(obs, string.format("STANDOFF for %.0f s", (obs.tick - o.at) / 4)) end
+      if obs.moving then stand(obs) end
+      return camp.consume(obs, true) or combat.upkeep(obs)
+    end
+    say(obs, string.format("STANDOFF over after %.0f s", (obs.tick - o.at) / 4))
+  end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).
   -- He passes, or comes within reach and is taken by himself. Three minutes.
@@ -5031,6 +5050,10 @@ local function lead_inside(obs, foes)
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")
+        -- Among them on open ground: from the next tick on the wait is held off it.
+        for _, f in ipairs(ruins.open(here, obs)) do
+          if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then include("raid/standoff").begin(memory, obs, pack[1]) end
+        end
         -- Not waited for on the open ground he walks: at our place off it. He came to us at the
         -- ramp's top while we waited, and a second with him (24 Dec 21:30).
         for _, f in ipairs(ruins.open(here, obs)) do
