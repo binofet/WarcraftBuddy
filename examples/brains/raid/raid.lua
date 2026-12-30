@@ -1170,9 +1170,29 @@ local function mend(obs, orders)
   local awake = false
   for _, u in ipairs(obs.units or {}) do
     local s = is_boss(u.entry)
-    if s and s.ruins == "crystals" and not u.dead and ruins.early(obs, u) then
-      local low = obs.health < (obs.max_health or 1) * 0.4
+    local first = s and s.ruins == "crystals" and not u.dead and ruins.early(obs, u)
+    local low = obs.health < (obs.max_health or 1) * 0.4
+    if s and s.ruins == "crystals" then
       for _, a in ipairs(allies.list(obs, 60)) do if not a.dead and (a.health or 1) < math.max(a.max_health or 1, 1) * 0.4 then low = true end end
+    end
+    -- From his waking until his tank is first hurt we go before them to where he is met. They had come up
+    -- the ramp after the one who fetched him, nothing stopped that walk as he woke, the two passed them, and
+    -- at the first blow all four were 31 to 46 yards behind: dead in seven seconds with no heal but his own
+    -- potion (30 Dec 02:42:37).
+    local woke = s and s.ruins == "crystals" and not u.dead and ruins.woke(obs, u) and memory.boss_woke.at
+    if woke and memory.met_at ~= woke then
+      local his = u.target and tank_guids(obs)[u.target] and allies.find(obs, u.target)
+      if his and not his.dead and (his.health or 0) >= (his.max_health or 0) and s.stand and not low then
+        if memory.before_him ~= woke then memory.before_him = woke say(obs, string.format("he comes after his tank, %.0f yards from me: I go before them to where he is met", his.distance or 0)) end
+        if near(obs, s.stand, 3) then if memory.going then stand(obs) end else go(obs, s.stand) end
+        return true
+      elseif his then
+        memory.met_at = woke
+        if memory.going then stand(obs) end
+        say(obs, string.format("his tank is struck: I stand and mend, %.0f yards from me", his.distance or 0))
+      end
+    end
+    if first then
       if not low then
         if memory.first_said ~= memory.boss_woke.at then memory.first_said = memory.boss_woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
         -- The shield too only when somebody has struck him (he is no longer whole): his tank had not, two
@@ -6017,7 +6037,10 @@ local function follow(obs, foes)
     -- eight healers went back toward the leader, 43 yards from their place; so we were never all in
     -- place, he was never fetched, and he woke for one of them (27 Dec 02:32:49).
     local flank, below = staged(o), ruins.hidden(here, obs, o.anchor)
-    if role == "healer" and o.x and not below and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    -- Nor back up to him while we go before him and Ossirian (mend).
+    local woke = type(memory.boss_woke) == "table" and memory.boss_woke.at
+    local before = woke and memory.before_him == woke and memory.met_at ~= woke
+    if role == "healer" and o.x and not below and not before and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     -- The other tanks go with the one who fetches, where no boss's places are set: what comes
     -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
     -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to
