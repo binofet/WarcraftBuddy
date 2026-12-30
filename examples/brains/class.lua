@@ -94,6 +94,7 @@ local classes, aura_cache, sight_cache = {}, {}, {}
 local casting_still, holding, hold_for   -- Defined below M.fight and M.support's callers.
 local pet_heel           -- Defined with it, used by begin and M.taming.
 local pet_fight          -- Defined further down, used by M.fight above it.
+local pet_free           -- So too, used by pet_heel.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
 -- A build from before mounts has neither call; such a character never rides.
@@ -2716,6 +2717,8 @@ function pet_heel()
   end
   local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet()
   if not pet then return end
+  local s = memory.pet_stays
+  if s ~= nil and (type(s) ~= "table" or type(s.tick) ~= "number" or obs.tick < s.tick or obs.tick - s.tick >= 20) then pet_free() end
   local h = type(memory.pet_heel) == "table" and memory.pet_heel or nil
   if h and h.tick == obs.tick then return end
   local near, fought
@@ -2851,6 +2854,26 @@ function M.pet_hold(o, guid)
   return true
 end
 
+-- For a policy, asked every tick while our pet is to go after nobody: at our side, and on passive, for on
+-- defensive it goes by itself at whom we shoot and at who strikes us (the server, PetAI). Back on defensive when
+-- we fight another without this, or five seconds after the last such tick (pet_heel).
+function M.pet_stay(o)
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and rawget(wb, "pet_follow") and wb.pet()
+  if not pet then return false end
+  local s = memory.pet_stays
+  if type(s) ~= "table" or s.pet ~= pet then
+    wb.pet_mode("passive")
+    wb.pet_follow()
+  end
+  memory.pet_stays, memory.pet_on, memory.pet_mode = { pet = pet, tick = o.tick }, nil, pet
+  return true
+end
+function pet_free()
+  local s = memory.pet_stays
+  memory.pet_stays = nil
+  if type(s) == "table" and s.pet == wb.pet() and memory.pet_mode == s.pet then wb.pet_mode("defensive") end
+end
+
 -- In a fight: the pet goes where its master's target is.
 function pet_fight(e)
   local pet = wb.pet and wb.pet()
@@ -2858,6 +2881,9 @@ function pet_fight(e)
   no_charm(pet)
   local h = memory.pet_holds
   if type(h) == "table" and h.tick == obs.tick and h.pet == pet then return end   -- she holds one (M.pet_hold)
+  local s = memory.pet_stays
+  if type(s) == "table" and s.tick == obs.tick and s.pet == pet then return end   -- M.pet_stay
+  if s ~= nil then pet_free() end
   -- Not at what is far above us and leaves us alone, outside an instance.
   if far_above(e) and outside() and not fights_us(e, pet) then
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end

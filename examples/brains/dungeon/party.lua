@@ -1032,6 +1032,7 @@ local function engage(obs, target)
     memory.going = nil
     if obs.moving then wb.stop() end
   end
+  if target then include("wake").pet(obs, target, say) end   -- the pet not into a camp that sleeps
   combat.fight(obs, target)
 end
 
@@ -3173,7 +3174,7 @@ function retreat_member(obs, foes, role, orders)
      (not memory.taunt_at or obs.tick - memory.taunt_at > 20) then
     local lead = orders.unit
     for _, u in ipairs(foes) do
-      if u.target and lead and u.target ~= lead.guid and u.guid ~= orders.sleeper then
+      if u.target and lead and u.target ~= lead.guid and u.guid ~= orders.sleeper and not include("wake").wakes(obs, u) then
         for _, sp in ipairs(wb.pet_spells() or {}) do
           if TAUNTS[sp.name or ""] and wb.cooldown(sp.id) == 0 then
             memory.taunt_at = obs.tick
@@ -3487,7 +3488,7 @@ function member_fight(obs, foes, role, orders)
         say(obs, string.format("%s shoots at us from %.0f yards: killed first", far.name or far.entry, far.distance))
       end
       engage(obs, far)
-      if next_far and wb.pet and wb.pet() and wb.pet_attack and (memory.far_pet ~= next_far.guid or obs.tick % 8 == 0) then
+      if next_far and wb.pet and wb.pet() and wb.pet_attack and (memory.far_pet ~= next_far.guid or obs.tick % 8 == 0) and not include("wake").wakes(obs, next_far) then
         memory.far_pet = next_far.guid
         wb.pet_attack(next_far.guid)
       end

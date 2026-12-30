@@ -50,6 +50,35 @@ function M.leave(obs, foes)
   return out, left
 end
 
+-- Nor does a pet go to such a one. Whoever of us shoots it from our ground has sent the pet at it, some forty yards
+-- into its camp. (Zul'Farrak, a Sandfury Shadowcaster at 1660 902 with three Witch Doctors nine to eleven yards from it:
+-- Ragdan's five, 29 December 2026, 13:47:10 and 16:12:51, Tuldan's 18:18:43 and 21:00:54: "shooting back at" it two
+-- seconds in, and at 7 to 12 seconds all three had joined, on none of us, while it had 94 to 98% of its health.)
+-- It goes where one of ours stands beside it already, and at one that summons while it lives: that one is gone to.
+function M.wakes(obs, u)
+  if not placed(u) or (u.distance or 0) <= BESIDE then return false end
+  local kind = include("callers")[u.entry]
+  if type(kind) == "table" and kind.how == "summons" then return false end
+  for _, m in ipairs(obs.party or {}) do
+    if m.in_view and not m.dead and placed(m) and field.gap(m, u) <= BESIDE then return false end
+  end
+  for _, i in ipairs(not_in_it(obs, { u })) do
+    if i.hostile and not i.dead and field.gap(u, i) <= CALL and math.abs((u.z or 0) - (i.z or 0)) < 10 then return true, i end
+  end
+  return false
+end
+-- Our own pet, as we are about to strike `u`: kept at our side if it would wake others there.
+function M.pet(obs, u, say)
+  if obs.class ~= 3 and obs.class ~= 9 or not rawget(wb, "pet") or not wb.pet() then return false end
+  local wakes, by = M.wakes(obs, u)
+  if not wakes or not include("class").pet_stay(obs) then return false end
+  if memory.pet_waits ~= u.guid then
+    memory.pet_waits = u.guid
+    say(obs, string.format("the pet stays with us: %s, %.0f yards off, stands by %s, who is not in the fight", u.name or "?", u.distance or 0, by.name or "another"))
+  end
+  return true
+end
+
 -- Nothing at hand, and what is on us is still on its way: the tank waits for
 -- it where it stands, when nobody else notices us here and somebody would
 -- where it is. (The Cathedral, 2026-12-26 15:25:22: a Wizard came at us, the
