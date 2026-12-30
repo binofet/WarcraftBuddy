@@ -938,6 +938,13 @@ function ruins.step(obs, foes, holds)
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
     if s and s.ruins and not u.dead then
+      if s.ruins == "crystals" then
+        if obs.in_combat then memory.his_fight, memory.thrown_out = u.guid, nil
+        elseif memory.his_fight == u.guid and u.in_combat and not memory.thrown_out then
+          memory.thrown_out = true
+          say(obs, string.format("out of his fight, he is %.0f yards off: back to him", u.distance or 0))
+        end
+      end
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
@@ -5893,7 +5900,10 @@ local function follow(obs, foes)
   if #foes > 0 then return fight(obs, foes, o) end
   -- With no foe in our own reach, a boss of the crystals who fights somewhere on his field is
   -- still ours (see ruins.step).
-  if obs.in_combat and ruins.step(obs, foes, o.holds) then return end
+  -- Out of the fight as well, for who has been in this one: his stomp threw three of our five blades fifty
+  -- yards, with nothing struck they were out of it, and they stood at the waiting place for the rest of the
+  -- weakness, 82 yards from him (30 Dec 02:28:40).
+  if (obs.in_combat or memory.his_fight) and ruins.step(obs, foes, o.holds) then return end
   -- Our leader lies dead far off, and we were raised and set down elsewhere:
   -- not back to the body, which lies by the boss (16:46: each batch ran from
   -- the entrance to Vaelastrasz as it was raised, and he came after them).
