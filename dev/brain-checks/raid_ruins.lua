@@ -62,6 +62,12 @@ ruins.run(look(1, 0, { units = { near, far } }), {}, him(-30, { target = "me" })
 expect(memory.egg == "near" and went and went.x > 40, "he is after us: past the egg he is not nearer to", tostring(memory.egg) .. " " .. tostring(went and went.x))
 ruins.run(look(2, 48, { units = { near, far, egg("next", 100) } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
 expect(memory.egg == "next", "when he has come to it, on to the next", memory.egg)
+memory.egg, memory.egg_was = "near", "near"
+ruins.run(look(3, 48, { units = { near, egg("next", 130) } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
+expect(memory.egg == "next", "and be it eighty yards off: never back to the one he stands at", memory.egg)
+memory.egg, memory.egg_was = "near", "near"
+ruins.run(look(4, 48, { units = { near } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
+expect(memory.egg == nil and went and went.x > 60, "with no other egg, away from him", tostring(memory.egg) .. " " .. tostring(went and went.x))
 memory = {}
 wb.foes = function() return { egg("distant", 70) } end
 ruins.run(look(9, 0, { units = {} }), {}, him(-30, { target = "me" }), { ruins = "eggs" }, how("damage"))
