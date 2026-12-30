@@ -424,6 +424,7 @@ M.instances.ulda = {
 local CAGES = { [141070] = true, [141071] = true, [141072] = true, [141073] = true, [141074] = true }
 M.instances.zf = {
   cells = CAGES,   -- opened at their own stop, never doors in our way
+  beside = { [7604] = true, [7605] = true, [7606] = true, [7607] = true, [7608] = true },   -- the captives, out of their cages
   levels = { 42, 51 },
   name = "Zul'Farrak", map = 209,
   -- By the client's Spell.dbc: the Lava Spout Totem (8265) burns for 65 within eight yards every three seconds, the Ward of
@@ -442,8 +443,8 @@ M.instances.zf = {
     { boss = 7273, name = "Gahz'rilla", x = 1650.9, y = 1171.9, z = 10.9 },
     { boss = 7274, name = "Sandfury Executioner", x = 1886.8, y = 1289.9, z = 46.0 },
     { name = "a cage of the captives", click = 141073, opens = 141073, like = CAGES, x = 1886.8, y = 1289.9, z = 46.0 },
-    { boss = 7275, name = "Shadowpriest Sezz'ziz", comes = true, x = 1886.8, y = 1289.9, z = 46.0 },
-    { boss = 7796, name = "Nekrum Gutchewer", comes = true, x = 1886.8, y = 1289.9, z = 46.0 },
+    { boss = 7275, name = "Shadowpriest Sezz'ziz", comes = true, by = 7604, x = 1886.8, y = 1289.9, z = 46.0 },
+    { boss = 7796, name = "Nekrum Gutchewer", comes = true, by = 7604, x = 1886.8, y = 1289.9, z = 46.0 },
     -- At the foot of the stair, 60 yards from its top and 96 from the door: he is in view from here wherever he stands.
     { talk = 7607, opens = 146084, says = "door", name = "Weegli Blastfuse and the End Door", x = 1877.0, y = 1230.0, z = 11.2 },
     { boss = 7267, name = "Chief Ukorz Sandscalp", x = 1727.5, y = 1017.4, z = 54.9 },

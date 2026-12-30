@@ -64,6 +64,11 @@ local function scene(opt)
       o.objects[#o.objects + 1] = { guid = c[1], entry = c[2], name = "Troll Cage", type = 0, ready = not (used[c[1]] or c[1] == opt.falls and open), flags = 32, x = c[3], y = c[4], z = 48.2, distance = off(c[3], c[4]) }
     end
     if opt.five then o.objects[1].distance = off(1886.9, 1298.9) end
+    for _, u in ipairs(opt.units and opt.units(n) or {}) do
+      u.distance, u.hostile, u.dead = math.sqrt((u.x - x) ^ 2 + (u.y - y) ^ 2 + (u.z - z) ^ 2), u.hostile or false, u.dead or false
+      u.is_player, u.max_health, u.health, u.level, u.auras = false, 5000, u.dead and 0 or 5000, 45, {}
+      o.units[#o.units + 1] = u
+    end
     if opt.weegli then
       o.units[1] = { guid = "W", entry = 7607, name = "Weegli Blastfuse", hostile = false, dead = false, is_player = false, health = 500, max_health = 500, x = x, y = y + 2, z = z, distance = 2, unit_flags = 0 }
     end
@@ -99,6 +104,30 @@ n = scene(RIGHT)
 local words = 0
 for _, s in ipairs(told) do if string.find(s, "unlock C", 1, true) then words = words + 1 end end
 expect(not n and words >= 4 and not has("going on past"), "and without it: whoever has the key is asked, the stop not given up", tostring(n) .. " " .. words .. " " .. all())
+
+-- The captives out of their cages and fighting twenty yards down the stair (Ragdan's five, 30 Dec 2026, 01:53 to 01:58).
+local function band(troll, bly)
+  return function(n)
+    local b = n <= 4 and { x = 1882.9, y = 1299.3, z = 48.4 } or bly or { x = 1884.0, y = 1268.0, z = 40.5 }
+    return { { guid = "B", entry = 7604, name = "Sergeant Bly", x = b.x, y = b.y, z = b.z, dead = b.dead, unit_flags = n > 4 and 0x80000 or 0 },
+             troll and { guid = "T", entry = 7788, name = "Sandfury Drudge", x = 1885.0, y = 1265.0, z = 39.8, hostile = true, target = "B", unit_flags = n > 4 and 0x80000 or 0 } or nil }
+  end
+end
+local HOLD = { stop = at[7275], x = 1886.8, y = 1289.9, z = 46.0, ticks = 60 }
+HOLD.units = band(true)
+scene(HOLD)
+expect(has("first=Sandfury Drudge") and has("Sergeant Bly stands at 1884 1268: we hold beside him"), "a troll on Bly is our fight, though none of us is its target", all())
+HOLD.units = band(false)
+scene(HOLD)
+local s9 = include("instances").instances.zf.stops[at[7275]]
+expect(s9.y == 1268.0 and not has("first=") and has("comes to us after his waves"), "no troll there: held beside him, not at the cages", tostring(s9.y) .. " " .. all())
+HOLD.units = function(n) return n <= 30 and band(false)(n) or band(false, { x = 1884.0, y = 1268.0, z = 40.5, dead = true })(n) end
+scene(HOLD)
+expect(has("Sergeant Bly has fallen beside us, at 1884 1268"), "his death is said, once", all())
+HOLD.units = function() return { { guid = "T", entry = 7788, name = "Sandfury Drudge", x = 1885.0, y = 1225.0, z = 9, hostile = true, target = "someone", unit_flags = 0x80000 } } end
+scene(HOLD)
+s9 = include("instances").instances.zf.stops[at[7275]]
+expect(s9.y == 1289.9 and not has("first="), "none of them about: the place of the row, and a stranger's fight is not ours", tostring(s9.y) .. " " .. all())
 
 local FOOT = { x = 1877.0, y = 1230.0, z = 11.2 }
 n = scene({ stop = at[7607], x = FOOT.x, y = FOOT.y, z = FOOT.z, weegli = true, goes = 60, ticks = 300 })

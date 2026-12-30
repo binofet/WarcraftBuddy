@@ -9786,6 +9786,8 @@ function decide(obs)
     if type(o) == "table" and o.map == obs.map and type(o.time) == "number" and obs.time >= o.time and obs.time - o.time < 15 then field.led = o.phase end
   end
   if leading and party and not party.escort then field.led = "lead" end
+  field.beside = party and here and not party.escort and obs.map == here.map and here.beside or nil   -- those of the place who fight beside us (field.lua, ours)
+  if field.beside and leading then include("comes").stand(obs, here.stops[memory.stop], memory.run, here.beside, say) end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs), true)))))
   if leading and party and not party.escort then field.tell_aside(obs, tell_all) end
   -- A pack on another floor awake, its way to us through all the rest: out before they come (outrun.lua).
