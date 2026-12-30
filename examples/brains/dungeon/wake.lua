@@ -52,7 +52,7 @@ end
 
 -- Nor does a pet go to such a one. Whoever of us shoots it from our ground has sent the pet at it, some forty yards
 -- into its camp. (Zul'Farrak, a Sandfury Shadowcaster at 1660 902 with three Witch Doctors nine to eleven yards from it:
--- Ragdan's five, 29 December 2026, 13:47:10 and 16:12:51, Tuldan's 18:18:43 and 21:00:54: "shooting back at" it two
+-- Ragdan's five, 28 December 2026, 13:47:10 and 16:12:51, Tuldan's, 29 December, 18:18:43 and 21:00:54: "shooting back at" it two
 -- seconds in, and at 7 to 12 seconds all three had joined, on none of us, while it had 94 to 98% of its health.)
 -- It goes where one of ours stands beside it already, and at one that summons while it lives: that one is gone to.
 function M.wakes(obs, u)
