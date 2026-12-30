@@ -107,8 +107,16 @@ function M.pull(obs, stop, use)
   local lever, open
   local kept = memory.chore
   local click = type(kept) == "table" and kept.name == stop.name and type(kept.click) == "number" and kept.click or stop.click
+  local like = type(stop.like) == "table" and stop.like or nil   -- any of these will do (Zul'Farrak's cages)
+  local held = like and type(kept) == "table" and kept.name == stop.name and kept.guid or nil
+  local walled
   for _, o in ipairs(obs.objects or {}) do
-    if o.entry == click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
+    if like and like[o.entry] then   -- the one we are at; else the nearest that no other's door stands before
+      if not o.ready then open = true end
+      local w = include("shut_doors").between(o) and true or false
+      local nearer = not lever or (w ~= walled and walled) or (w == walled and (o.distance or 99) < (lever.distance or 99))
+      if o.guid == held or lever == nil or (lever.guid ~= held and nearer) then lever, walled = o, w end
+    elseif o.entry == click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
     if o.entry == stop.opens and not o.ready then open = true end
   end
   local t = memory.chore
@@ -133,6 +141,7 @@ function M.pull(obs, stop, use)
     memory.chore = t
   end
   t.last = obs.tick
+  if like and lever and not walled then t.guid = lever.guid end
   local ready = lever and lever.ready
   if stop.brings then
     open = shown(obs, stop.brings)

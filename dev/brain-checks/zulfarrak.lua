@@ -15,6 +15,9 @@ for i, s in ipairs(zf.stops) do at[s.boss or s.talk or s.click] = i end
 expect(not zf.without and at[7273] == at[141832] + 1 and at[7274] < at[141073] and at[141073] < at[7275] and at[7275] < at[7796] and at[7796] < at[7607] and at[7607] < at[7267],
        "the row: nobody left out; gong, hydra, Executioner, cage, the two of the stair, Weegli, Ukorz", tostring(zf.without))
 
+-- The five cages where they stand, we to the right of them: the way to the middle one leads through a neighbour's door.
+-- (Huldan's five, 30 Dec 2026, 01:07:34: given up, "going on past stop 8", nobody asked.)
+local FIVE = { { "C0", 141070, 1891.0, 1294.5 }, { "C1", 141071, 1881.3, 1297.5 }, { "C2", 141072, 1889.8, 1297.7 }, { "C4", 141074, 1883.3, 1299.0 } }
 local said, told, used, chosen, dialog
 local function all() return table.concat(said, " | ") end
 local function has(t) return string.find(all(), t, 1, true) ~= nil end
@@ -53,9 +56,14 @@ local function scene(opt)
     local function off(ox, oy) return math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2) end
     local o = { tick = t, time = t / 4, guid = "0000000000000300", map = 209, x = x, y = y, z = z, facing = opt.facing or 0, health = 2135, max_health = 2135, power = 0, max_power = 1000,
       power_type = 1, base_mana = 300, level = 47, class = 1, race = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
-      in_combat = false, moving = opt.moving or false, move_remaining = 0, dead = false, ghost = false,
+      in_combat = false, moving = opt.moving and n <= (opt.halt or 1e9) or false, move_remaining = 0, dead = false, ghost = false,
       objects = { { guid = CAGE, entry = 141073, name = "Troll Cage", type = 0, ready = not open, flags = 32, x = 1886.9, y = 1298.9, z = 48.2, distance = opt.stop == at[141073] and 3 or off(1886.9, 1298.9) },
                   { guid = END, entry = 146084, name = "End Door", type = 0, ready = not blown, flags = 32, x = 1854.5, y = 1142.9, z = 16.1, distance = off(1854.5, 1142.9) } } }
+    for _, c in ipairs(opt.five and FIVE or {}) do
+      if used[c[1]] then open = true end
+      o.objects[#o.objects + 1] = { guid = c[1], entry = c[2], name = "Troll Cage", type = 0, ready = not (used[c[1]] or c[1] == opt.falls and open), flags = 32, x = c[3], y = c[4], z = 48.2, distance = off(c[3], c[4]) }
+    end
+    if opt.five then o.objects[1].distance = off(1886.9, 1298.9) end
     if opt.weegli then
       o.units[1] = { guid = "W", entry = 7607, name = "Weegli Blastfuse", hostile = false, dead = false, is_player = false, health = 500, max_health = 500, x = x, y = y + 2, z = z, distance = 2, unit_flags = 0 }
     end
@@ -79,6 +87,18 @@ local n = cage({ ticks = 300, opened_at = 100 })
 expect(n and n <= 102 and not used[CAGE] and asked() >= 4 and has("done: a cage") and not has("cannot do"), "another holds it: the party is asked, and on once the cage is open", tostring(n) .. " " .. asked() .. " " .. all())
 n = cage({ ticks = 700 })
 expect(n and n > 480 and n < 620 and has("cannot do a cage") and not used[CAGE], "nobody has it: two minutes, said, and on without a click", tostring(n) .. " " .. all())
+
+local RIGHT = { stop = at[141073], x = 1893.1, y = 1296.5, z = 46.5, five = true, facing = math.atan2(1294.5 - 1296.5, 1891.0 - 1893.1), moving = true }
+RIGHT.ticks, RIGHT.key, RIGHT.halt = 200, true, 8
+scene(RIGHT)
+local clicks = 0
+for _, k in pairs(used) do clicks = clicks + k end
+expect(clicks == 1 and has("done: a cage") and not has("going on past"), "five cages, we right of them with the key: one opened, whichever is at hand", clicks .. " " .. all())
+RIGHT.key, RIGHT.ticks, RIGHT.facing = nil, 60, 3.0   -- as he came round to the middle one
+n = scene(RIGHT)
+local words = 0
+for _, s in ipairs(told) do if string.find(s, "unlock C", 1, true) then words = words + 1 end end
+expect(not n and words >= 4 and not has("going on past"), "and without it: whoever has the key is asked, the stop not given up", tostring(n) .. " " .. words .. " " .. all())
 
 local FOOT = { x = 1877.0, y = 1230.0, z = 11.2 }
 n = scene({ stop = at[7607], x = FOOT.x, y = FOOT.y, z = FOOT.z, weegli = true, goes = 60, ticks = 300 })

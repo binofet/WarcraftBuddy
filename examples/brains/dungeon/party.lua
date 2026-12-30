@@ -10231,6 +10231,7 @@ function decide(obs)
   -- A summons for one of ours far off (summon.lua): the portal opened,
   -- clicked, or taken; nothing of it in a fight.
   if party and here and not memory.resting_order and (include("summon").step(obs, party, me, say) or
+     obs.map == here.map and not leading and not party.escort and include("own_steps").back(obs, (member(obs, party[1])), function(text) say(obs, text) end) or
      obs.map == here.map and not leading and include("summon").cut_off(obs, party, me, say)) then
     memory.waited = obs.tick
     hello(obs)
