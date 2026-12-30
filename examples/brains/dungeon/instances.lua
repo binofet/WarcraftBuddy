@@ -424,7 +424,8 @@ M.instances.ulda = {
 local CAGES = { [141070] = true, [141071] = true, [141072] = true, [141073] = true, [141074] = true }
 M.instances.zf = {
   cells = CAGES,   -- opened at their own stop, never doors in our way
-  beside = { [7604] = true, [7605] = true, [7606] = true, [7607] = true, [7608] = true },   -- the captives, out of their cages
+  -- "ends": his death ends the event, no boss comes and nobody blows the door (the published script; Ragdan's five, 30 Dec 2026).
+  beside = { [7604] = "ends", [7605] = true, [7606] = true, [7607] = true, [7608] = true },   -- the captives, out of their cages
   levels = { 42, 51 },
   name = "Zul'Farrak", map = 209,
   -- By the client's Spell.dbc: the Lava Spout Totem (8265) burns for 65 within eight yards every three seconds, the Ward of

@@ -85,6 +85,30 @@ local function taunted() for _, c in ipairs(cast) do if c == "Taunt" then return
 -- 1. A Convict on Degbel while the tank walks back: Taunt on it, and the walk goes on.
 walk_back(string.format("%016x", 0x404))
 expect(taunted() and moved and has("taunt on the way: Defias Convict off Degbel"), "on a member while walking back: taunted, said, still walking", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+-- 1b. On one of the place who fights beside us (the row's `beside`), as off one of ours.
+do
+  local CAPTIVE = "f130001db4000001"
+  local decide_was
+  local function beside(with)
+    local base_was = base
+    base = function(n, x)
+      base_was(n, x)
+      include("instances").instances.stocks.beside = with
+      decide_was = decide
+      decide = function(o)
+        o.units[3] = { guid = CAPTIVE, entry = 7604, name = "Sergeant Bly", hostile = false, dead = false, is_player = false, health = 9000, max_health = 9000,
+                       x = -21, y = 0, z = 0, distance = 21, unit_flags = 0x80000 }
+        return decide_was(o)
+      end
+    end
+    walk_back(CAPTIVE)
+    base = base_was
+  end
+  beside({ [7604] = "ends" })
+  expect(taunted() and has("off Sergeant Bly"), "on one who fights beside us: taunted off him", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+  beside(nil)
+  expect(not taunted(), "on a stranger: not", table.concat(cast, ","))
+end
 -- 1a. The same round a corner: refused for sight, so not pressed; the walk goes on.
 SIGHT = false
 walk_back(string.format("%016x", 0x404))
