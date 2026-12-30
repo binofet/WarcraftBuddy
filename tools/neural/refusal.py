@@ -8,7 +8,7 @@ refused (a cast that began and was cut short was not). The body starts from the 
 <recordings>, counted as train.py counts them, are held out and scored; every tenth 30 s block of the others chooses
 the epoch. --also adds older recordings to learn from, whole; none of their matches is scored.
 What is withheld: of the advised presses in those blocks, the likeliest refusals, until the rest was refused no more
-often than the characters' own presses there. An ability that no own press of a class ever launched is not offered
+often than the characters' own presses there, class by class (a class without advised presses there: the same over all). An ability that no own press of a class ever launched is not offered
 to it at all (a spellbook also holds what switches talents or starts a duel). Without advised presses to learn from: what is likelier refused than not.
 """
 import argparse
@@ -92,6 +92,11 @@ def threshold(p, refused, advised):
     return float(p[advised][order][fine[-1]]) if len(fine) else 0.0
 
 
+def thresholds(p, refused, advised, cls):
+    """The same per class: one class refused far more often than the others would slip under a threshold for all."""
+    return {int(c): threshold(p[cls == c], refused[cls == c], advised[cls == c]) for c in np.unique(cls)}
+
+
 def verdict(p, refused, limit):
     """What withholding every press of odds over limit would have done."""
     veto = p > limit
@@ -156,7 +161,9 @@ def main():
         net.train()
         return out
 
-    best, course = (1e9, None, 0, 0.0), []
+    best, course = (1e9, None, 0, 0.0, {}), []
+    judged = (offered | ~d["advised"])[tune]
+    seen = [v[tune][judged] for v in (d["refused"], d["advised"], cls)]
     for epoch in range(args.epochs):
         net.train()
         for i in torch.as_tensor(np.random.permutation(fit)).split(args.batch):
@@ -167,20 +174,22 @@ def main():
         course.append(float(F.binary_cross_entropy(p, y[tune])))
         if course[-1] < best[0]:
             best = (course[-1], {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch,
-                    threshold(*(v[(offered | ~d["advised"])[tune]] for v in (p.numpy(), d["refused"][tune], d["advised"][tune]))))
+                    threshold(p.numpy()[judged], *seen[:2]), thresholds(p.numpy()[judged], *seen))
     net.load_state_dict(best[1])
-    limit = best[3]
+    limit, each = best[3], best[4]
     p, refused, advised, offered, cls = odds(np.flatnonzero(test)), d["refused"][test], d["advised"][test], offered[test], cls[test]
     never, advised = advised & ~offered, advised & offered
+    own, limits = ~advised & ~never, np.array([each.get(int(c), limit) for c in cls])
+    part = lambda rows: verdict(p[rows], refused[rows], limits[rows])
     report = dict(recordings=args.recordings, also=args.also, policy=args.policy, held_out=args.hold_out, fit_presses=len(fit),
                   fit_refused=int(d["refused"][fit].sum()), fit_advised=int(d["advised"][fit].sum()), lost=losses, tune_loss=course,
-                  best_epoch=best[2], threshold=limit, held_out_own=verdict(p[~advised & ~never], refused[~advised & ~never], limit), not_offered=verdict(p[never], refused[never], 1.0),
-                  held_out_advised=verdict(p[advised], refused[advised], limit), likelier_than_not=verdict(p[advised], refused[advised], LIKELIER_THAN_NOT),
-                  by_class={int(c): verdict(p[cls == c], refused[cls == c], limit) for c in np.unique(cls)})
+                  best_epoch=best[2], threshold=limit, thresholds=each, held_out_own=part(own), not_offered=verdict(p[never], refused[never], 1.0),
+                  held_out_advised=part(advised), one_threshold=verdict(p[advised], refused[advised], limit), likelier_than_not=verdict(p[advised], refused[advised], LIKELIER_THAN_NOT),
+                  by_class={int(c): dict(threshold=each.get(int(c), limit), own=part(own & (cls == c)), advised=part(advised & (cls == c))) for c in np.unique(cls)})
     # One file, last: whoever waits for it finds a whole one.
     with open(os.path.splitext(args.out)[0] + ".json", "w") as f:
         json.dump(report, f, indent=1)
-    torch.save(dict(model=net.state_dict(), names=list(saved["names"]), sight=sight, threshold=limit, pressed=pressed), args.out)
+    torch.save(dict(model=net.state_dict(), names=list(saved["names"]), sight=sight, threshold=limit, thresholds=each, pressed=pressed), args.out)
     print(json.dumps(report, indent=1))
 
 

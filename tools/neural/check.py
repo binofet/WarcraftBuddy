@@ -289,6 +289,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert pick["spell"] == (FROSTBOLT if fear[0] < fear[1] else FIREBALL) and not pick["withheld"] and abs(pick["prob"] - 1) < 1e-6, pick
     two.threshold = min(fear) / 2
     assert two.choose(f[:1])[0]["withheld"] and two.advise(f[:1]) == [(0, 0, 0.0)]
+    # A threshold of its class goes before the one for all; another class's is none of its business.
+    two.thresholds = {1: -1.0}
+    assert two.choose(f[:1])[0]["withheld"]
+    two.thresholds = {8: 2.0}
+    assert not two.choose(f[:1])[0]["withheld"]
     torch.save(dict(model=net.state_dict(), names=vocabulary[::-1], sight=False, threshold=0.5), head)
     try:
         serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
@@ -548,7 +553,10 @@ odds, no = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.9, 0.9, 0.9, 0.9]), np.arra
 assert refusal.threshold(odds, no, np.arange(10) < 6) == 0.4
 assert refusal.threshold(odds, no, np.zeros(10, bool)) == refusal.LIKELIER_THAN_NOT
 assert refusal.threshold(odds[1:], no[1:], np.arange(9) < 1) == 0.0               # Not even the safest is good enough: all is withheld.
-print("refusal.py learns which presses the server refuses, and is scored on a match it never saw")
+# Per class: the class whose advice is refused far more often gets its own, and no longer hides behind the other.
+cls = np.array([1] * 5 + [8] * 5)
+assert refusal.thresholds(odds, no, np.array([1, 1, 1, 0, 0, 1, 1, 1, 0, 0], bool), cls) == {1: 0.3, 8: 0.0}
+print("refusal.py learns which presses the server refuses, class by class, and is scored on a match it never saw")
 
 # Leaning: where one ability of three pays more, the push finds it and its gain holds on matches not fitted on; where
 # none does, no strength is sure of a gain.

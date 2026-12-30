@@ -67,7 +67,7 @@ class Adviser:
             self.refusal = Refusal(len(head["names"]), sizes=sizes(self.sight)).to(self.device)
             self.refusal.load_state_dict(head["model"])
             self.refusal.eval()
-            self.threshold = float(head["threshold"])
+            self.threshold, self.thresholds = float(head["threshold"]), {int(c): float(t) for c, t in head.get("thresholds", {}).items()}
 
         self.offer = None
         if refusal and "pressed" in head:              # Which abilities a class's own policy uses; no other is offered.
@@ -114,8 +114,15 @@ class Adviser:
             return odds, at, x
         veto = torch.zeros_like(odds, dtype=torch.bool)
         if self.refusal is not None:
-            veto = (self.refusal.refuse_each(x, at).sigmoid() > self.threshold) & x["spell_mask"]
+            veto = (self.refusal.refuse_each(x, at).sigmoid() > self.limit(x)) & x["spell_mask"]
         return odds.cpu().numpy(), at.cpu().numpy(), veto.cpu().numpy()
+
+    def limit(self, x):
+        """The odds of a refusal above which a row's abilities are not offered: its class's, or the one for all."""
+        each = torch.full((16,), self.threshold, device=self.device)
+        for c, t in self.thresholds.items():
+            each[c] = t
+        return each[x["cls"]][:, None]
 
     @torch.inference_mode()
     def choose(self, frames, everyone=False, draw=None):
@@ -131,7 +138,7 @@ class Adviser:
         o, s = o[rows], s[rows]
         odds, targets, x = self.odds(o, s)
         if self.refusal is not None:                       # What the head expects refused is not on offer: the next choice is.
-            veto = (self.refusal.refuse_each(x, targets).sigmoid() > self.threshold) & x["spell_mask"]
+            veto = (self.refusal.refuse_each(x, targets).sigmoid() > self.limit(x)) & x["spell_mask"]
             odds = odds.masked_fill(veto, 0)
             odds = odds / odds.sum(1, keepdim=True).clamp_min(1e-30)
         some = odds.sum(1) > 0
