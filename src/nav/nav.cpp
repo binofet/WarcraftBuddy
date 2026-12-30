@@ -533,25 +533,23 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
       dtPolyRef near[512];
       int found = 0;
       query_->queryPolygons(start, around, filter_, near, &found, 512);
-      struct Shore { float d; dtPolyRef poly; float at[3]; bool out = false; };
+      struct Shore { float d; dtPolyRef poly; float at[3]; bool level = false; };
       std::vector<Shore> shores;
       // How far the ground we began on is from where we stand, by ground()'s measure. In Blackwing Lair a scrap of six
       // polygons lies 2.4 yards above the edge of a ramp and joins nothing: straight above counts as nearest.
       auto off = [&](const float* at) { return std::hypot(at[0] - start[0], at[2] - start[2]) + 2.0f * std::fabs(at[1] - start[1]); };
       const bool begun_above = start_on[1] > start[1] + kStepYards;
-      // A wall between us and that ground, by the buildings' own models, a yard over both (Zul'Farrak, 30 Dec 2026: a
+      // A wall between us and that ground, by the buildings' own models, level and a yard up (Zul'Farrak, 30 Dec 2026: a
       // ruin's wall at Ukorz's door is thinner than a step and a scrap of ground lies behind it; with a foe at the wall
       // the tank was walked through it, out of the healer's sight, and both died). Not known: no wall.
       auto walled = [&](const float* at) {
         Vec3 a = from_detour(start), b = from_detour(at);
-        const float from[3] = {a.x, a.y, a.z + 1.0f}, to[3] = {b.x, b.y, b.z + 1.0f};
+        // Level, a yard over the higher of the two: a ledge over or under one of them is no wall (Blackwing Lair's ramp).
+        const float h = std::max(a.z, b.z) + 1.0f;
+        const float from[3] = {a.x, a.y, h}, to[3] = {b.x, b.y, h};
         bool known = false;
         return !sight(dir_ + "/..", map_id_, from, to, &known) && known;
       };
-      // One that is behind such a wall already stands on the scrap, and the true ground is past a step from there
-      // (the same tank's body: 1.6 yards). From less ground than the other, through the wall is the way out, to four yards.
-      constexpr float kOutYards = 4.0f;
-      auto on_scrap = [&](dtPolyRef other_poly) { return smaller_piece(*query_->getAttachedNavMesh(), *filter_, start_poly, other_poly); };
       for (int i = 0; i < found; ++i) {
         Shore c{0, near[i], {0, 0, 0}, false};
         if (dtStatusFailed(query_->closestPointOnPoly(near[i], start, c.at, nullptr))) continue;
@@ -561,11 +559,10 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
         // Up is another matter: under a ramp's true surface lies a strip of ground that joins nothing (a priest, 2.5 yards).
         // Begun on ground higher than a step, any that is nearer than that and level with us is the better guess.
         const bool level = begun_above && std::fabs(c.at[1] - start[1]) <= kStepYards && off(c.at) < off(start_on);
-        const float aside = std::hypot(c.at[0] - start[0], c.at[2] - start[2]);
-        const bool out = !in_liquid && aside > kStepYards && aside <= kOutYards && std::fabs(c.at[1] - start[1]) <= kStepYards;
-        if (!in_liquid && !level && !out && (aside > kStepYards || c.at[1] < start[1] - kStepYards || c.at[1] > start[1] + 4.0f))
+        if (!in_liquid && !level && (std::hypot(c.at[0] - start[0], c.at[2] - start[2]) > kStepYards ||
+                           c.at[1] < start[1] - kStepYards || c.at[1] > start[1] + 4.0f))
           continue;
-        c.out = out && !level;
+        c.level = level;
         shores.push_back(c);
       }
       std::sort(shores.begin(), shores.end(), [](const Shore& l, const Shore& r) { return l.d < r.d; });
@@ -579,11 +576,11 @@ bool NavMap::find_here(const Vec3& from, const Vec3& goal, Path* path, std::stri
         // Up onto less ground than we stand on is no way out but a way in: a goal at the ramp's edge fell on that scrap,
         // and the walker was lifted up to it and shut in (a raider, 27 Dec 2026 03:11:43).
         if (!in_liquid && c.at[1] > start[1] + kStepYards && smaller_piece(*query_->getAttachedNavMesh(), *filter_, c.poly, start_poly)) continue;
-        if (!in_liquid) {
-          // Past a step only as the way out; through a wall only as the way out.
-          const bool wall = walled(c.at);
-          if ((c.out || wall) && !(wall && on_scrap(c.poly))) continue;
-        }
+        // No way out through it either, for now: "the smaller piece" took whole rooms of Shadowfang Keep for scraps
+        // (Bolvar, 30 Dec 2026). The way out wants the ground our own trail stood on.
+        // Not for the level guess from ground begun above: there the models stand between by nature (Blackwing Lair's
+        // ramp, whose own side is 1.45 yards along that line).
+        if (!in_liquid && !c.level && walled(c.at)) continue;
         tried.push_back(&c);
         int n = 0;
         dtStatus got = query_->findPath(c.poly, end_poly, c.at, end_on, costs, other.data(), &n, kMaxPathPolys);
