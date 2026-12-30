@@ -1192,6 +1192,22 @@ local function mend(obs, orders)
         say(obs, string.format("his tank is struck: I stand and mend, %.0f yards from me", his.distance or 0))
       end
     end
+    -- At that first blow the first priest who lives gives a shield, the others begin their heals: two
+    -- blows of 2,122 and 4,376 killed a tank of 6,099 in 1.9 seconds, with three heals of 2.5 seconds and
+    -- more under way (30 Dec 03:15:59).
+    if woke and memory.met_at == woke and memory.met_shield ~= woke and (u.health or 0) < (u.max_health or 0) and u.target and tank_guids(obs)[u.target] and camp.known("Power Word: Shield") then
+      local priest
+      for _, name in ipairs(data.healers) do
+        local o = have[name] and (name == me and obs or allies.find(obs, have[name]))
+        if o and o.class == 5 and not (o.dead or o.ghost) then priest = name break end
+      end
+      if priest ~= me then memory.met_shield = woke
+      elseif camp.press(obs, "Power Word: Shield", u.target) then
+        memory.met_shield = woke
+        say(obs, "a shield on his tank at the first blow")
+        return true
+      end
+    end
     if first then
       if not low then
         if memory.first_said ~= memory.boss_woke.at then memory.first_said = memory.boss_woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end

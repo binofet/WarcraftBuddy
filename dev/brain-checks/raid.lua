@@ -4225,30 +4225,32 @@ end
 -- The crystals' boss comes down after his tank: until that tank is struck a healer goes before them to
 -- where he is met, not up to the tank, however far off; struck, it stands and heals.
 do
-  follower("Malmir", 5, { "Greater Heal", "Flash Heal" })
+  follower("Malmir", 5, { "Greater Heal", "Flash Heal", "Power Word: Shield" })
   local st = include("data").instances.mc.stops[1]
   local was, place = st.ruins, st.stand
   st.ruins, st.stand = "crystals", { x = 960, y = -900, z = -180 }
   members = { { guid = "m1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
-  local ahead, back, healed, late = 0, false, false, false
+  local ahead, back, healed, late, shield, big = 0, false, false, false, nil, nil
   for tick = 80, 150 do
     memory.now = tick / 4
     on_message("maldan", "rs pull 409 1036 -900 -180 f130000000000001 1000 -900 -180 1000 -900 -180 m1 maldan=f130000000000001")
     local he = foe(1, "m1", 333000, st.boss)
     he.in_combat, he.distance, he.x = true, 50, 1050
     local maldan = { guid = "m1", name = "Maldan", class = 1, x = 1036, y = -900, z = -180, distance = 36, health = tick < 130 and 6800 or 3000, max_health = 6800, is_player = true, hostile = false }
-    if tick >= 130 then maldan.x, maldan.distance = 1020, 20 end
+    if tick >= 130 then maldan.x, maldan.distance = 1020, 20 he.health = he.max_health - 200 end      -- the tank's own first blow
     did = {}
     decide(look(tick, 5, { units = tick < 100 and {} or { he, maldan }, in_combat = tick >= 100 }))
     local heal, m = done("cast", "Greater Heal") or done("cast", "Flash Heal"), done("move")
     if tick >= 101 and tick < 130 then
       if m and m[1] < 1000 then ahead = ahead + 1 elseif m or done("approach") then back = true end
       if heal then healed = true end
-    elseif tick >= 130 and heal then late = true end
+    elseif tick >= 130 and heal then late = true big = big or tick end
+    if done("cast", "Power Word: Shield") then shield = shield or tick end
   end
   st.ruins, st.stand = was, place
   expect(ahead > 0 and not back and not healed, "he comes after his tank: a healer goes before them", string.format("%d %s %s", ahead, tostring(back), tostring(healed)))
   expect(late, "his tank struck: it heals", late)
+  expect(shield and shield >= 130 and shield <= 132 and big and shield < big, "and a shield first, at that blow and not before", tostring(shield) .. " " .. tostring(big))
 end
 -- Their boss just awake: five seconds without a heal but a shield, unless one is under two fifths.
 for _, case in ipairs({ { 0.6, false }, { 0.3, true }, { 0.6, false, "whole" } }) do
