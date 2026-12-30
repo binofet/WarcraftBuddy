@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -724,6 +725,13 @@ Tables load_tables(const std::string& dbc_dir) {
   return t;
 }
 
+// Everything kept between calls (the stores, the tables, the bodies) is behind this one lock: the route planner's
+// thread asks sight() too (a route begun behind a wall, 30 Dec 2026). The same thread may come in again (outdoors() asks surface()).
+std::recursive_mutex& kept_lock() {
+  static std::recursive_mutex lock;
+  return lock;
+}
+
 // The realm's data under one directory, opened once and kept: outdoors() and sight() share it.
 Store& store_at(const std::string& data_dir) {
   static std::unordered_map<std::string, Store> stores;
@@ -810,6 +818,7 @@ Bodies load_bodies(const std::string& dbc_dir) {
 }  // namespace
 
 bool building_liquid(const std::string& data_dir, uint32_t map, float x, float y, float z, float* level, float* floor) {
+  std::lock_guard<std::recursive_mutex> hold(kept_lock());
   if (data_dir.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
   Store& store = store_at(data_dir);
   if (!store.vmaps) return false;
@@ -846,6 +855,7 @@ bool building_liquid(const std::string& data_dir, uint32_t map, float x, float y
 }
 
 bool surface(const std::string& data_dir, uint32_t map, float x, float y, float z, float reach, bool doodads, float* height) {
+  std::lock_guard<std::recursive_mutex> hold(kept_lock());
   if (data_dir.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !(reach > 0)) return false;
   Store& store = store_at(data_dir);
   if (!store.vmaps) return false;
@@ -902,6 +912,7 @@ float standing_height(const std::string& data_dir, uint32_t map, float x, float 
 
 bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t map, float x, float y, float z,
               bool* known, OutdoorsInfo* info) {
+  std::lock_guard<std::recursive_mutex> hold(kept_lock());
   OutdoorsInfo local;
   OutdoorsInfo& out = info ? *info : local;
   out = OutdoorsInfo{};
@@ -1030,6 +1041,7 @@ std::string outdoors_text(const OutdoorsInfo& info) {
 // ---- Line of sight ----
 
 bool sight(const std::string& data_dir, uint32_t map, const float from[3], const float to[3], bool* known, SightInfo* info) {
+  std::lock_guard<std::recursive_mutex> hold(kept_lock());
   SightInfo local;
   SightInfo& out = info ? *info : local;
   out = SightInfo{};
@@ -1119,6 +1131,7 @@ bool sight(const std::string& data_dir, uint32_t map, const float from[3], const
 }
 
 float collision_height(const std::string& dbc_dir, uint32_t native_display, uint32_t mount_display, float scale, bool* known) {
+  std::lock_guard<std::recursive_mutex> hold(kept_lock());
   static std::unordered_map<std::string, Bodies> all;
   auto at = all.find(dbc_dir);
   if (at == all.end()) at = all.emplace(dbc_dir, load_bodies(dbc_dir)).first;
