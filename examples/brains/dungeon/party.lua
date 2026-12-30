@@ -2677,6 +2677,7 @@ local PLANTED_REACH = 10
 -- struck, 2,006 to 2,660 each.
 local function planted_reach(u)
   local p = here and type(here.planted) == "table" and here.planted[u.entry or 0]
+  if not p and include("mends").WARDS[u.entry or 0] then p = 0 end
   return p or PLANTED_REACH, p ~= nil and p ~= false
 end
 -- `after`: the fight is over; then only what was planted in it, not what else
@@ -3444,7 +3445,7 @@ function member_fight(obs, foes, role, orders)
     if ward then
       if memory.mends_said ~= ward.guid then
         memory.mends_said = ward.guid
-        say(obs, string.format("%s mends them, %.0f yards off: killed first", ward.name or tostring(ward.entry), ward.distance))
+        say(obs, string.format("%s %s, %.0f yards off: killed first", ward.name or tostring(ward.entry), include("mends").why(here, ward), ward.distance))
       end
       return engage(obs, ward)
     end
