@@ -3211,8 +3211,8 @@ end
 -- (dga, Stockade 12:18-12:19: one drunk at 19%, then a refused press every
 -- three seconds, each said as drunk.)
 -- Where the last one was drunk in an earlier fight, its minute runs from that fight's end: asked for again when it is
--- over, in this fight. (Our five parties' logs to 30 December 2026, from the end of the fight it was drunk in: 27 of 28
--- refusals as not ready within two minutes came by 57 s, 25 of 28 drunk within two minutes from 61 s on. Zul'Farrak's
+-- over, in this fight. (Our five parties' logs to 30 December 2026, from the end of the fight it was drunk in: 37 of 39
+-- refusals as not ready within two minutes came by 57 s, 32 of 35 drunk within two minutes from 61 s on. Zul'Farrak's
 -- stair, the second wave a quarter of a minute after the first: Finnus refused at 03:45:13 with 31% mana, ready at
 -- 03:45:37, at 1% by 03:45:43 and never asked again; Degmir the same, 04:47:47. Both fives died there.)
 local MINUTE = 240   -- ticks
