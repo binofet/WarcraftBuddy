@@ -814,6 +814,7 @@ local TRIP_AWAY = 1200
 -- restart on 24 Dec, trips went from 8 to 47 in the hour: the hour's marks
 -- and the savings had gone with memory (Tirion). Kept as obs.time, which
 -- carries on over a restart, where obs.tick starts over: 4 ticks a second.
+local TRIP_AGAIN = 14400                -- an hour, in ticks: no trip again after one that failed
 local KEEP_COOL = 2400                  -- only "not this one" marks with ten minutes or more to run
 local function keep_training(obs, m)
   if not (wb.keep and wb.kept) or type(obs.time) ~= "number" or type(obs.tick) ~= "number" then return end
@@ -858,17 +859,25 @@ read_training = function(obs, m)
   local t = type(k) == "table" and type(k.errands) == "table" and k.errands.training
   if type(t) ~= "table" then return end
   local function tick(time) return num(time) and math.floor(obs.tick + (time - obs.time) * 4) or nil end
+  -- What has been cannot lie ahead: such a mark is from before our clock was set back (Quasar, 38 hours, 30 Dec) and says
+  -- nothing any more. Kept, it would count as fresh when that hour comes round again.
+  local function past(time) return num(time) and time <= obs.time and tick(time) or nil end
   m.trip_reset = 1                      -- The once-only clearing in trip_due is not for kept marks.
-  m.trip_failed, m.trip_level = tick(t.trip_failed), num(t.trip_level)
+  m.trip_failed, m.trip_level = past(t.trip_failed), num(t.trip_level)
   m.trip_for = type(t.trip_for) == "table" and t.trip_for or nil
   m.trip_quick = {}
-  for _, time in ipairs(type(t.trip_quick) == "table" and t.trip_quick or {}) do m.trip_quick[#m.trip_quick + 1] = tick(time) end
+  for _, time in ipairs(type(t.trip_quick) == "table" and t.trip_quick or {}) do m.trip_quick[#m.trip_quick + 1] = past(time) end
   for _, c in ipairs(type(t.cool) == "table" and t.cool or {}) do
     local till = type(c) == "table" and num(c.entry) and tick(c.till)
-    if till and till > obs.tick then m.cool[c.entry] = math.max(m.cool[c.entry] or 0, till) end
+    if till and till > obs.tick and till - obs.tick <= TRIP_AGAIN then      -- an hour is the longest ever given (finish): more is another clock's
+      m.cool[c.entry] = math.max(m.cool[c.entry] or 0, till)
+    end
   end
   m.trained, m.owed, m.next_level, m.next_cost = num(t.trained), num(t.owed), num(t.next_level), num(t.next_cost)
   m.far = m.far or away.kept(t.far)
+  for _, k in ipairs({ "since", "leg" }) do                      -- under way over the sea: its forty minutes run from now
+    if m.far and num(m.far[k]) and m.far[k] > obs.time then m.far[k] = obs.time end
+  end
   if type(t.ahead) == "table" then
     m.ahead = {}
     for _, a in ipairs(t.ahead) do
@@ -1458,7 +1467,7 @@ end
 -- far over our level, or what only a lift reaches (Undercity: the next
 -- nearest; Brill has trainers). One trip per two levels; a failed one not
 -- again for an hour; forty minutes at most. Back by the usual rules after.
-local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
+local TRIP_FAR, TRIP_LONG = 6000, 9600
 -- Yards a tick on a long way, stops and fights and all: 4.78 a second, the newcomers' walks to the piers (27 Dec).
 local TRIP_PACE = 4.78 / 4
 -- Buttons that make the class what it is in a fight, bought before anything
