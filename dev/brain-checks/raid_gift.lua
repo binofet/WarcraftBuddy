@@ -5,6 +5,7 @@ local did, state, last
 local logs = {}
 wb = setmetatable({ log = function(s) logs[#logs + 1] = s end, trade = function() return state end, trade_last = function() return last end },
   { __index = function(_, k) return function(...) did[#did + 1] = k return true end end })
+if not include then function include(name) return assert(loadfile(BRAINS .. "/" .. name .. ".lua"))() end end
 local gift = assert(loadfile(BRAINS .. "/raid/gift.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
@@ -65,6 +66,14 @@ wb.item = function(e) return ({ [1] = { quality = 0 }, [2] = { quality = 1 }, [3
 wb.destroy = function(g) gone[#gone + 1] = g for i, v in ipairs(held) do if v.guid == g then table.remove(held, i) break end end return true end
 for _ = 1, 9 do if memory.junk then gift.junk(held) end end
 expect(table.concat(gone, " ") == "grey meat" and not memory.junk, "grey and meat, and nothing else", table.concat(gone, " "))
+-- Grey, and what a rogue's Vanish takes: it stays.
+memory, gone = {}, {}
+held = { { entry = 5140, guid = "flash" }, { entry = 1, guid = "grey" } }
+wb.item = function(e) return (e == 5140 or e == 1) and { quality = 0 } or nil end
+gift.order("junk")
+for _ = 1, 5 do if memory.junk then gift.junk(held) end end
+expect(table.concat(gone, " ") == "grey" and not memory.junk, "a grey reagent stays", table.concat(gone, " "))
+wb.item = function(e) return ({ [1] = { quality = 0 }, [3] = { quality = 3 }, [12203] = { quality = 1 } })[e] end
 -- Nearly full: grey only, and not again at once. A copy goes only while another stays.
 memory = {}
 gift.full({ tick = 100, free_slots = 5 })
