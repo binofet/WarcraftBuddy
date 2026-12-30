@@ -136,6 +136,9 @@ local function buy(obs, s, o)
       local each = m.herb and STACK or ordered and 1 or m.each or STACK      -- of no use in smaller numbers, from one alone
       local n = math.min(m.count - (coming[g.entry] or 0), g.stock, math.floor(money / g.price))
       n = math.floor(n / each) * each
+      -- Fewer wanting than the least that pays the postage: that least is bought. A jeweler who lacked two copper bars, of
+      -- which nobody posts fewer than three, asked every ten seconds for three hours and ordered none (29 Dec).
+      if n > 0 and n < g.lot and g.stock >= g.lot and money >= g.lot * g.price then n = g.lot end
       if n >= each and n >= g.lot then
         s.orders[#s.orders + 1] = { kind = "stuff", entry = g.entry, count = n, price = g.price, seller = g.seller, at = obs.time, stage = "asked" }
         own.keep(s)

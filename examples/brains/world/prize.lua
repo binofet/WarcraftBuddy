@@ -8,6 +8,7 @@
 --
 --   prize.order()        -- { spell =, item =, line =, also = { [item] = count } }, or nil
 --   prize.mine(item)     -- a held thing is the prize itself (keep.lua asks through its hook)
+--   prize.busy()          -- one is ordered and not made yet: its maker goes about alone, for in a group it neither makes nor hunts
 --   prize.tell(obs, skill, done)   -- on the board "prizes", for whoever wants to know how far it is
 --
 -- The order lies in wb.kept(), so that it outlasts a restart; nothing of it is in `memory`.
@@ -37,6 +38,11 @@ end
 
 function M.mine(item) local p = M.order() return p ~= nil and not item.worn and item.entry == p.item end
 protect.prize = M.mine
+function M.busy()
+  if not M.order() then return false end
+  for _, i in ipairs(wb.items and wb.items() or {}) do if M.mine(i) then return false end end
+  return true
+end
 
 function M.input(text)
   local what = type(text) == "string" and text:match("^prize (.+)$")

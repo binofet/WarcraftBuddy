@@ -372,15 +372,21 @@ function M.missing(obs)
     local have = g.prize and all_we_have or left
     if g.rank <= 2 and (r.makes or piece(obs, store(), r)) and tooled(obs, r) then
       local pieces = (g.prize or M.ONCE[r.makes or 0]) and 1 or math.max(M.room(r.skill), 1)
+      local mine = {}                                     -- of one thing for the piece and for its parts: both together
       local function add(x, times, depth)
         for _, q in ipairs(x.reagents) do
           local n = q.count * times
           local part = b.by[q.item]
-          if (have[q.item] or 0) < n and not seen[q.item] and #(wb.sellers and wb.sellers(q.item, 1) or {}) == 0 then
+          mine[q.item] = (mine[q.item] or 0) + n
+          local row = seen[q.item]
+          if type(row) == "table" and row.of == r then
+            row.each, row.count = row.each + n, row.count + n * pieces
+          elseif (have[q.item] or 0) < mine[q.item] and not seen[q.item] and #(wb.sellers and wb.sellers(q.item, 1) or {}) == 0 then
             if part and part ~= r and depth > 0 then add(part, n, depth - 1)
             else
-              seen[q.item] = true
-              out[#out + 1] = { item = q.item, each = n, count = n * pieces - (have[q.item] or 0) }
+              local all_of = mine[q.item]
+              out[#out + 1] = { item = q.item, each = all_of, count = all_of * pieces - (have[q.item] or 0), of = r }
+              seen[q.item] = out[#out]
             end
           end
         end
