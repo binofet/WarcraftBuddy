@@ -94,8 +94,7 @@ scene(RIGHT)
 local clicks = 0
 for _, k in pairs(used) do clicks = clicks + k end
 expect(clicks == 1 and has("done: a cage") and not has("going on past"), "five cages, we right of them with the key: one opened, whichever is at hand", clicks .. " " .. all())
-RIGHT.key, RIGHT.ticks = nil, 60
-RIGHT.x, RIGHT.y, RIGHT.z, RIGHT.facing = 1891.0, 1298.0, 48.0, -math.pi / 2   -- where Huldan stood, on the way back to the stop
+RIGHT.key, RIGHT.ticks, RIGHT.facing = nil, 60, 3.0   -- as he came round to the middle one
 n = scene(RIGHT)
 local words = 0
 for _, s in ipairs(told) do if string.find(s, "unlock C", 1, true) then words = words + 1 end end
