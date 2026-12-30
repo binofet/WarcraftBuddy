@@ -46,6 +46,14 @@ end
 function M.ours(obs)
   local set = { [obs.guid] = true }
   for _, m in ipairs(obs.party) do set[m.guid] = true end
+  -- Those of the place who fight beside us (the row's `beside`, set by party.lua): what strikes them is our fight. In a
+  -- fight only: in their cages they are nobody's.
+  local with = M.beside
+  if type(with) == "table" then
+    for _, u in ipairs(obs.units) do
+      if with[u.entry] and not u.hostile and not u.dead and (u.health or 0) > 0 and M.in_fight(u) then set[u.guid] = true end
+    end
+  end
   -- And our beasts and demons: what bites them fights us.
   local beasts = {}
   for _, unit in ipairs(obs.units) do

@@ -44,6 +44,43 @@ function M.place(obs, stop, run)
   return { x = stop.x, y = stop.y, z = stop.z }
 end
 
+-- Where one of the place fights beside us while his waves come (the stop's `by`), the place held is where that one stands,
+-- and it goes with them. (Zul'Farrak's stair, Ragdan's five, 30 December 2026, 01:53 to 01:58: we held at the cages, 1887
+-- 1290, the captives met the trolls by 1886 1268, twenty yards below. We went back up after each wave, 39 and 46 seconds of
+-- rest and as many waiting for a troop to go by, and they fought on alone: none of them was there at the end, no boss came,
+-- and nobody blew the door.)
+-- Called for the leader each tick; the row's stop itself is moved, its own place kept in `home`, ours in the run.
+function M.stand(obs, stop, run, with, say)
+  if type(stop) ~= "table" or type(run) ~= "table" then return end
+  if type(with) == "table" then
+    if type(run.beside) ~= "table" then run.beside = {} end
+    for _, u in ipairs(obs.units or {}) do
+      if with[u.entry] and not u.hostile and u.guid then
+        local dead = u.dead or (u.health or 0) <= 0
+        if dead and run.beside[u.guid] == "up" then
+          say(obs, string.format("%s has fallen beside us, at %.0f %.0f", u.name or tostring(u.entry), u.x or 0, u.y or 0))
+        end
+        run.beside[u.guid] = dead and "dead" or "up"
+      end
+    end
+  end
+  if not stop.by then return end
+  stop.home = stop.home or { x = stop.x, y = stop.y, z = stop.z }
+  local s = run.stand
+  if type(s) ~= "table" or s.by ~= stop.by then s = { by = stop.by } run.stand = s end
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == stop.by and not u.hostile and not u.dead and (u.health or 0) > 0 and type(u.x) == "number" and type(u.z) == "number" then
+      s.from = type(s.from) == "table" and s.from or { x = u.x, y = u.y }   -- his cage: he is followed once he is out of it
+      if gap(u, s.from) > NEAR and gap(u, type(s.at) == "table" and s.at or stop.home) > NEAR then
+        s.at = { x = u.x, y = u.y, z = u.z }
+        say(obs, string.format("%s stands at %.0f %.0f: we hold beside him", u.name or tostring(u.entry), u.x, u.y))
+      end
+    end
+  end
+  local at = type(s.at) == "table" and type(s.at.x) == "number" and s.at or stop.home
+  stop.x, stop.y, stop.z = at.x, at.y, at.z
+end
+
 -- That place, when `at` is not at it already.
 function M.off(obs, stop, run, at)
   local place = M.place(obs, stop, run)
