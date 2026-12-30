@@ -9,14 +9,15 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
 local STANCE = 9101
-local AURAS = { [STANCE] = "Defensive Stance" }
+local AURAS = { [STANCE] = "Defensive Stance", [9102] = "Demoralizing Shout", [9103] = "Polymorph" }
 local ALL = { ["Taunt"] = { 30 }, ["Challenging Shout"] = { 0 }, ["Thunder Clap"] = { 0 }, ["Demoralizing Shout"] = { 0 },
               ["Sunder Armor"] = { 5 }, ["Cleave"] = { 5 }, ["Heroic Strike"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 },
               ["Retaliation"] = { 0 }, ["Overpower"] = { 5 }, ["Revenge"] = { 5 }, ["Intimidating Shout"] = { 8 } }
 
 -- how: spells (names known), foes ({ distance, target, bearing }), grouped, stance, rest, moving,
 -- unseen (the group is there but out of sight), health, combo (someone dodged),
--- presses ({ name, stage, age, reason }: the newest first, whoever pressed them), memory
+-- presses ({ name, stage, age, reason }: the newest first, whoever pressed them), memory,
+-- costs and cools (by name), on (auras by the foe's number), shy (names refused a moment ago)
 local function scene(how)
   inc, memory = { bars = false }, how.memory or {}
   local spells = {}
@@ -26,15 +27,19 @@ local function scene(how)
   for name in pairs(spells) do id = id + 1; names[id] = name; book[#book + 1] = { id = id, name = name, level = 10 } end
   local none = function() return nil end
   local on = { ["00000000000003A0"] = how.stance == false and {} or { STANCE }, ["00000000000003A2"] = { STANCE } }
+  for i, list in pairs(how.on or {}) do on["foe" .. i] = list end
+  for i, n in pairs(names) do
+    if (how.shy or {})[n] then memory.shy = memory.shy or {} memory.shy[i] = { at = 100, wait = 8 } end
+  end
   wb = setmetatable({
     spell_count = function() return #book end, spellbook = function() return book end,
     spell = function(i)
       if AURAS[i] then return { name = AURAS[i], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = 0, range_friend = 0,
                                 range_min = 0, effects = { 6, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end
       local f = names[i] and spells[names[i]]
-      return f and { name = names[i], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = f[1], range_friend = f[1],
+      return f and { name = names[i], cost = (how.costs or {})[names[i]] or 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = f[1], range_friend = f[1],
                      range_min = f[2] or 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
-    cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return how.combo or 0 end,
+    cooldown = function(i) return (how.cools or {})[names[i]] or 0 end, mounted = function() return false end, combo_points = function() return how.combo or 0 end,
     auras = function(guid)
       local out = {}
       for _, s in ipairs(on[guid] or {}) do out[#out + 1] = { spell = s, harmful = false } end
@@ -161,5 +166,42 @@ p = scene{ spells = LAST, foes = ONE, grouped = false, health = 350, combo = 1 }
 expect(p == "Battle Stance", "in no group: Battle Stance before anything that needs it", p)
 p = scene{ spells = LAST, foes = ONE, grouped = false, stance = false, health = 350, combo = 1 }
 expect(p == "Retaliation", "in no group, in Battle Stance: Retaliation as before", p)
+
+-- Three and more in reach: the rage is kept for Thunder Clap, which holds them all (655 fights of the dungeon parties,
+-- 23 to 30 Dec 2026: 4.2 Sunders and 2.2 shouts a minute against 0.8 claps, less than 20 rage at five of six looks).
+local PRICE = { ["Thunder Clap"] = 200, ["Sunder Armor"] = 150, ["Demoralizing Shout"] = 100, ["Revenge"] = 50 }
+local SPENT = { ["Thunder Clap"] = 3 }
+local FIVE = {}
+for i = 1, 5 do FIVE[i] = { 2 + i, "00000000000003A0" } end
+local SHOUTED = { [2] = { 9102 }, [3] = { 9102 }, [4] = { 9102 }, [5] = { 9102 } }   -- all but the one we fight
+local WAVE = { "Thunder Clap", "Demoralizing Shout", "Sunder Armor" }
+local function wave(how)
+  how.spells, how.foes, how.costs = how.spells or WAVE, how.foes or FIVE, PRICE
+  how.on = how.on or SHOUTED
+  return scene(how)
+end
+p = wave{ power = 190 }
+expect(p == "", "five near, 19 rage: no Sunder and no shout for the one newcomer, the clap is next", p)
+p = wave{ power = 200 }
+expect(p == "Thunder Clap", "20 rage: the clap", p)
+p = wave{ power = 200, cools = SPENT }
+expect(p == "", "20 rage, the clap ready in 3 s: kept for it", p)
+p = wave{ power = 350, cools = SPENT }
+expect(p == "Sunder Armor", "35 rage, the clap ready in 3 s: Sunder, and the clap's price stays", p)
+p = wave{ power = 150, on = {} }
+expect(p == "Demoralizing Shout", "none of the five has the shout: shouted once", p)
+p = wave{ power = 150, spells = { "Thunder Clap", "Demoralizing Shout", "Sunder Armor", "Revenge" } }
+expect(p == "Revenge", "Revenge is never kept back", p)
+p = wave{ power = 190, foes = { FIVE[1], FIVE[2], FIVE[3], FIVE[4], { 7, "00000000000003A1" } } }
+expect(p == "", "one of five on the healer, all but one shouted: not shouted at again", p)
+-- Where the clap cannot be pressed nothing waits for it.
+p = wave{ power = 190, spells = { "Demoralizing Shout", "Sunder Armor" } }
+expect(p == "Sunder Armor", "the clap not learned: Sunder", p)
+p = wave{ power = 190, on = { [2] = { 9102 }, [3] = { 9102 }, [4] = { 9102 }, [5] = { 9102, 9103 } } }
+expect(p == "Sunder Armor", "one of them a sheep: Sunder", p)
+p = wave{ power = 190, shy = { ["Thunder Clap"] = true } }
+expect(p == "Sunder Armor", "the clap held back by the party: Sunder", p)
+p = wave{ power = 190, foes = { FIVE[1], FIVE[2] }, on = { [1] = { 9102 } } }
+expect(p == "Sunder Armor", "two near: Sunder as before", p)
 
 if bad > 0 then error(bad .. " wrong") end
