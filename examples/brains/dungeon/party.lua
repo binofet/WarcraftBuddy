@@ -3350,7 +3350,8 @@ function member_fight(obs, foes, role, orders)
     -- walk and fail again: Degmir in the Stockade (2026-12-23 10:43), four
     -- heals into a cell wall, and the tank died alone.
     local last = obs.presses[1]
-    if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead then
+    if lead and phase ~= "pull" and include("heal_for").step(obs, last, lead, say) then return end   -- it was for another of us
+    if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead and include("heal_for").tank(obs, last, lead) then
       if not (memory.sight_until and obs.tick < memory.sight_until) then say(obs, string.format("out of sight of the tank, %.0f yards: stepping up", lead.distance)) end
       memory.sight_at, memory.sight_until = obs.tick, obs.tick + 16
     end
@@ -3372,7 +3373,8 @@ function member_fight(obs, foes, role, orders)
     -- yards; the tank dead with the healer at full mana. In the seven parties'
     -- logs to then the stepping up was said 105 times within five yards.)
     if memory.sight_until and obs.tick < memory.sight_until and memory.sight_at and lead and lead.distance <= 5 and lead.distance > 1 and
-       last and last.stage == "failed" and last.reason == 47 and type(lead.x) == "number" and type(lead.y) == "number" then
+       last and last.stage == "failed" and last.reason == 47 and include("heal_for").tank(obs, last, lead) and
+       type(lead.x) == "number" and type(lead.y) == "number" then
       if obs.moving or wb.move_to(lead.x, lead.y, type(lead.z) == "number" and lead.z or obs.z) then return end
     end
     if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
