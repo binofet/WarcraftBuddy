@@ -252,11 +252,12 @@ end
 
 -- The craft we have, when its next rank may be asked for: { line, value, max }. lessons_away.lua knows who teaches it over the sea.
 function M.onward(obs)
-  if not sails() then return nil end
   local line = not M.path() and M.picks and my_craft()
   local s, e = line and has_line(line) and workshop.skills()[line], memory.errands or {}
-  if not s or e.broken or e.ragged or unarmoured(obs) or not workshop.idle(line) or not M.due(obs, line) then return nil end
-  return { line = line, value = s.value, max = s.max }
+  if not s or e.broken or e.ragged or unarmoured(obs) or not M.due(obs, line) then return nil end
+  local lesson = workshop.owes(line)
+  if not lesson and not (sails() and workshop.idle(line)) then return nil end      -- who is ordered to make a thing may sail for it
+  return { line = line, value = s.value, max = s.max, lesson = lesson }
 end
 -- No teacher of it on this map that a long walk may lead to, now or later.
 function M.nobody(obs, line)
@@ -268,11 +269,14 @@ function M.affords(obs, cost) return budget(obs) >= cost end
 -- Over there: to the teacher p, by trades.step. "learnt", "busy" while a way of ours is on, or "going" as it sets out (again: may it).
 -- max: come for the next rank, with the skill's ceiling at this; one visit that brought none is enough. first: none
 -- made yet over there; then `due` is not asked, for with the flights paid and the price put by it finds the money short (Malfurion).
-function M.visit(obs, line, p, again, max, first)
+-- lesson: come for that one recipe.
+function M.visit(obs, line, p, again, max, first, lesson)
   local t = state()
   if t.job then return "busy" end
-  if has_line(line) and (not max or ((workshop.skills()[line] or {}).max or 0) > max) then t.abroad = nil return "learnt" end
-  if not again or max and not first and not M.due(obs, line) then return nil end
+  local got = has_line(line) and (not max or ((workshop.skills()[line] or {}).max or 0) > max)
+  if lesson then got = workshop.knows(lesson) end
+  if got then t.abroad = nil return "learnt" end
+  if not again or (max or lesson) and not first and not M.due(obs, line) then return nil end
   local c = craft_of(line)
   t.job = { craft = c.spell, lesson = c.lesson, need = "learn", line = line, entry = p.entry, at = { entry = p.entry, map = p.map, x = p.x, y = p.y, z = p.z },
             since = obs.tick, far = true }
@@ -630,7 +634,7 @@ function M.step(obs, reach)
     -- A skinner or a miner at its ceiling too: all 1,650 and 282 of them stood in their first rank, and there was no
     -- medium leather, no tin and no silver for anybody (28 Dec).
     local more = able and tooled and due(obs, t, craft.line) and
-                 (craft.lesson == "*" and (workshop.idle(craft.line) or newer(t, craft.line)) or
+                 (craft.lesson == "*" and (workshop.idle(craft.line) or newer(t, craft.line) or workshop.owes(craft.line)) or
                   craft.lesson ~= "*" and M.picks and not path and craft.tool ~= nil and workshop.full(craft.line)) or false
     if workshop.FIELD[craft.line] then t.want[craft.line] = able or nil end
     if craft.tool then

@@ -338,6 +338,28 @@ stays("a teacher on this map: no ship", 60, 75, { money = 3000 }, function()
   wb.creature = function() return { subname = "Jewelcrafting Trainer" } end
   W.trades.open = function() return true end W.stuck = true
 end)
+-- A prize ordered of us (29 Dec): skilled enough for it, its recipe not learnt, another still orange: to Farii for that one.
+local function prized(value, order)
+  ranked(value, 75, { money = 3000, recipe = "orange" })
+  W.trades.ranks = false
+  W.kept.prize = order
+  wb.recipe = function(s) return { spell = s, skill = 755, makes = 21934, name = "Necklace", reagents = {} } end
+  local ring = wb.recipes()[1]
+  wb.recipes = function() return W.got and { ring, { spell = 26928, name = "Necklace", skill = 755, colour = "orange", makes = 21934, reagents = {} } } or { ring } end
+  local spell = wb.spell
+  wb.spell = function(id) return id == 26928 and { name = "Necklace", effects = { 24 }, auras = {} } or spell(id) end
+  wb.spell_count = function() return W.got and 9 or 8 end
+  wb.trainer_spells = function() return W.shown and { npc = "F", spells = { { spell = 26928, name = "Necklace", cost = 50, level = 5, state = W.got and "known" or "available" } } } or nil end
+  wb.learn = function() W.money, W.got = W.money - 50, true return true end
+end
+prized(42, { spell = 26928, also = {}, asks = 30 })
+expect(step(300, far) and far().lesson == 26928 and has("a prize's recipe, to Farii"), "a prize's recipe lacking: to Farii, though the policy opens no ranks", all())
+expect(W.kept.errands.training.far.lesson == 26928, "kept", "")
+expect(round() and W.got and W.map == 1 and has("the recipe is learnt: home"), "learnt, and home", all())
+W.x, W.y = 6400, 500 step(400) expect(not far() and W.rides == 1, "once", all())
+prized(29, { spell = 26928, also = {}, asks = 30 }) step(400) expect(not far() and W.rides == 0, "a point short of it: not yet", all())
+prized(42, { spell = 26928, also = {} }) step(400) expect(not far() and W.rides == 0, "an order from before, without the skill it asks for: as it was", all())
+wb.recipe = nil
 ranked(60, 75, { money = 3000, asks = 90000 })
 expect(round() and not W.got and W.map == 1 and has("the next rank was not to be had: home"), "dearer than we thought: one visit, and home", all())
 W.x, W.y = 6400, 500 step(400) expect(W.rides == 1, "and not off again at once", all())

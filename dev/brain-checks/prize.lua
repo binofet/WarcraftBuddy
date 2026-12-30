@@ -18,8 +18,7 @@ local function start()
     if inc[n] == nil then inc[n] = (loadfile(BRAINS .. "/world/" .. n .. ".lua") or assert(loadfile(BRAINS .. "/" .. n .. ".lua")))() end
     return inc[n]
   end
-  include("artisan_work")
-  inc.artisan_work = { in_form = function() return false end }
+  include("artisan_work").in_form = function() return false end
 end
 wb = setmetatable({ name = "Dolzin", log = function(s) logs[#logs + 1] = s end, kept = function() return kept end, keep = function(k) kept = k end, items = function() return held end,
   skills = function() return { { id = 197, value = value, max = 150 } } end, spell_count = function() return #recipes end, spellbook = function() return {} end,
@@ -102,7 +101,26 @@ combat.upgrade = function() return true, 14 end
 wb.equip = function(g) on[#on + 1] = g end
 combat.gear_up(look(21300))
 expect(#on == 0, "nor worn, however much better it is", on[1])
-expect(trades.input("prize none") and prize.order() == nil and not keep.keep(look(21400), held[1]), "the order withdrawn: a cloak like any other", "")
+
+-- What is still lacking is hunted: cloth only, only where we may go; not in company, not aboard; and nothing once it is made.
+local hunt, open = include("prize_hunt"), true
+local went
+local function out(t, o) went, o = nil, o or {} o.health, o.max_health, o.power, o.max_power, o.power_type = 100, 100, 100, 100, 0 return hunt.step(look(t, o), function(_, p) went = p return "going" end, function() return open end) end
+wb.item_sources = function(i) return i == WOOL and { { kind = "creature", entry = 5 } } or i == SILK and { { kind = "creature", entry = 6 } } or {} end
+wb.spawns = function(e) return e == 5 and { { x = 900, y = 0, z = 0 } } or { { x = 100, y = 0, z = 0 } } end
+wb.creature = function() return { type = 7, rank = 0 } end
+wb.ground_levels = function(_, x) return 1, x == 900 and 15 or 24 end
+held, recipes, value, memory.prize_hunt = { item(CLOAK, 1) }, { CAPES }, 80, nil
+expect(not out(22000) and #memory.prize_hunt.want == 0, "made: no hunt", "")
+held, memory.prize_hunt = {}, { looked = "x", want = 3 }
+expect(out(22100) and went and went.x == 900, "wool wanted: to those that carry it, not to the silk that gives experience", went and went.x)
+open, memory.prize_hunt = false, nil
+expect(not out(22200), "where we may not walk: not", went and went.x)
+open, memory.prize_hunt, memory.life = true, nil, { ride = {} }
+expect(not out(22300), "a ship is waited for: not", "")
+memory.life = nil
+expect(trades.input("prize none") and prize.order() == nil and not out(22400) and not keep.keep(look(21400), item(CLOAK, 1)), "the order withdrawn: a cloak like any other", "")
+held = { item(CLOAK, 1) }
 combat.gear_up(look(21400))
 expect(#on == 1, "and worn as such", #on)
 if bad > 0 then error("failed: " .. bad) end

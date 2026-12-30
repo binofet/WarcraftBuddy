@@ -2412,7 +2412,7 @@ local function stone_to_mender(obs, m, npc)
   return travel.home(obs, "in rags, " .. (npc and "a mender by our inn" or "and no mender to walk to"))
 end
 
-function M.step(obs, keep, reach)
+local function run(obs, keep, reach)
   local m = state()
   restore_training(obs, m)
   if m.stoned then landed(obs, m) end
@@ -2611,6 +2611,13 @@ function M.step(obs, keep, reach)
   end
   if #left > 0 then wb.log(string.format("errand at %s done without %s", job.name or job.entry, table.concat(left, ", "))) end
   return finish(obs, job)
+end
+
+-- With nothing of all that on: what a prize ordered of us still wants is hunted, where we may walk far.
+function M.step(obs, keep, reach)
+  if run(obs, keep, reach) then return true end
+  if not include("prize").order() or not trades.free(obs) then return false end
+  return include("prize_hunt").step(obs, function(o, place, within) local how = travel.to(o, place, within) return how == "planning" and "going" or how end, trades.open)
 end
 
 -- ---------------------------------------------------------------- eating and drinking

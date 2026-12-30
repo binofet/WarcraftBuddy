@@ -3,6 +3,7 @@
 -- worn, not sold, not posted. The game writes the maker's name on it.
 --
 --   wb ctl <name> brain input "prize 63742 4306:12 3182:6"   -- the recipe's spell; and what to lay by before it is learnt
+--   wb ctl <name> brain input "prize 26928 818:2 @30"        -- @: the skill the teacher asks for it, which the client does not tell
 --   wb ctl <name> brain input "prize none"
 --
 --   prize.order()        -- { spell =, item =, line =, also = { [item] = count } }, or nil
@@ -22,7 +23,7 @@ local function facts(k)
   for item, n in pairs(type(k.also) == "table" and k.also or {}) do
     if tonumber(item) and tonumber(n) then also[tonumber(item)] = tonumber(n) end
   end
-  return { spell = k.spell, item = r.makes, line = r.skill, also = also }
+  return { spell = k.spell, item = r.makes, line = r.skill, also = also, asks = tonumber(k.asks) }
 end
 function M.order()
   if not read and wb.kept then
@@ -49,7 +50,7 @@ function M.input(text)
     local spell, also = tonumber(what:match("^(%d+)")), {}
     for item, n in what:gmatch("(%d+):(%d+)") do also[item] = tonumber(n) end
     if not facts({ spell = spell }) then wb.log("prize: no such recipe: " .. what) return true end
-    k.prize = { spell = spell, also = also }
+    k.prize = { spell = spell, also = also, asks = tonumber(what:match("@(%d+)")) }
   end
   wb.keep(k)
   read, now = true, facts(k.prize)
