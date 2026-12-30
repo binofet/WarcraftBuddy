@@ -14,6 +14,7 @@
 
 local M = {}
 local struck = include("struck")       -- which enemy players have truly struck one of us
+local prize = include("prize")         -- who makes one goes about alone until it is made
 local company = include("company")     -- a group called together for one quest: while it stands, nothing here moves it
 local MOST = 3                   -- Three share a kill at little loss; more thin it out.
 local NEAR, FAR = 45, 250
@@ -40,7 +41,7 @@ function M.invited(name)
     if called then return wb.accept_invite() end
     return wb.decline_invite()
   end
-  if store().ours[string.lower(name)] then return wb.accept_invite() end
+  if store().ours[string.lower(name)] and not prize.busy() then return wb.accept_invite() end
   wb.decline_invite()
 end
 
@@ -72,6 +73,15 @@ function M.step(obs)
   end
   if obs.tick % 8 ~= 0 or obs.dead or obs.ghost or company.on() then return end
   local b = store()
+  -- In a chance group a maker neither works, hunts, buys nor posts: Hinzin and Hisnus stood still so for three hours (29 Dec).
+  if prize.busy() then
+    local trip = type(memory.mount) == "table" and memory.mount.trip
+    if #obs.party > 0 and not trip and (wb.map_kind and wb.map_kind(obs.map) or "world") == "world" then
+      wb.log("leaving the group: a prize to make")
+      wb.leave_party()
+    end
+    return
+  end
   if #obs.party > 0 then
     local with = false
     for _, m in ipairs(obs.party) do
@@ -190,7 +200,7 @@ end
 local ALONE, EVERY, MEET = "alonehere", 120, 300
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 function M.meet(obs, walk)
-  if company.on() then return false end
+  if company.on() or prize.busy() then return false end
   local b = store()
   if obs.tick % 8 ~= 0 and not b.meeting then return false end
   local life = memory.life or {}

@@ -119,6 +119,54 @@ expect(not out(22200), "where we may not walk: not", went and went.x)
 open, memory.prize_hunt, memory.life = true, nil, { ride = {} }
 expect(not out(22300), "a ship is waited for: not", "")
 memory.life = nil
+-- Its maker goes about alone until it is made: no group by chance, no dungeon, and out of the one it is in.
+do
+  local band, company, left, took, no, asked = include("band"), include("company"), 0, 0, 0, 0
+  wb.leave_party, wb.accept_invite, wb.decline_invite = function() left = left + 1 end, function() took = took + 1 end, function() no = no + 1 end
+  wb.invite, wb.player_name = function() asked = asked + 1 end, function() return "Mate" end
+  memory.band = { asked = {}, ours = { mate = true } }                             -- (as an earlier version left it)
+  local mate = { guid = "0f", is_player = true, distance = 10, level = 26 }
+  local with = { { guid = "0f", level = 26, online = true, in_view = true, distance = 10 } }
+  held = {}
+  band.step(look(22304, { units = { mate } }))
+  no = 0
+  band.invited("Mate")
+  band.step(look(22312, { units = { mate }, party = with, is_leader = true }))
+  expect(prize.busy() and asked == 0 and took == 0 and no == 1 and left == 1, "a prize to make: asks nobody, joins nobody, leaves the chance group", asked .. took .. no .. left)
+  memory.mount = { trip = {} }
+  band.step(look(22320, { units = { mate }, party = with }))
+  memory.mount = nil
+  wb.map_kind = function() return "dungeon" end
+  band.step(look(22328, { units = { mate }, party = with }))
+  wb.map_kind = function() return "world" end
+  expect(left == 1, "not on a trip together, nor inside a dungeon", left)
+  held = { item(CLOAK, 1) }
+  band.step(look(22336, { units = { mate } }))
+  band.invited("Mate")
+  expect(not prize.busy() and asked == 1 and took == 1, "made: company again", asked .. took)
+end
+
+-- Two bars for the piece and two for its wire: four in all; and where two are lacking and nobody posts fewer than three, three.
+do
+  local BAR, WIRE, GEM, NECK = 2840, 20816, 818, 21934
+  ITEMS[BAR], ITEMS[WIRE] = { class = 7, sell_price = 10, buy_price = 40 }, { class = 7, sell_price = 25 }
+  ITEMS[GEM], ITEMS[NECK] = { class = 3, sell_price = 100, buy_price = 400 }, { class = 4, sell_price = 300, quality = 2 }
+  local necklace = { spell = 26928, name = "Necklace", skill = 197, colour = "yellow", makes = NECK, reagents = { { item = GEM, count = 2 }, { item = BAR, count = 2 }, { item = WIRE, count = 1 } } }
+  local wire = { spell = 25255, name = "Wire", skill = 197, colour = "green", makes = WIRE, reagents = { { item = BAR, count = 2 } } }
+  local old = wb.recipe
+  wb.recipe = function(s) return s == 26928 and necklace or old(s) end
+  recipes, held = { necklace, wire }, { item(GEM, 5) }
+  trades.input("prize 26928 818:2 @30")
+  local lack = workshop.missing(look(23000))
+  expect(#lack == 1 and lack[1].item == BAR and lack[1].count == 4, "four bars are lacking, its wire's among them", lack[1] and lack[1].count)
+  held = { item(GEM, 5), item(BAR, 2) }
+  boards.stuff2840alliance = { Digger = { at = 5760, price = 25, stock = 9, lot = 3 } }
+  memory.supply, told = { orders = {}, jobs = {} }, {}
+  inc.supply, inc.stuff = nil, nil
+  include("stuff").step(look(23040), function() return "going" end, { money = 5000 })
+  expect(told[1] and told[1].text:find("supply:order 2840 3 25", 1, true), "two lacking, three the least: three are ordered", told[1] and told[1].text)
+  wb.recipe = old
+end
 expect(trades.input("prize none") and prize.order() == nil and not out(22400) and not keep.keep(look(21400), item(CLOAK, 1)), "the order withdrawn: a cloak like any other", "")
 held = { item(CLOAK, 1) }
 combat.gear_up(look(21400))

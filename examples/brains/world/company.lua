@@ -736,6 +736,7 @@ end
 -- so it outlives a reload and a restart. An older store has no stay_out: nothing is
 -- filled in, and the character is not out.
 local function staying_out(obs)
+  if include("prize").busy() then return true end     -- a prize to make by a day: no dungeon before it is made
   local c = store()
   if c.out == nil and not c.out_read then
     c.out_read = true
