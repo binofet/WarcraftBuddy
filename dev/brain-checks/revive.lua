@@ -337,6 +337,45 @@ do
   expect(life.healer_safe({ map = 0, level = 27, race = 2 }, { x = 400, y = 0 }) == false and
          life.healer_safe({ map = 0, level = 27, race = 2 }, { x = 200, y = 0 }) == true, "a healer in an enemy town is no haven")
 end
+-- In broken gear and killed by creatures: not up beside them, but by the healer where its ground is better (Fenbel, 46, all ten
+-- pieces broken, killed five times in 13 minutes by the coyotes round its body, 29 Dec).
+do
+  local function broken(gear, healer, more)
+    local life, quest = setup()
+    memory.errands = gear
+    quest.fallen({ tick = 1, map = 0, level = 27 }, { map = 0, x = 0, y = 0 })
+    inc.healers = { pick = function() local to = { x = healer, y = 0, foe = 0 } return { x = healer + 5, y = 0, z = 0, way = healer, down = to }, to end }
+    wb.spawns = function() return { { x = healer + 5, y = 0, z = 0 } } end
+    local went
+    wb.move_to = function(x) went = x return true end
+    memory.life.ghost_at = 470                      -- a few seconds a ghost, and still on the way to the body
+    for k, v in pairs(more or {}) do if k ~= "at" then memory.life[k] = v end end
+    local o = body({})
+    if more and more.at then o.x, o.corpse.distance = more.at, more.at end
+    life.recover(o)
+    return life, o, went
+  end
+  local life, o, went = broken({ ragged = true }, 400, { at = 200 })
+  expect(has("in broken gear") and memory.life.crowded and not reclaimed and went and went > 200, "in rags, 200 yd from the body: turned round to the healer at once", tostring(went) .. " " .. tostring(said[1]))
+  broken({ broken = true }, 400)
+  expect(has("in broken gear") and not reclaimed, "the weapon broken: the same", said[1])
+  broken({}, 400)
+  expect(not has("in broken gear") and reclaimed, "whole gear: up by the body, as before", said[1])
+  broken({ ragged = true }, 111)
+  expect(not has("in broken gear") and reclaimed, "the healer's ground 111 yd from the body: no better, up by the body", said[1])
+  broken({ ragged = true }, 400, { no_healer = true })
+  expect(not has("in broken gear"), "no healer to be had: not sent to it", said[1])
+  broken({ ragged = true }, 400, { by_players = true })
+  expect(not has("in broken gear"), "killed by players: the wait by the body, as before", said[1])
+  life, o = broken({ ragged = true }, 400)
+  o.ghost, o.health, o.max_health = false, 50, 100
+  memory.life.died = true
+  for _, k in ipairs({ "quests", "auras", "items", "presses", "bar", "cooldowns", "loot" }) do o[k] = {} end
+  o.power, o.max_power, o.power_type, o.class, o.money, o.free_slots, o.in_combat, o.dead = 50, 100, 0, 5, 0, 9, false, false
+  memory.stats = setmetatable({}, { __index = function() return 0 end })
+  local fine, why = pcall(life.decide, o, { hubs = {} })
+  expect(memory.life.ruin_asked == nil and not memory.life.crowded, "up again: asked anew at the next death", fine or why)
+end
 -- Killed inside a dungeon: the body is not to be had from outside, its point lies over the door (Ransyn, 26 Dec: five hours).
 do
   local life = setup()

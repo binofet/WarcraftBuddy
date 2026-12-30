@@ -106,6 +106,18 @@ disk = { other = 7 }
 co = restart()
 expect(until_signed(), "an older store has none: not out, and it signs")
 
+-- The clock set back 38 hours between two starts (Quasar, 30 Dec): the end lies further off than the word can put it: over.
+do
+  co = restart()
+  co.input("stay_out 20", { time = clock })
+  local was = clock
+  clock = clock - 38 * 3600
+  co = restart()
+  if boards.company256 then boards.company256[ME] = nil end
+  expect(until_signed(), "set back 38 hours: not out for 38 hours and 20 minutes, it signs", memory.company and memory.company.out)
+  clock = was
+  co.input("stay_out 0", { time = clock })
+end
 -- A client without a store: the word lives in memory, until its restart.
 wb.kept, wb.keep = nil, nil
 co = restart()

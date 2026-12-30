@@ -735,6 +735,7 @@ end
 -- again (as closed_kept.lua keeps its times) — in memory and in the character's store,
 -- so it outlives a reload and a restart. An older store has no stay_out: nothing is
 -- filled in, and the character is not out.
+local MOST_OUT = 7200                 -- seconds: the 120 minutes of M.input
 local function staying_out(obs)
   if include("prize").busy() then return true end     -- a prize to make by a day: no dungeon before it is made
   local c = store()
@@ -742,11 +743,12 @@ local function staying_out(obs)
     c.out_read = true
     local k = rawget(wb, "kept") and wb.kept()
     if type(k) == "table" and type(k.stay_out) == "number" then c.out = k.stay_out end
-    if c.out and type(obs.time) == "number" and obs.time < c.out then
+    if c.out and type(obs.time) == "number" and obs.time < c.out and c.out - obs.time <= MOST_OUT then
       wb.log(string.format("company: out of companies, as before the restart, %g min more", (c.out - obs.time) / 60))
     end
   end
-  if type(c.out) == "number" and type(obs.time) == "number" and obs.time < c.out then return c.out end
+  -- (Two hours is the most the word gives: an end further off is from before the clock was set back, and is over.)
+  if type(c.out) == "number" and type(obs.time) == "number" and obs.time < c.out and c.out - obs.time <= MOST_OUT then return c.out end
 end
 
 local WORDS = {}
@@ -896,7 +898,7 @@ function M.input(text, shown)
            " is no number of minutes; the word is \"stay_out 45\", 0 to 120")
     return true
   end
-  minutes = math.min(120, math.max(0, minutes))
+  minutes = math.min(MOST_OUT / 60, math.max(0, minutes))
   local now = shown and tonumber(shown.time)
   if not now then
     wb.log("stay_out: no time to go by yet; say the word again in a tick")
@@ -1116,7 +1118,7 @@ local function recall(obs, c)
   end
   c.recalled, c.asleep = true, nil
   c.kept_mark = any and "of before" or nil                 -- what is there is written over, or taken out
-  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = k.run.at, free = tonumber(k.run.free),
+  if type(k.run) == "table" and type(k.run.at) == "number" and not c.run then c.run = { quest = k.run.quest, at = math.min(k.run.at, now or k.run.at), free = tonumber(k.run.free),
     five = type(k.run.five) == "table" and k.run.five or nil, across = k.run.across == true or nil, ended = type(k.run.ended) == "table" and k.run.ended or nil } end
   if not good then return false end
   local function tick(at) return type(at) == "number" and obs.tick + math.floor((at - now) * 4 + 0.5) or nil end
