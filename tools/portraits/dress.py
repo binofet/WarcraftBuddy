@@ -18,7 +18,17 @@ SHIRT = 4
 LAYERS = SHIRT, LEGS, FEET, WRISTS, HANDS, CHEST, ROBE, WAIST, TABARD
 ORDER = "chest", "legs", "feet", "wrists", "hands", "waist", "head", "shoulders", "back", "main_hand", "off_hand"      # what can be seen
 STAND, DEATH, DEAD, CLOSED = 0, 1, 6, 15        # AnimationData.dbc
-CLIPS = {"stand": STAND, "walk": 4, "run": 5}
+# What one who moves can do, by AnimationData's own names: what those in four fights and two walks were seen to do on 30 Dec 2026, and to swim and sit.
+CLIPS = {"stand": STAND, "walk": 4, "run": 5, "death": DEATH, "swimidle": 41, "swim": 42, "sitground": 97, "attackunarmed": 16, "readyspelldirected": 51, "readyspellomni": 52,
+         "spellcastdirected": 53, "spellcastomni": 54, "spellcast": 32, "spellcastarea": 33, "channelcastdirected": 124, "channelcastomni": 125, "battleroar": 55, "emoteeat": 61,
+         "usestandingloop": 123, "special1h": 57, "special2h": 58, "specialunarmed": 118, "shieldbash": 59, "whirlwind": 126, "druidcatclaw": 174, "druidcatrake": 175,
+         "druidbearmaul": 178, "druidbearswipe": 177, "druidbearbite": 176, "dragonstomp": 181}
+# ItemSubClass says by a number how a weapon is swung: (the blow, being ready for it).
+SWINGS = {0: ("attack2h", "ready2h"), 1: ("attack2hl", "ready2hl"), 2: ("attackbow", "readybow"), 3: ("attack1h", "ready1h"), 4: ("attackrifle", "readyrifle"), 5: ("attackthrown", "readythrown")}
+UNARMED = "attackunarmed", "readyunarmed"
+CLIPS_IN_HAND = {"attack1h": 17, "attack2h": 18, "attack2hl": 19, "readyunarmed": 25, "ready1h": 26, "ready2h": 27, "ready2hl": 28, "readybow": 29, "attackbow": 46, "readyrifle": 48,
+                 "attackrifle": 49, "attackoff": 87, "attackthrown": 107, "readythrown": 108, "attackunarmedoff": 117}
+WEAPON = 2                                      # its class in Item.dbc
 NOTHING = (0, 0, 0), (0, 0, 0, 1), (1, 1, 1)     # a bone that is not moved, turned or stretched
 RIGHT_FINGERS, LEFT_FINGERS = range(8, 13), range(13, 18)               # a model's key bones
 AT_SHIELD, AT_RIGHT, AT_LEFT, AT_SHOULDERS, AT_HEAD = 0, 1, 2, (6, 5), 11      # a model's attachments; the shoulders left, right
@@ -31,7 +41,7 @@ def after(a, b):
 
 class Pose:
     """Where each bone of a model is at the beginning of standing, or as it lies dead; the fingers named are closed round what they hold."""
-    def __init__(self, model, fingers=(), dead=False):
+    def __init__(self, model, fingers=(), dead=False, clips=CLIPS):
         self.model, self.moves = model, Moves(model)
         n, at = self.moves.many(0x1C)
         rows = [struct.unpack_from("<HHI", model, at + 64 * i) + struct.unpack_from("<I", model, at + 64 * i + 12) + struct.unpack_from("<H", model, at + 64 * i + 62) for i in range(n)]
@@ -44,7 +54,7 @@ class Pose:
                 which = rows[which][4]
             return which
         # 0x20: its keys are in this file. Where it is, how long in seconds, and how many yards a second it goes (0: the model does not say).
-        self.clips = {name: (i, rows[i][2] / 1000, struct.unpack_from("<f", model, at + 64 * i + 8)[0]) for name, number in CLIPS.items()
+        self.clips = {name: (i, rows[i][2] / 1000, struct.unpack_from("<f", model, at + 64 * i + 8)[0]) for name, number in clips.items()
                       if (i := find(number)) is not None and rows[i][3] & 0x20}
         stand, closed, t = find(STAND) or 0, find(CLOSED), 0
         if dead:                                                         # at the end of dying it lies too
@@ -95,9 +105,9 @@ class Pose:
 class Rig:
     """One skeleton for a model and all that is fastened to it. joints: (the joint it hangs on or None, where it is in the model at rest,
     (moved from there, turned, stretched) as it stands). clips: {name: (seconds, yards a second, [(joint, 0 moved, 1 turned or 2 stretched,
-    whether it jumps from key to key, times in seconds, values)])}."""
+    whether it jumps from key to key, times in seconds, values)])}. hands: which of them its blows are, see Wardrobe.hands."""
     def __init__(self):
-        self.joints, self.clips = [], {}
+        self.joints, self.clips, self.hands = [], {}, {}
 
     def add(self, pose, under=None, at=(0, 0, 0)):
         """Its first joint. under, at: the joint it is fastened to, and where on the model; such a thing keeps still itself."""
@@ -176,6 +186,7 @@ class Wardrobe:
         self.game, self.moving = Game(), moving
         self.sections, self.text = self.game.raw("CharSections")
         self.hair, self.beards, self.hides = (self.game.raw(t)[0] for t in ("CharHairGeosets", "CharacterFacialHairStyles", "HelmetGeosetVisData"))
+        self.swings, _ = self.game.raw("ItemSubClass")
 
     def body(self, number, look, worn, baked=None):
         """The body's picture and which of its shapes are on. number: of the race. look: gender, skin, face, hair, hair colour, beard, as at
@@ -245,7 +256,18 @@ class Wardrobe:
                 else:
                     worn[it[0]] = it[1]
         name = f"Character\\{folder}\\{('Male', 'Female')[look[0]]}\\{folder}{('Male', 'Female')[look[0]]}"
-        return {"race": race, **self.stand(name, ending, look[0], *self.body(number, look, worn), worn, held, dead)}
+        return {"race": race, **self.stand(name, ending, look[0], *self.body(number, look, worn), worn, held, dead, hands=self.hands(*(items.get(p, 0) for p in ("main_hand", "off_hand", "ranged"))))}
+
+    def hands(self, right=0, left=0, shoots=0):
+        """How one with these items strikes: {"right", "left", "shot", "ready": a movement}."""
+        def swing(number):
+            try:
+                it, _ = self.game.row("Item", number)
+            except ValueError:                                           # nothing there, or none the client knows
+                return None
+            return SWINGS.get(next((r[8] for r in self.swings if r[:2] == (WEAPON, it[2])), None)) if it[1] == WEAPON else None
+        blow, ready = swing(right) or UNARMED
+        return {"right": blow, "left": "attackoff" if swing(left) else "attackunarmedoff", "ready": ready, **({"shot": shot[0]} if (shot := swing(shoots)) else {})}
 
     def item(self, number):
         """(where it is worn, how it looks) of an item; None where nothing of it is seen."""
@@ -257,6 +279,7 @@ class Wardrobe:
         shape, text = self.game.row("CreatureDisplayInfo", display)
         kind, words = self.game.row("CreatureModelData", shape[1])
         name, seen = words(kind[2]).rsplit(".", 1)[0], shape[5] / 255
+        hands = self.hands(*held)
         held = [(place, *it) for place, number in zip(("main_hand", "off_hand"), held) if number and (it := self.item(number))]
         if shape[3]:                                                     # looks and is dressed like a character
             (_, race, gender, skin, face, hair, colour, beard, *items, _, baked), own = self.game.row("CreatureDisplayInfoExtra", shape[3])
@@ -270,25 +293,27 @@ class Wardrobe:
             baked = "Textures\\BakedNpcTextures\\" + own(baked)
             kin, letters = self.game.row("ChrRaces", race)
             out = self.stand(name, letters(kin[6]), gender, *self.body(race, (gender, skin, face, hair, colour, beard), worn, baked if self.game.has(baked) else None),
-                             worn, held, dead)
+                             worn, held, dead, hands=hands)
         else:
             folder = name.rsplit("\\", 1)[0]
             skins = {11 + i: f"{folder}\\{file}.blp" for i in range(3) if (file := text(shape[6 + i]))}
             shapes = {0} | {100 * (i + 1) + (shape[14] >> 4 * i & 15 or 1) for i in range(8)} if shape[14] else None
-            out = self.stand(name, "", 0, None, None, shapes, {}, held, dead, skins)
+            out = self.stand(name, "", 0, None, None, shapes, {}, held, dead, skins, hands)
         for part in out["parts"]:
             part["seen"] *= seen
         return out
 
-    def stand(self, name, ending, gender, picture, strands, shapes, worn, held, dead=False, skins=None):
+    def stand(self, name, ending, gender, picture, strands, shapes, worn, held, dead=False, skins=None, hands=None):
         """A model with everything fastened to it. ending: of a helmet's file, for its race."""
         skins = skins or {1: picture, 6: strands or None}
         if BACK in worn:
             info, text = worn[BACK]
             skins[2] = "Item\\ObjectComponents\\Cape\\" + text(info[3]) + ".blp"
         fingers = [f for place, slot, _ in held if slot != SHIELD for f in (RIGHT_FINGERS if place == "main_hand" else LEFT_FINGERS)]
-        pose = Pose(self.game.read(name + ".m2"), fingers, dead)
+        pose = Pose(self.game.read(name + ".m2"), fingers, dead, CLIPS | {n: CLIPS_IN_HAND[n] for n in (hands or {}).values() if n in CLIPS_IN_HAND})
         model, rig = self.game.model(name, skins, shapes), Rig() if self.moving and not dead else None
+        if rig:
+            rig.hands = hands or {}
         out = list(boned("body", model, rig.add(pose)) if rig else meshes("body", model, pose, SAME))
 
         def fasten(what, folder, file, skin, kind):
