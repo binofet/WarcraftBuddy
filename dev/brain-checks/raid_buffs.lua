@@ -133,4 +133,20 @@ do
   include("raid/buffs").fight(now)
   expect(used[1] == nil, "not while a careful boss is being fetched", used[1])
 end
+-- A druid who came as an animal leaves that form first, and then gives the Gift.
+do
+  local camp = include("dungeon/camp")
+  local form, pressed, off = true, 0, 0
+  camp.known = function(n) return n == "Gift of the Wild" and 7 or nil end
+  camp.press = function(_, n) if n == "Gift of the Wild" and not form then pressed = pressed + 1 return true end return false end
+  local aura = camp.aura
+  camp.aura = function(_, n) return form and n == "Travel Form" and { spell = 783 } or nil end
+  wb.cancel_aura = function(id) if id == 783 then form, off = false, off + 1 end end
+  wb.auras = function() return {} end
+  memory, bags = {}, {}
+  for tick = 1, 8 do buffs.run(look(tick, 11)) end
+  expect(off == 1, "out of the travel form, once", off)
+  expect(pressed > 0, "and the Gift is given", pressed)
+  camp.aura, wb.cancel_aura = aura, nil
+end
 assert(not bad, "raid_buffs failed")
