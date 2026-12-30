@@ -4206,7 +4206,7 @@ for _, led in ipairs({ false, true }) do
 end
 
 -- Their boss just awake: five seconds without a heal but a shield, unless one is under two fifths.
-for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
+for _, case in ipairs({ { 0.6, false }, { 0.3, true }, { 0.6, false, "whole" } }) do
   follower("Malmir", 5, { "Greater Heal", "Flash Heal", "Power Word: Shield" })
   local st = include("data").instances.mc.stops[1]
   local was = st.ruins
@@ -4218,6 +4218,7 @@ for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
     order("fight", "f130000000000001")
     local he = foe(1, "m1", 333000, st.boss)
     he.in_combat, he.distance, he.x = true, 20, 1020
+    if not case[3] then he.health = he.max_health - 1 end
     local maldan = { guid = "m1", name = "Maldan", class = 1, x = 1010, y = -900, z = -180, distance = 10, health = 6800 * case[1], max_health = 6800, is_player = true, hostile = false }
     did = {}
     decide(look(tick, 5, { units = tick < 100 and {} or { he, maldan }, in_combat = tick >= 100 }))
@@ -4228,7 +4229,8 @@ for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
   st.ruins = was
   expect((first or false) == case[2], "just awake, his tank at " .. case[1] .. " of his health: heals " .. tostring(case[2]), tostring(first))
   expect(later, "and after it he is healed", later)
-  if not case[2] then expect(shield, "a shield he may have at once", shield) end
+  if case[3] then expect(not shield, "nobody has struck him yet: no shield either", shield)
+  elseif not case[2] then expect(shield, "a shield he may have at once", shield) end
 end
 
 -- With a Guardian alive on a way between the crystals their boss is not pulled: we go to that one.
