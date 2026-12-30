@@ -5282,4 +5282,64 @@ do
   for tick = 1, 20 do memory.now = tick / 4 decide(look(tick, 11, { map = 1, x = -6857, y = 752, z = 42, items = {} })) end
   expect(asked > 0, "points free in a town: spent there", asked)
 end
+-- Our leader dead 175 yards from the living, the boss dead (Ossirian, 30 Dec 03:39:54): a healer goes to him
+-- from any distance unless a boss lives by him; the others open the boss's body and tell the leader of it.
+do
+  local boss, far
+  local function scene(name, class, spells, by_him, down, fighting, by_us)
+    follower(name, class, spells)
+    on_input("raid second") on_input("place aq")
+    data = include("data")
+    boss, far = data.instances.aq.stops[6].boss, { x = -9339, y = 1769, z = 86 }
+    local me = { x = -9314, y = 1945, z = 85 }
+    local body = { guid = "oss", entry = boss, name = "Ossirian the Unscarred", dead = true, lootable = true, hostile = true, is_player = false,
+                   health = 0, max_health = 1, x = -9314, y = 1935, z = 85, distance = 10, bearing = 0, unit_flags = 0, level = 63 }
+    rawset(wb, "foes", function()
+      local l = { body }
+      if by_him then l[2] = { guid = "him", entry = by_him, dead = false, level = 63, health = 9, max_health = 9, casting_spell = 0, cast_remaining = 0, in_combat = false, is_player = false, x = by_us and me.x + 40 or far.x + 30, y = by_us and me.y or far.y, z = far.z, distance = 160, hostile = true } end
+      return l
+    end)
+    did, told = {}, {}
+    for tick = 1, 40 do
+      memory.now = tick / 4
+      on_message("tibdan", string.format("rs ready 509 %.0f %.0f %.0f none 0 0 0 0 0 0 m1 none none %d none", far.x, far.y, far.z, down))
+      decide(look(tick, class, { map = 509, x = me.x, y = me.y, z = me.z, units = { body }, in_combat = fighting or false }))
+    end
+    rawset(wb, "foes", nil)
+  end
+  local kuri = include("data").instances.aq.stops[1].boss
+  scene("Tibmir", 5, { "Resurrection" }, nil, 1)
+  local m = done("move")
+  expect(m and (m[1] - far.x) ^ 2 + (m[2] - far.y) ^ 2 < 21 ^ 2, "our leader dead 175 yards off, no boss by him: a healer goes to him", m and m[1] .. " " .. m[2])
+  scene("Tibmir", 5, { "Resurrection" }, kuri, 1)
+  expect(not done("move"), "a boss alive by him: no healer goes", done("move") and done("move")[1])
+  scene("Tibmir", 5, { "Resurrection" }, kuri, 1, false, true)
+  expect(not done("move"), "nor on so long a way past one alive forty yards from us", done("move") and done("move")[1])
+  scene("Tibbel", 8, { "Frostbolt" }, nil, 1)
+  expect(done("approach", "oss"), "the others open the boss's body meanwhile")
+  expect(told.tibdan == string.format("rfell %d 509", boss), "and tell him the boss is dead", tostring(told.tibdan))
+  scene("Tibbel", 8, { "Frostbolt" }, nil, 1, true)
+  expect(not string.find(tostring(told.tibdan), "rfell", 1, true), "in a fight nobody says so: some rise again", tostring(told.tibdan))
+
+  -- The leader, dead: he takes their word once, and only from this map and of a boss of this place.
+  start("Tibdan", 1, { "Taunt" })
+  on_input("raid second") on_input("place aq") on_input("stop 6")
+  memory.run.at = 1
+  local function lead(from, to, word)
+    for tick = from, to do
+      memory.now = tick / 4
+      if word then on_message("tibbel", word) end
+      on_message("tibmir", string.format("rh 509 %.0f %.0f %.0f 100 100 0 0 g2 90", far.x, far.y, far.z))
+      decide(look(tick, 1, { map = 509, x = far.x, y = far.y, z = far.z, dead = true, health = 0 }))
+    end
+  end
+  local function times() local _, n = string.gsub(table.concat(said, "|"), "boss down Ossirian", "") return n end
+  lead(1, 4, string.format("rfell %d 1", boss))
+  lead(5, 8, "rfell 12345 509")
+  expect(times() == 0 and not memory.run.down[boss], "from another map, or of no boss of the place, it says nothing", times())
+  lead(9, 20, string.format("rfell %d 509", boss))
+  expect(times() == 1 and memory.run.down[boss], "the dead leader counts him dead, and says so once", times())
+  memory.body_word = 5
+  lead(21, 22)
+end
 if bad > 0 then error("failed: " .. bad) end

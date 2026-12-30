@@ -34,6 +34,43 @@ function M.seen(obs, stop)
   return best
 end
 
+-- The other way round: one of us sees the body of a boss whom our leader does not count dead. Told once a
+-- second until his order line counts him: Ossirian died 175 yards from our dead leader, who never knew it,
+-- and began a new run at the door (30 Dec 2026 03:39:54 to 03:47:49). Not in a fight: some rise again in it.
+function M.tell(obs, here, leader)
+  if obs.in_combat or obs.map ~= here.map or obs.tick % 4 ~= 0 or not rawget(wb, "foes") then return end
+  local run = type(memory.run) == "table" and memory.run or {}
+  local found
+  for _, u in ipairs(wb.foes(400) or {}) do      -- 400: all the client knows of
+    for _, s in ipairs(u.dead and here.stops or {}) do
+      if (s.boss or 0) > 0 and s.boss == u.entry and not (run.down and run.down[u.entry]) then found = u.entry end
+    end
+  end
+  if found then wb.tell(leader, string.format("rfell %d %d", found, obs.map)) end
+end
+
+function M.word(peer, w)
+  if type(memory.body_word) ~= "table" then memory.body_word = {} end
+  local id = tonumber(w[2])
+  if id then memory.body_word[id] = { by = peer, map = tonumber(w[3]) } end
+end
+
+-- To the leader: those told of whom he did not know, each once; they are dead from now on.
+function M.news(here)
+  local out, words = {}, memory.body_word
+  if type(words) ~= "table" or type(memory.run) ~= "table" then return out end
+  memory.body_word = nil
+  memory.run.down = memory.run.down or {}
+  for _, s in ipairs(here.stops or {}) do
+    local w = (s.boss or 0) > 0 and words[s.boss]
+    if w and w.map == here.map and not memory.run.down[s.boss] then
+      memory.run.down[s.boss] = true
+      out[#out + 1] = { name = s.name or tostring(s.boss), by = w.by, entry = s.boss }
+    end
+  end
+  return out
+end
+
 -- One who walks a round is waited for at his place as long as he walks: true. Not seen walking for two of his
 -- rounds (Firemaw's is 200 s, measured on 27 Dec 2026) he lies dead or is stuck: false, and he himself if he
 -- is in sight, to be gone to. `ticks`: four a second.
