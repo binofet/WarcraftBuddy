@@ -493,6 +493,22 @@ here.open[1].hidden = nil
 expect(not ruins.hidden(here, up, { x = 80, y = 0, z = 25 }), "nor a place that is only off the open ground")
 local f = { anchor = { x = 80, y = 0, z = 25 } }
 wb.sight = function(_, _, _, x) if x == 7 then return nil end return x > 60 end
+-- A healer who runs after him gives what needs no standing still (30 Dec 01:51:38 to 01:52:08).
+for _, case in ipairs({ { 0.4, true, "Swiftmend his" }, { 0.4, false, "Rejuvenation his" }, { 0.8, true, "Rejuvenation his" } }) do
+  memory, mates, spells = {}, {}, { ["Swiftmend"] = 18562, ["Rejuvenation"] = 25299, ["Wild Growth"] = 48438 }
+  auras = { his = case[2] and { { name = "Rejuvenation" } } or {}, boss = { { spell = 25178, remaining = 30 } } }
+  local h = how("healer")
+  h.holder = function() return case[1] end
+  local got = {}
+  for tick = 1, 3 do
+    pressed = nil
+    ruins.run(look(tick, 0, { class = 11, moving = true, objects = { { guid = "a", entry = 180619, x = 230, y = 0, z = 0, distance = 230 } } }), {}, him(36, { target = "his", distance = 36 }), { ruins = "crystals", runners = { "paxbel" } }, h)
+    got[tick] = pressed
+  end
+  expect(got[1] == case[3], "on the run, his tank at " .. case[1] .. (case[2] and ", under Rejuvenation" or ""), got[1])
+  expect(got[3] ~= got[1], "and the next is another", got[3])
+end
+auras, spells = {}, {}
 local came = ruins.come(up, f, { { guid = "top", x = 0, distance = 40 }, { guid = "down", x = 70, distance = 40 }, { guid = "beside", x = 5, distance = 6 }, { guid = "unknown", x = 7, distance = 40 } })
 local names = {}
 for i, u in ipairs(came) do names[i] = u.guid end

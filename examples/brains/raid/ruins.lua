@@ -85,6 +85,14 @@ end
 
 -- ------------------------------------------------------------------ the eggs
 local EGG, HATCHLING = 15514, 15521
+-- What a healer gives while it runs, in this order: ticks between two (the spell's cooldown in Spell.dbc,
+-- or how long it lasts); low: only with his tank under half; on: only over that spell. Four ran 33 to 40
+-- yards from one who led him 232 yards and gave Renew, Rejuvenation and a shield alone, some 1,000 in two
+-- seconds; he died a step short, at 205 (30 Dec 01:51:38 to 01:52:08). All of these reach forty yards.
+M.RUNNING = {
+  { "Swiftmend", 60, low = true, on = "Rejuvenation" }, { "Pain Suppression", 720, low = true }, { "Holy Shock", 24 },
+  { "Power Word: Shield", 60 }, { "Rejuvenation", 40 }, { "Renew", 48 }, { "Wild Growth", 24 },
+}
 M.BREAK, M.READY = 12, 0.3      -- broken when he is this near; worn down to so much before
 local function eggs(obs)
   local list = {}
@@ -657,9 +665,15 @@ function M.crystals(obs, boss, stop, how)
     if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", off)) end
     if how.role == "healer" and boss.target and obs.moving then
       memory.on_way = type(memory.on_way) == "table" and memory.on_way or {}
-      for name, wait in pairs({ ["Renew"] = 48, ["Rejuvenation"] = 40, ["Power Word: Shield"] = 60 }) do
-        local at = memory.on_way[name]
-        if camp.known(name) and not (at and obs.tick >= at and obs.tick - at < wait) and camp.press(obs, name, boss.target) then memory.on_way[name] = obs.tick return true end
+      local left = how.holder and how.holder(boss.target) or 1
+      for _, h in ipairs(M.RUNNING) do
+        local name, at = h[1], memory.on_way[h[1]]
+        if camp.known(name) and not (at and obs.tick >= at and obs.tick - at < h[2]) and (not h.low or left < 0.5)
+           and (not h.on or camp.aura(boss.target, h.on)) and camp.press(obs, name, boss.target) then
+          memory.on_way[name] = obs.tick
+          if h.low then how.say(string.format("on the way: %s, his tank has %.0f%%", name, left * 100)) end
+          return true
+        end
       end
     end
     how.go(p)
