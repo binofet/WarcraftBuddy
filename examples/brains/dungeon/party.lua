@@ -1523,7 +1523,7 @@ local function recover(obs)
     end
   end
   if not memory.died then
-    memory.died = { tick = obs.tick, map = obs.map }
+    memory.died = { tick = obs.tick, map = obs.map, from = memory.fell_from }
     -- Where we fell, seen while still a body: the body lies there, whatever
     -- is shown us later (below).
     if not obs.ghost and type(obs.x) == "number" and type(obs.y) == "number" and type(obs.z) == "number" then
@@ -1540,7 +1540,7 @@ local function recover(obs)
     -- Told at once: up again within the same tick it is in no "hi" and no frame. (Nusbel at
     -- Doan, the Library, 2026-12-27 03:20:20.267, dead and up by the soulstone: "run 3 end
     -- ... deaths=0", "cleared, nobody dead", and the five wanted to move on.)
-    if not leading and party and party[1] then wb.tell(party[1], "fell " .. obs.map) end
+    if not leading and party and party[1] then wb.tell(party[1], "fell " .. (memory.died.from or obs.map)) end
     if leading then tank_story(obs, "the tank died") include("worse").learn(obs.units or {}, here.stops, function(text) say(obs, text) end) end
     -- By what, and how far the leader: what was on us or within fifteen
     -- yards, three at most. (The Horde 61s' hunter died eight times on
@@ -9545,6 +9545,10 @@ function decide(obs)
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
     if memory.on_map ~= nil then memory.anchor = nil end   -- a place on the other map
+    -- Dead since we last looked, and shown on another map: we fell on the one before. (Degdan's five in Zul'Farrak,
+    -- 30 December 2026: nothing came from the realm for twenty minutes, all five were ghosts at Gadgetzan at 14:02:38,
+    -- and the run line said "deaths=1 wipes=0".)
+    memory.fell_from = (obs.dead or obs.ghost) and not memory.died and memory.on_map or nil
     memory.on_map, memory.arrived, memory.arrived_time = obs.map, obs.tick, obs.time
     include("fetch").arrived(obs, here)
     if obs.moving then wb.stop() end
@@ -9746,7 +9750,7 @@ function decide(obs)
       -- A wipe is all five down; the tank alone down is a tank death. Both
       -- were wipes on the run line before (dga's Stockade run 3: wipes=5, of
       -- them two whole-party wipes and three lone tank deaths).
-      if memory.died and memory.died.map == here.map and not memory.wiped and #obs.party > 0 then
+      if memory.died and (memory.died.map == here.map or memory.died.from == here.map) and not memory.wiped and #obs.party > 0 then
         local all = true
         for _, m in ipairs(obs.party) do
           local h = memory.heard[string.lower(m.name or "")]
@@ -9983,7 +9987,7 @@ function on_message(peer, text)
   if words[1] == "hi" then
     local before = memory.heard[peer]
     local seen = type(memory.death_seen) == "table" and memory.death_seen or nil   -- counted already, by the frames (below)
-    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map and not (seen and seen[peer]) then
+    if leading and before and not before.dead and words[4] == "1" and (tonumber(words[2]) == here.map or before.map == here.map) and not (seen and seen[peer]) then
       count("deaths")
       if memory.short_fight then count("short_rest_deaths") end
     end
