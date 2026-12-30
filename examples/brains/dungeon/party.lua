@@ -27,6 +27,7 @@ memory.run = memory.run or { n = 0 }
 local data = include("instances")
 local field = include("field")
 local camp = include("camp")
+camp.beside = function(obs, below) return include("ward_heal").rest(obs, below, camp.press) end   -- a dungeon's alone: the raid has no such file
 local combat = include("combat")
 local class = include("class")
 local tank = include("raid/tank")
@@ -3128,6 +3129,9 @@ function taunt_back(obs, foes, sleeper)
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
   local with = type(memory.chore) == "table" and memory.chore.following   -- and the one we walk with
   if type(with) == "string" then ours[string.lower(with)] = "the one we walk with" end
+  for _, u in ipairs(type(field.beside) == "table" and obs.units or {}) do   -- and those of the place who fight beside us
+    if field.beside[u.entry] and not u.hostile and not u.dead and u.guid then ours[string.lower(u.guid)] = u.name or tostring(u.entry) end
+  end
   local best
   local sd = callers_data()
   for _, u in ipairs(foes or {}) do
@@ -3379,8 +3383,14 @@ function member_fight(obs, foes, role, orders)
     local hid = phase == "fight" and include("hide").step(obs, foes, lead, say, go)
     if hid == "go" then return end
     if dry_in_fight(obs) then return end
+    -- One of the place who fights beside us, or the one we walk with, worse off than any of us: before our scratches (ward_heal.lua).
+    local function ward(first)
+      return not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
+             include("ward_heal").mend(obs, here.stops, lead, camp.press, say, first)
+    end
     if obs.class == 11 then
-      if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
+      if mend.shape(obs) or ward(true) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
+    elseif ward(true) then return
     elseif not include("bring").heals_wait(obs, foes, phase, lead) and combat.support(obs) then return end
     -- Nobody needs a heal this moment: out of reach of those who kick casts, before the next.
     if kicked and include("breakers").out(obs, foes, lead, go, say) then return end
@@ -3397,8 +3407,7 @@ function member_fight(obs, foes, role, orders)
        lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Greater Heal", lead.guid) or camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
     -- The one we walk with, once the party is safe (ward_heal.lua).
-    if not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
-       include("ward_heal").mend(obs, here.stops, lead, camp.press, say) then return end
+    if ward() then return end
     -- Not while the tank is still on its way back to us with the pack.
     local coming = false
     if phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then

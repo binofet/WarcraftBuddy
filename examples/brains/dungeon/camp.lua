@@ -458,6 +458,7 @@ function M.care(obs, role, full, quiet)
       for _, name in ipairs({ "Greater Heal", "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
         if M.press(obs, name, worst.guid) then return true end
       end
+    elseif M.beside and M.beside(obs, least) then return true   -- then those of the place who fight beside us (party.lua)
     end
   end
   if obs.in_combat then return false end
