@@ -5066,10 +5066,10 @@ local function lead_inside(obs, foes)
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")
-        -- Among them on open ground: from the next tick on the wait is held off it.
-        for _, f in ipairs(ruins.open(here, obs)) do
-          if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then include("raid/standoff").begin(memory, obs, pack[1]) end
-        end
+        -- From the next tick on the wait is held far off him, wherever he is met: asked only within the
+        -- 130 yards of the field's middle, half B stood 143 from it, waited 54 yards from one with three
+        -- more near, was set upon in four seconds, and all died (30 Dec 00:50:05).
+        include("raid/standoff").begin(memory, obs, pack[1])
         -- Not waited for on the open ground he walks: at our place off it. He came to us at the
         -- ramp's top while we waited, and a second with him (24 Dec 21:30).
         for _, f in ipairs(ruins.open(here, obs)) do
