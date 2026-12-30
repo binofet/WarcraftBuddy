@@ -18,11 +18,17 @@ local function resolve(n)
   if inc_dir then cands[#cands + 1] = inc_dir .. "/" .. n .. ".lua" end
   cands[#cands + 1] = BRAINS .. "/" .. n .. ".lua"
   cands[#cands + 1] = BRAINS .. "/world/" .. n .. ".lua"
+  -- raider asks for "brains/raid/x", which production resolves from the folder
+  -- above the brains root; the stub offers the same candidate last.
+  local parent = BRAINS:match("^(.*)/[^/]+$")
+  if parent then cands[#cands + 1] = parent .. "/" .. n .. ".lua" end
   for i = 1, #cands do
     local f = loadfile(cands[i])
     if f then return cands[i], f end
   end
-  error("cannot open any of: " .. table.concat(cands, ", "))
+  -- raider's raid_include falls back when the production include fails with
+  -- "include: cannot read"; the stub says the same so the fallback works.
+  error("include: cannot read " .. table.concat(cands, ", "))
 end
 function include(n)
   local path, f = resolve(n)
@@ -34,7 +40,7 @@ function include(n)
   end
   return inc[path]
 end
-wb = setmetatable({ log = function() end, item_name = tostring, roll = function() end,
+wb = setmetatable({ name = "someone", log = function() end, item_name = tostring, roll = function() end,
                     quests_of = function() return {} end, quest = function() return nil end },
   { __index = function() return function() end end })
 memory = {}
@@ -128,44 +134,46 @@ local modules = {
   "dungeon/events", "dungeon/exit_reach", "dungeon/far_body", "dungeon/fend", "dungeon/fetch", "dungeon/field",
   "dungeon/frail", "dungeon/gaps", "dungeon/haul", "dungeon/held_back", "dungeon/held_by", "dungeon/held_off",
   "dungeon/hide", "dungeon/hold", "dungeon/home", "dungeon/home_after", "dungeon/homes", "dungeon/instances",
-  "dungeon/kept_in", "dungeon/key_holder", "dungeon/killed_unseen", "dungeon/last_blow", "dungeon/lay_stone", "dungeon/let_go",
-  "dungeon/lever", "dungeon/locked", "dungeon/lockpick", "dungeon/lone", "dungeon/los", "dungeon/lure",
-  "dungeon/mends", "dungeon/mines", "dungeon/neutral", "dungeon/next", "dungeon/no_step", "dungeon/notice_far",
-  "dungeon/on_way", "dungeon/one_wait", "dungeon/open_gate", "dungeon/other", "dungeon/outer_door", "dungeon/outlast",
-  "dungeon/outrun", "dungeon/over_jump", "dungeon/party", "dungeon/pieces", "dungeon/places", "dungeon/ponder",
-  "dungeon/potion_wish", "dungeon/quiet", "dungeon/ran_off", "dungeon/refuge", "dungeon/rise", "dungeon/risen",
-  "dungeon/risen_seen", "dungeon/road", "dungeon/room", "dungeon/round_towns", "dungeon/rounds", "dungeon/sap_walk",
-  "dungeon/seek", "dungeon/share", "dungeon/shore", "dungeon/shut", "dungeon/shut_doors", "dungeon/shuttle",
-  "dungeon/sneaks", "dungeon/soulstone", "dungeon/stand_off", "dungeon/stealth_sight", "dungeon/step_off", "dungeon/step_out",
-  "dungeon/stock", "dungeon/stone_shop", "dungeon/stop_way", "dungeon/summon", "dungeon/surplus", "dungeon/swarm",
-  "dungeon/taunts", "dungeon/throw", "dungeon/thrown", "dungeon/to_body", "dungeon/towns", "dungeon/turned",
-  "dungeon/turned_seen", "dungeon/turns", "dungeon/uncharmed", "dungeon/uncurse", "dungeon/wake", "dungeon/wakeful",
-  "dungeon/walked_on", "dungeon/wanted", "dungeon/ward", "dungeon/ward_heal", "dungeon/whole", "dungeon/worse",
-  "emotes", "enchants", "eots", "eots_play", "fishing", "honor",
-  "honor_sellers", "hunter", "instance", "keep", "market", "menders",
-  "party", "petfood", "quester", "quiver", "raid/afterburn", "raid/allies",
-  "raid/answered", "raid/arms", "raid/arrows", "raid/bags", "raid/beats_seen", "raid/blood",
-  "raid/bot", "raid/breath", "raid/buffs", "raid/bystander", "raid/camp", "raid/cloak",
-  "raid/coins", "raid/data", "raid/dispel", "raid/fallen", "raid/field", "raid/gift",
-  "raid/hide", "raid/lava", "raid/mend", "raid/neutral", "raid/notice_far", "raid/opens",
-  "raid/orb", "raid/pets", "raid/raid", "raid/raise", "raid/rebirth", "raid/risen",
-  "raid/risen_seen", "raid/ruins", "raid/share", "raid/spare", "raid/stone", "raid/surplus",
-  "raid/tank", "raid/thrown", "raid/to_bank", "raid/turned", "raid/turned_seen", "raid/wanted",
-  "stock_up", "stoppable", "struck", "supply", "talents", "tame_lesson",
-  "training_order", "uses", "warsong", "warsong_play", "water", "world/abroad",
-  "world/alliance", "world/band", "world/birth", "world/brawl_ground", "world/class_chains", "world/class_trainers/alliance",
-  "world/class_trainers/horde", "world/class_trip", "world/closed_kept", "world/company", "world/days", "world/dungeon_rows",
-  "world/dungeon_takers", "world/ending", "world/errands", "world/far_lessons", "world/gather", "world/genes",
-  "world/glance", "world/graveyards", "world/guarded", "world/hangout", "world/hangout_places", "world/healers",
-  "world/horde", "world/journey", "world/jump", "world/lessons_away", "world/life", "world/lifts",
-  "world/lineage", "world/mine", "world/mount", "world/neutral_guards", "world/offduty", "world/over_sea",
-  "world/party", "world/pit", "world/pit_fight", "world/prize", "world/prize_list", "world/prizes",
-  "world/pvp", "world/quest", "world/quest_places", "world/quest_places/alliance_0", "world/quest_places/alliance_1", "world/quest_places/alliance_530",
-  "world/quest_places/alliance_571", "world/quest_places/horde_0", "world/quest_places/horde_1", "world/quest_places/horde_530", "world/quest_places/horde_571", "world/quest_starters",
-  "world/quest_takers/alliance_0", "world/quest_takers/alliance_1", "world/quest_takers/alliance_530", "world/quest_takers/horde_0", "world/quest_takers/horde_1", "world/quest_takers/horde_530",
-  "world/quester", "world/raider", "world/rally", "world/referee", "world/resident", "world/rest_note",
-  "world/ride", "world/stuff", "world/sunken", "world/tavern", "world/teleports", "world/town_guards",
-  "world/town_quests", "world/trades", "world/travel", "world/unreleased", "world/watch", "world/workshop",
+  "dungeon/kept_in", "dungeon/key_holder", "dungeon/killed_unseen", "dungeon/last_blow", "dungeon/lay_stone", "dungeon/lead_raise",
+  "dungeon/let_go", "dungeon/lever", "dungeon/locked", "dungeon/lockpick", "dungeon/lone", "dungeon/los",
+  "dungeon/lure", "dungeon/mends", "dungeon/mines", "dungeon/neutral", "dungeon/next", "dungeon/no_step",
+  "dungeon/notice_far", "dungeon/on_way", "dungeon/one_by_one", "dungeon/one_wait", "dungeon/open_gate", "dungeon/other",
+  "dungeon/outer_door", "dungeon/outlast", "dungeon/outrun", "dungeon/over_jump", "dungeon/own_steps", "dungeon/party",
+  "dungeon/pieces", "dungeon/places", "dungeon/ponder", "dungeon/potion_wish", "dungeon/quiet", "dungeon/ran_off",
+  "dungeon/refuge", "dungeon/rise", "dungeon/risen", "dungeon/risen_seen", "dungeon/road", "dungeon/room",
+  "dungeon/round_towns", "dungeon/rounds", "dungeon/rouse", "dungeon/sap_walk", "dungeon/seek", "dungeon/share",
+  "dungeon/shore", "dungeon/shut", "dungeon/shut_doors", "dungeon/shuttle", "dungeon/sneaks", "dungeon/soulstone",
+  "dungeon/stand_off", "dungeon/stealth_sight", "dungeon/step_off", "dungeon/step_out", "dungeon/stock", "dungeon/stone_shop",
+  "dungeon/stop_way", "dungeon/summon", "dungeon/surplus", "dungeon/swarm", "dungeon/taunts", "dungeon/throw",
+  "dungeon/thrown", "dungeon/to_body", "dungeon/towns", "dungeon/turned", "dungeon/turned_seen", "dungeon/turns",
+  "dungeon/uncharmed", "dungeon/uncurse", "dungeon/unseen", "dungeon/wake", "dungeon/wakeful", "dungeon/walked_on",
+  "dungeon/wanted", "dungeon/ward", "dungeon/ward_heal", "dungeon/whole", "dungeon/worse", "emotes",
+  "enchants", "eots", "eots_play", "fishing", "honor", "honor_sellers",
+  "hunter", "instance", "keep", "market", "menders", "party",
+  "petfood", "quester", "quiver", "raid/afterburn", "raid/allies", "raid/answered",
+  "raid/arms", "raid/arrows", "raid/bags", "raid/beats_seen", "raid/blood", "raid/bot",
+  "raid/breath", "raid/buffs", "raid/bystander", "raid/camp", "raid/cloak", "raid/coins",
+  "raid/data", "raid/dispel", "raid/fallen", "raid/field", "raid/fire", "raid/gift",
+  "raid/healthstone", "raid/hide", "raid/lava", "raid/mend", "raid/neutral", "raid/notice_far",
+  "raid/opens", "raid/orb", "raid/pets", "raid/raid", "raid/raise", "raid/rebirth",
+  "raid/risen", "raid/risen_seen", "raid/ruins", "raid/share", "raid/spare", "raid/standoff",
+  "raid/stone", "raid/surplus", "raid/tank", "raid/thrown", "raid/to_bank", "raid/turned",
+  "raid/turned_seen", "raid/wanted", "stock_up", "stoppable", "struck", "supply",
+  "talents", "tame_lesson", "training_order", "uses", "warsong", "warsong_play",
+  "water", "world/abroad", "world/alliance", "world/band", "world/birth", "world/brawl_ground",
+  "world/class_chains", "world/class_trainers/alliance", "world/class_trainers/horde", "world/class_trip", "world/closed_kept", "world/company",
+  "world/days", "world/dungeon_rows", "world/dungeon_takers", "world/ending", "world/errands", "world/far_lessons",
+  "world/gather", "world/genes", "world/glance", "world/graveyards", "world/guarded", "world/hangout",
+  "world/hangout_places", "world/healers", "world/horde", "world/journey", "world/jump", "world/lessons_away",
+  "world/life", "world/lifts", "world/lineage", "world/mine", "world/mount", "world/neutral_guards",
+  "world/offduty", "world/over_sea", "world/party", "world/pit", "world/pit_fight", "world/prize",
+  "world/prize_hunt", "world/prize_list", "world/prizes", "world/pvp", "world/quest", "world/quest_callers",
+  "world/quest_places", "world/quest_places/alliance_0", "world/quest_places/alliance_1", "world/quest_places/alliance_530", "world/quest_places/alliance_571", "world/quest_places/horde_0",
+  "world/quest_places/horde_1", "world/quest_places/horde_530", "world/quest_places/horde_571", "world/quest_starters", "world/quest_takers/alliance_0", "world/quest_takers/alliance_1",
+  "world/quest_takers/alliance_530", "world/quest_takers/horde_0", "world/quest_takers/horde_1", "world/quest_takers/horde_530", "world/quester", "world/raider",
+  "world/rally", "world/referee", "world/resident", "world/rest_note", "world/ride", "world/stuff",
+  "world/sunken", "world/tavern", "world/teleports", "world/town_guards", "world/town_quests", "world/trades",
+  "world/travel", "world/unreleased", "world/watch", "world/workshop",
 }
 local loaded, failed, total = 0, 0, 0
 local costs = {}
