@@ -14,7 +14,9 @@ BUS, BATCH = 0x31424257, 0x31435053                                 # "WBB1", "S
 BEGIN, END, ENTITY, MOVE, VALUES, DESTROY, CLEAR = 1, 2, 3, 4, 5, 9, 10
 CREATURE, PLAYER = 3, 4
 # Places in an entity's fields, as src/game/update_fields.h counts them; the worn things others see are from the same client's list.
-ENTRY, SCALE, RACE_CLASS, HEALTH, LEVEL, HELD, DISPLAY, OWN_DISPLAY, MOUNT, STATE, SKIN, BEARD, GENDER, WORN = 3, 4, 0x17, 0x18, 0x36, 0x38, 0x43, 0x44, 0x45, 0x4F, 0x99, 0x9A, 0x9B, 0x11B
+ENTRY, SCALE, TARGET, RACE_CLASS, HEALTH, LEVEL, HELD, DISPLAY, OWN_DISPLAY, MOUNT, STATE, SKIN, BEARD, GENDER, WORN = 3, 4, 0x12, 0x17, 0x18, 0x36, 0x38, 0x43, 0x44, 0x45, 0x4F, 0x99, 0x9A, 0x9B, 0x11B
+FLAGS, FLAGS_2, STUNNED, NO_TURNING = 0x3B, 0x3C, 0x40000, 0x8000
+STEPPING = 0xFF                                 # of the move flags: forward, back, to a side, turning (moveflag in src/game)
 PLACES = {0: "head", 2: "shoulders", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrists", 9: "hands", 14: "back", 15: "main_hand", 16: "off_hand"}
 
 
@@ -27,6 +29,7 @@ class Being:
     """Somebody or something in view."""
     def __init__(self, kind):
         self.kind, self.fields, self.at, self.facing, self.path = kind, {}, None, 0, None
+        self.steps, self.walked, self.walks = 0, False, False              # how often it was told anew where it is; whether it was on foot before that, and is now
 
     def place(self, now):
         """Where it is, and which way it looks, at a time of the stream's clock; on its way that is some way along its path."""
@@ -41,6 +44,19 @@ class Being:
             left -= step
         a, b = points[-2:] if len(points) > 1 else (points[-1],) * 2
         return points[-1], math.atan2(b[1] - a[1], b[0] - a[0]) if a[:2] != b[:2] else self.facing
+
+    def turn(self, now, beings):
+        """A creature that stands looks at its target. No packet says so, the client does it by itself: of 160 blows of standing and walking creatures
+        159 were struck at the target, and by what was told those that stood were 1.8 to 2.2 radians off it (medians of three streams, 30 Dec 2026)."""
+        if self.kind != CREATURE or not self.at or self.path and now < self.path[0] + self.path[1]:
+            return
+        self.at, self.facing = self.place(now)
+        self.path = None                        # arrived
+        there = beings.get(self.fields.get(TARGET, 0) | self.fields.get(TARGET + 1, 0) << 32)
+        if there and there is not self and there.at and not (self.dead() or self.fields.get(FLAGS, 0) & STUNNED or self.fields.get(FLAGS_2, 0) & NO_TURNING):
+            x, y, _ = there.place(now)[0]
+            if (x, y) != self.at[:2]:
+                self.facing = math.atan2(y - self.at[1], x - self.at[0])
 
     def way(self, now):
         """Where it is, which way it looks, and what is left of its path from there: the places still to come, and the time."""
@@ -114,9 +130,10 @@ class View:
         elif kind == ENTITY:
             what, bits, auras, fields, _ = struct.unpack_from("<2B3H", data)
             b = self.beings[guid] = Being(what)
-            _, *at, facing = struct.unpack_from("<I4f", data, 8)
+            moves, *at, facing = struct.unpack_from("<I4f", data, 8)
             if bits & 1:
                 b.at, b.facing = tuple(at), facing
+            b.walks = bool(moves & STEPPING)
             where = 48
             if bits & 2:
                 b.path, where = self._path(data, where, when)
@@ -125,7 +142,8 @@ class View:
         elif guid in self.beings:
             b = self.beings[guid]
             if kind == MOVE:
-                _, *at, facing, moving = struct.unpack_from("<I4fB", data)
+                moves, *at, facing, moving = struct.unpack_from("<I4fB", data)
+                b.steps, b.walked, b.walks = b.steps + 1, b.walked or b.walks, bool(moves & STEPPING)
                 b.at, b.facing, b.path = tuple(at), facing, self._path(data, 24, when)[0] if moving else None
             elif kind == VALUES:
                 b.fields.update(struct.iter_unpack("<HI", data[4:4 + 6 * struct.unpack_from("<H", data)[0]]))

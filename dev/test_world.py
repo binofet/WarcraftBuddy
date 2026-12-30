@@ -188,6 +188,17 @@ def check_live():
     assert ana.worn()['head'] == 5 and bor.place(6000) == ((4, 5, 6), .5) and not v.lost
     v.take(batch(9, (live.DESTROY, 1, b'')))
     assert v.lost and list(v.beings) == [2]
+    # a creature that has arrived looks at its target, wherever that goes; one that is stunned, dead or without a target stays as it is
+    v = live.View(); foe = lambda at, *more: bytes([live.CREATURE]) + being(at, {live.HEALTH: 9, live.TARGET: 1, live.TARGET + 1: 0, **dict(more)}, way if more == ((9, 9),) else None)[1:]
+    v.take(batch(7, (live.ENTITY, 1, being((10, 9, 0), {})), (live.ENTITY, 2, foe((0, 0, 0), (9, 9))), (live.ENTITY, 3, foe((10, 0, 0), (live.FLAGS, live.STUNNED))),
+                    (live.ENTITY, 4, foe((10, 0, 0), (live.TARGET, 77))), (live.ENTITY, 5, foe((10, 0, 0), (live.HEALTH, 0))), snapshot=True))
+    def turned(now):
+        for b in v.beings.values(): b.turn(now, v.beings)
+        return [round(b.place(now)[1], 2) for b in v.beings.values()]
+    end = v.beings[2].path[0] + v.beings[2].path[1]; last = v.beings[2].path[2][-1]
+    assert turned(end - 1)[1:] == [1.57, 1.5, 1.5, 1.5] and v.beings[2].path
+    assert near(turned(end), (1.5, math.atan2(9 - last[1], 10 - last[0]), 1.5, 1.5, 1.5), .01) and not v.beings[2].path
+    v.beings[1].at = (last[0] - 5, last[1], 0); assert near((turned(end + 1)[1],), (math.pi,), .01)
 
 
 class Tables:
@@ -311,10 +322,18 @@ def check_following(folder):
         way = struct.pack('<4I', 0, 4000, 0, 2) + struct.pack('<6f', -6, -5, 10, -2, -5, 10)
         Stream.ends['Ana'].send(batch(1, (live.MOVE, 2, struct.pack('<I4fB3x', 0, -6, -5, 10, 0, 1) + way)))
         move = (await until('move'))[-1]
-        assert move == {'move': 2, 'at': [-6, -5, 10], 'facing': 0, 'path': [[-6, -5, 10], [-2, -5, 10]], 'ms': 4000}
+        assert (move['move'], move['facing'], move['path'][1:]) == (2, 0, [[-2, -5, 10]]) and move['at'] == move['path'][0] and -6 <= move['at'][0] < -5 and 3000 < move['ms'] <= 4000
+        # one who walks by themselves is told to us place by place: they walk there, and then look where they look
+        Stream.ends['Ana'].send(batch(2, (live.MOVE, 2, struct.pack('<I4fB3x', 1, -4, -5, 10, 2, 0)), now=5100))
+        move = (await until('move'))[-1]
+        assert move['path'][1:] == [[-4, -5, 10]] and move['at'] == move['path'][0] and near((move['facing'],), (0,)) and 0 < move['ms'] <= follow.STEP
+        assert (await until('move'))[-1] == {'move': 2, 'at': [-4, -5, 10], 'facing': 2, 'path': [], 'ms': 0}
+        Stream.ends['Ana'].send(batch(3, (live.MOVE, 2, struct.pack('<I4fB3x', 0, -4, -5, 10, 2, 0)), now=5200)); await asyncio.sleep(4 * follow.TICK)
+        Stream.ends['Ana'].send(batch(4, (live.MOVE, 2, struct.pack('<I4fB3x', 0, -9, -5, 10, 1, 0)), now=5400))
+        assert (await until('move'))[-1] == {'move': 2, 'at': [-9, -5, 10], 'facing': 1, 'path': [], 'ms': 0}         # set there: no walk
         late, other = await asyncio.open_connection(*server.sockets[0].getsockname())
         assert 'world' in json.loads(await late.readline()); other.close()
-        Stream.ends['Ana'].send(batch(2, (live.DESTROY, 2, b''))); assert (await until('left'))[-1] == {'left': 2}
+        Stream.ends['Ana'].send(batch(5, (live.DESTROY, 2, b''))); assert (await until('left'))[-1] == {'left': 2}
         writer.write(b'nonsense\n{"follow": 5}\n{"follow": "Bor"}\n')
         assert (await until('world'))[-1]['follow'] == 'Bor'
         run.cancel(); server.close(); writer.close()

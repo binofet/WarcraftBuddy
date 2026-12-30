@@ -12,8 +12,11 @@ Unreal connects to the port on this machine and gets one JSON object a line: fir
   {"piece": id, "layer": "terrain" | "water" | "buildings" | "walking mesh", "file": path, "at": [x, y, z]}
   {"gone": id}
   {"figure": guid, "name": .. or "creature": its number, "dead": .., "file": path, "size": .., "at": [x, y, z], "facing": radians, "path": [[x, y, z], ..] from there on, "ms": time left on it}
-  {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes from there along the path in that time; no path: stands there
+  {"move": guid, "at": .., "facing": .., "path": .., "ms": ..}  goes from there along the path in that time; no path: stands there, looking that way
   {"left": guid}
+
+On a path one looks where it leads. Whoever has arrived and looks elsewhere, or turns where they stand, is told by a move without a path;
+a creature that stands turns to its target, as the client shows it. All of this comes within a twentieth of a second.
 
 With --moving the file of one who is alive holds a skeleton and up to three clips to play round and round, `stand`, `walk` and `run`; each says
 in its extras how many `seconds` it takes and, where the model knows it, the `speed` it is made for in yards a second (times the figure's
@@ -44,6 +47,9 @@ from live import REPO
 MIDDLE = 32 * 16                                # squares from the map's corner to its middle
 LOOK = .5                                       # seconds between looks at where the followed one is; by choice
 SILENCE = 10                                    # seconds without a word from the stream until it is asked anew; by choice
+TICK = .05                                      # seconds between looks at who moved: the stream comes that often (kFlushMs in src/spectator/spectator.cpp)
+STEP = 330                                      # ms: of a hundred words about somebody walking ninety come within that after the last (four streams, 30 Dec 2026)
+TURN = .11                                      # radians nobody is turned for: our own stand that far off whom they strike (median of 162 blows, 30 Dec 2026)
 QUEUE = 1 << 24                                 # bytes a listener may be behind before it is let go; by choice
 
 
@@ -195,6 +201,7 @@ class Follower:
     def __init__(self, pieces, radius, people=everybody, watch=live.Watch):
         self.pieces, self.radius, self.people, self.watch = pieces, radius, people, watch
         self.worker, self.listeners, self.state, self.want = ThreadPoolExecutor(1), set(), {}, None
+        self.told = {}                          # {guid: a Being as a listener has it, the real one, how many of its steps that holds, and when it was told}
         self.view, self.names, self.hour = None, {}, lambda: time.localtime().tm_hour + time.localtime().tm_min / 60
 
     # ---- telling
@@ -202,7 +209,7 @@ class Follower:
     def say(self, key, line):
         """Tells everybody, and remembers it for those who come later: what is under one key replaces what was."""
         if key[0] == "world":
-            self.state = {}
+            self.state, self.told = {}, {}
         if line is None:
             old = self.state.pop(key, None)
             if old is None:
@@ -268,9 +275,12 @@ class Follower:
                 except BlockingIOError:
                     pass
             loop.add_reader(w.socket, take)
+            moves = asyncio.create_task(self.moves(w, heard))
             try:
                 number = None
                 while self.want.lower() == who["character"].lower():
+                    if moves.done():
+                        moves.result()          # it only ends by a fault: let that be seen
                     view = self.view = w.view
                     if view.lost or time.monotonic() - heard[0] > SILENCE:
                         await asyncio.to_thread(w.join)            # raises when the character has gone
@@ -282,7 +292,43 @@ class Follower:
                         await self.look(number, view, who["guid"])
                     await asyncio.sleep(LOOK)
             finally:
+                moves.cancel()
                 loop.remove_reader(w.socket)
+
+    async def moves(self, w, heard):
+        """Tells who has moved or turned as soon as the stream says so."""
+        while True:
+            view, now = w.view, w.view.now + round((time.monotonic() - heard[0]) * 1000)
+            for b in view.beings.values() if view.whole else ():
+                b.turn(now, view.beings)
+            for guid in self.told.keys() & view.beings.keys() if view.whole else ():
+                self.move(guid, view.beings[guid], now)
+            await asyncio.sleep(TICK)
+
+    def move(self, guid, b, now):
+        """One figure's news, if it has any. Who walks by themselves is told to us as places: they get there from where the listener has them, in the time
+        since they were last heard of."""
+        has, real, steps, when = self.told[guid]
+        at, facing = has.place(now)
+        way = self.way(b, now)
+        if b is not real or b.steps != steps:
+            gone = math.dist(at, way["at"])
+            if not way["path"] and gone > .01 and (b.walked or b.walks):          # else it was set there: a portal, a summons
+                way.update(at=at, facing=math.atan2(b.at[1] - at[1], b.at[0] - at[0]) if b.at[:2] != at[:2] else b.facing, path=[at, b.at], ms=min(STEP, max(1, now - when)))
+            elif not way["path"] and not has.path and (at, facing) == (way["at"], way["facing"]):
+                self.tell(guid, b, way, now)    # a word that changes nothing
+                return
+        elif has.path and now < has.path[0] + has.path[1] + 1000 * TICK:          # one look later than it arrives: the listener's clock is a little behind
+            return
+        elif abs((facing - way["facing"] + math.pi) % (2 * math.pi) - math.pi) <= TURN:
+            return
+        self.tell(guid, b, way, now)
+        self.send({"move": guid, **way})
+
+    def tell(self, guid, b, way, now):
+        has = live.Being(b.kind)
+        has.at, has.facing, has.path = way["at"], way["facing"], (now, way["ms"], way["path"]) if way["path"] else None
+        self.told[guid], b.walked = (has, b, b.steps, now), False
 
     async def look(self, number, view, guid):
         """One look round: what is new is made and told, the nearest first; what is far is told gone."""
@@ -315,7 +361,7 @@ class Follower:
                 return
 
     async def beings(self, view, spot, work):
-        """Our characters and the creatures in view: who left, who moved, and one of those who came, the nearest: dressing takes half a second, and the
+        """Our characters and the creatures in view: who left, and one of those who came, the nearest: dressing takes half a second, and the
         ground and the others' ways are not to wait for a crowd. True while there are more."""
         there = {}
         for guid, b in list(view.beings.items()):
@@ -325,6 +371,7 @@ class Follower:
             self.names.update({c["guid"]: c for c in await asyncio.to_thread(self.people)})
         for guid in [k[1] for k in self.state if k[0] == "figure" and k[1] not in there]:
             self.say(("figure", guid), None)
+            self.told.pop(guid, None)
         dressed = False
         for guid, b in sorted(there.items(), key=lambda t: (('figure', t[0]) not in self.state, math.dist(t[1].at, spot))):
             if b.kind == live.CREATURE:
@@ -335,18 +382,16 @@ class Follower:
                 called = {"name": who["character"]}
             else:                               # not one of ours
                 continue
-            way = self.way(b, view.now)
             before, looks = self.state.get(("figure", guid)), World.looks(who, b)
             if not before or before["looks"] != looks:
                 if dressed:
                     return True
                 dressed = True
                 made = await work(self.pieces.figure, who, b)
+                way = self.way(b, view.now)
+                self.tell(guid, b, way, view.now)
                 self.say(("figure", guid), {"figure": guid, **called, "dead": b.dead(), "file": made and made[0], "size": made[1] if made else 1,
-                                            "looks": looks, "begun": b.path and b.path[0], "place": [b.at, b.facing], **way})
-            elif (before["begun"], before["place"]) != (b.path and b.path[0], [b.at, b.facing]):
-                before.update(way, begun=b.path and b.path[0], place=[b.at, b.facing])       # and so for those who come later
-                self.send({"move": guid, **way})
+                                            "looks": looks, **way})
 
     @staticmethod
     def way(b, now):
