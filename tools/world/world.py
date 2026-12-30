@@ -8,7 +8,7 @@
   --mesh             add the walking mesh our characters use (its folder: --mesh-dir or WB_NAV_DIR)
   --lines            and the edges of its triangles, as lines; there are glTF readers that refuse a file with lines in it
   --characters       add every character of ours who is there now, in what they wear; --markers: as plain markers
-  --moving           with both: who is alive comes on their bones, with the clips stand, walk and run that their model has
+  --moving           with both: who is alive comes on their bones, with those clips that their model has (CLIPS in tools/portraits/dress.py)
   --creatures        add the creatures the character sees now; at a spot: those the nearest of ours there sees
   --detail 2048      points along a 33-yard square of ground at the spot, fewer further off; 2048 is the textures' own fineness
   --hour 12.5        the hour of the light; default: now, as on the realm
@@ -383,12 +383,12 @@ class World:
         else:
             self.scene.node(name, under, shape, at, turn, size, **extras)
 
-    def figure(self, c, being):
+    def figure(self, c, being, dead=None):
         """The mesh of a character or a creature and its size, by tools/portraits/dress.py. Who looks the same shares it. With --moving, for
         who is alive: (mesh, its rig) and its size."""
         from PIL import Image
         import dress
-        looks = self.looks(c, being)
+        looks = self.looks(c, being, dead)
         real = lambda v: struct.unpack("<f", struct.pack("<I", v))[0]
 
         def make():
@@ -432,11 +432,12 @@ class World:
         return mesh, size
 
     @staticmethod
-    def looks(c, being):
+    def looks(c, being, dead=None):
         """All that decides how somebody or something looks."""
+        dead = being.dead() if dead is None else dead
         if number := being.shape():
-            return "creature", number, being.held() if being.kind == live.CREATURE else (), being.dead()
-        return "character", c["race"], tuple(sorted(being.worn().items())), being.look(), being.dead()
+            return "creature", number, being.held() if being.kind == live.CREATURE else (), dead
+        return "character", c["race"], tuple(sorted(being.worn().items())), being.look(), dead
 
     def creature(self, being, now):
         """A creature as it stands or lies there; nothing where the client shows nothing either."""

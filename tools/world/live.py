@@ -11,13 +11,13 @@ import time
 
 REPO = Path(__file__).resolve().parent.parent.parent
 BUS, BATCH = 0x31424257, 0x31435053                                 # "WBB1", "SPC1"
-BEGIN, END, ENTITY, MOVE, VALUES, DESTROY, CLEAR = 1, 2, 3, 4, 5, 9, 10
+BEGIN, END, ENTITY, MOVE, VALUES, CAST, COMBAT, DESTROY, CLEAR = 1, 2, 3, 4, 5, 7, 8, 9, 10
 CREATURE, PLAYER = 3, 4
 # Places in an entity's fields, as src/game/update_fields.h counts them; the worn things others see are from the same client's list.
 ENTRY, SCALE, TARGET, RACE_CLASS, HEALTH, LEVEL, HELD, DISPLAY, OWN_DISPLAY, MOUNT, STATE, SKIN, BEARD, GENDER, WORN = 3, 4, 0x12, 0x17, 0x18, 0x36, 0x38, 0x43, 0x44, 0x45, 0x4F, 0x99, 0x9A, 0x9B, 0x11B
 FLAGS, FLAGS_2, STUNNED, NO_TURNING = 0x3B, 0x3C, 0x40000, 0x8000
 STEPPING = 0xFF                                 # of the move flags: forward, back, to a side, turning (moveflag in src/game)
-PLACES = {0: "head", 2: "shoulders", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrists", 9: "hands", 14: "back", 15: "main_hand", 16: "off_hand"}
+PLACES = {0: "head", 2: "shoulders", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrists", 9: "hands", 14: "back", 15: "main_hand", 16: "off_hand", 17: "ranged"}
 
 
 def ask(*words):
@@ -30,6 +30,8 @@ class Being:
     def __init__(self, kind):
         self.kind, self.fields, self.at, self.facing, self.path = kind, {}, None, 0, None
         self.steps, self.walked, self.walks = 0, False, False              # how often it was told anew where it is; whether it was on foot before that, and is now
+        self.flags, self.when = 0, 0            # its move flags, and when they and its place were told
+        self.casting, self.acts = None, []      # (spell, until when); what it did since somebody last took note: ("blow", with the left) or ("spell", number)
 
     def place(self, now):
         """Where it is, and which way it looks, at a time of the stream's clock; on its way that is some way along its path."""
@@ -90,8 +92,8 @@ class Being:
         return seen if self.kind == CREATURE or seen != self.fields.get(OWN_DISPLAY) else None
 
     def held(self):
-        """What a creature has in its right and its left hand."""
-        return tuple(self.fields.get(HELD + i, 0) for i in (0, 1))
+        """What a creature has in its right and its left hand, and what it shoots with."""
+        return tuple(self.fields.get(HELD + i, 0) for i in (0, 1, 2))
 
     def worn(self):
         return {place: item for slot, place in PLACES.items() if (item := self.fields.get(WORN + 2 * slot))}
@@ -133,7 +135,9 @@ class View:
             moves, *at, facing = struct.unpack_from("<I4f", data, 8)
             if bits & 1:
                 b.at, b.facing = tuple(at), facing
-            b.walks = bool(moves & STEPPING)
+            b.walks, b.flags, b.when = bool(moves & STEPPING), moves, when
+            spell, left = struct.unpack_from("<2I", data, 36)
+            b.casting = (spell, when + left) if spell else None
             where = 48
             if bits & 2:
                 b.path, where = self._path(data, where, when)
@@ -144,7 +148,19 @@ class View:
             if kind == MOVE:
                 moves, *at, facing, moving = struct.unpack_from("<I4fB", data)
                 b.steps, b.walked, b.walks = b.steps + 1, b.walked or b.walks, bool(moves & STEPPING)
+                b.flags, b.when = moves, when
                 b.at, b.facing, b.path = tuple(at), facing, self._path(data, 24, when)[0] if moving else None
+            elif kind == CAST:
+                stage, _, _, spell, long = struct.unpack_from("<2BH2I", data)
+                if stage == 0 and long:
+                    b.casting = spell, when + long
+                elif stage and b.casting and b.casting[0] == spell:
+                    b.casting = None
+                if stage == 1:
+                    b.acts.append(("spell", spell))
+            elif kind == COMBAT:
+                if data[0] == 0:
+                    b.acts.append(("blow", bool(data[1] & 16)))
             elif kind == VALUES:
                 b.fields.update(struct.iter_unpack("<HI", data[4:4 + 6 * struct.unpack_from("<H", data)[0]]))
 

@@ -188,6 +188,9 @@ def check_live():
     assert ana.worn()['head'] == 5 and bor.place(6000) == ((4, 5, 6), .5) and not v.lost
     v.take(batch(9, (live.DESTROY, 1, b'')))
     assert v.lost and list(v.beings) == [2]
+    v.take(batch(10, (live.CAST, 2, struct.pack('<2BH2I', 0, 0, 0, 133, 3000)), (live.CAST, 2, struct.pack('<2BH2I', 1, 0, 0, 9, 0)))); assert bor.casting == (133, 8000) and bor.acts == [('spell', 9)]
+    v.take(batch(11, (live.CAST, 2, struct.pack('<2BH2I', 1, 0, 0, 133, 0)), (live.COMBAT, 2, struct.pack('<4BQ3I', 0, 16, 0, 1, 1, 0, 5, 0)), (live.COMBAT, 2, struct.pack('<4BQ3I', 1, 0, 0, 4, 1, 133, 5, 0))))
+    assert bor.casting is None and bor.acts[1:] == [('spell', 133), ('blow', True)]
     # a creature that has arrived looks at its target, wherever that goes; one that is stunned, dead or without a target stays as it is
     v = live.View(); foe = lambda at, *more: bytes([live.CREATURE]) + being(at, {live.HEALTH: 9, live.TARGET: 1, live.TARGET + 1: 0, **dict(more)}, way if more == ((9, 9),) else None)[1:]
     v.take(batch(7, (live.ENTITY, 1, being((10, 9, 0), {})), (live.ENTITY, 2, foe((0, 0, 0), (9, 9))), (live.ENTITY, 3, foe((10, 0, 0), (live.FLAGS, live.STUNNED))),
@@ -262,7 +265,7 @@ def check_scene(folder):
     assert [doc['nodes'][i]['name'] for i in doc['nodes'][0]['children']] == ['terrain', 'water', 'walking mesh', 'characters', 'creatures']
     assert w.count['squares of ground'] == 1 and w.count['characters'] == 4      # the far square is left out
     assert names['Ana']['translation'] == [5, 4, 0] and near(names['Ana']['rotation'], (0, 0, .7071, .7071)) and names['Ana']['mesh'] == names['Bor']['mesh']
-    assert w.count['creatures'] == 3 and asked[1:] == [(7, (0, 33), False), (7, (0, 33), True), (8, (0, 33), False)]
+    assert w.count['creatures'] == 3 and asked[1:] == [(7, (0, 33, 0), False), (7, (0, 33, 0), True), (8, (0, 33, 0), False)]
     glass = doc['materials'][doc['meshes'][names['creature 6']['mesh']]['primitives'][0]['material']]
     assert glass['alphaMode'] == 'BLEND' and glass['pbrMetallicRoughness']['baseColorFactor'][3] == .5 and 'KHR_materials_unlit' in glass['extensions']
     assert asked[0] == ('Human', {'head': 22267}, (0,) * 6, False) and names['Cid']['mesh'] == names['Dag']['mesh'] and names['Cid']['scale'] == [2] * 3
@@ -360,6 +363,41 @@ def tiny_model():
     return bytes(m)
 
 
+def check_acts():
+    """What somebody does, from what the stream says of them: made-up tables, and their own words for it."""
+    import acts
+    names = {0: ('Stand', 147), 4: ('Walk', 0), 5: ('Run', 0), 1: ('Death', 0), 16: ('AttackUnarmed', 0), 17: ('Attack1H', 16), 26: ('Ready1H', 25), 25: ('ReadyUnarmed', 0), 87: ('AttackOff', 88), 88: ('AttackOffPierce', 16),
+             51: ('ReadySpellDirected', 52), 52: ('ReadySpellOmni', 0), 53: ('SpellCastDirected', 54), 54: ('SpellCastOmni', 0), 124: ('ChannelCastDirected', 52), 126: ('Whirlwind', 0), 46: ('AttackBow', 0), 147: ('Closed', 0)}
+    class Tables:
+        def raw(self, table): return [(k, k, 0, 0, 0, to) for k, (_, to) in names.items()], lambda at: names[at][0]
+        def row(self, table, k):
+            if table == 'Spell':
+                if k not in (1, 2, 3, 4, 5): raise ValueError
+                return [2 if at == acts.SPELL_FLAGS and k == 3 else {1: 10, 2: 20, 4: 30}.get(k, 0) if at == acts.SPELL_VISUAL else 0 for at in range(140)], None
+            if table == 'SpellVisual': return {10: (10, 1, 2, 0, 0, 0, 0), 20: (20, 0, 0, 0, 0, 0, 3), 30: (30, 0, 4, 0, 0, 0, 0)}[k], None
+            return (k, 2 ** 32 - 1, {1: 51, 2: 53, 3: 124, 4: 126}[k]), None
+    spells = acts.Spells(Tables())
+    assert [spells.of(*a) for a in ((1, acts.READY), (1, acts.CAST), (2, acts.CHANNEL), (2, acts.CAST), (3, acts.CAST), (5, acts.CAST), (99, acts.CAST))] == ['readyspelldirected', 'spellcastdirected', 'channelcastdirected', None, 'shot', None, None]
+    clips = {n: (1, {'walk': 2.5, 'run': 7}.get(n, 0)) for n in ('stand', 'walk', 'run', 'death', 'attackunarmed', 'attack1h', 'ready1h', 'readyspellomni', 'spellcastdirected', 'attackbow')}
+    assert spells.fit('readyspelldirected', clips) == 'readyspellomni' and spells.fit('attackoff', clips) == 'attackunarmed' and spells.fit('whirlwind', clips) is None      # who lacks it does what stands in for it
+    d = acts.Doing(spells, clips, {'right': 'attack1h', 'left': 'attackoff', 'ready': 'ready1h', 'shot': 'attackbow'}, 2)
+    b, has = live.Being(live.PLAYER), live.Being(live.PLAYER); b.fields = {live.HEALTH: 5}
+    def news(now, *deeds):
+        b.acts = list(deeds); return [(l['clip'], l['play'], l['rate']) for l in d.news(b, has, now)]
+    assert news(0) == [('stand', 'round', 1)] and news(50) == []
+    has.path = (100, 1000, [(0, 0, 0), (15.4, 0, 0)]); assert news(100) == [('run', 'round', 1.1)] and news(150, ('blow', False)) == []         # its feet keep the pace of its way, for its size; no blow on the way
+    has.path = (1000, 1000, [(0, 0, 0), (4, 0, 0)]); assert news(1000) == [('walk', 'round', .8)]
+    b.flags = 1; assert news(2100) == [] and d.line['clip'] == 'walk'; b.flags = 0                                                                  # the next word is late: it does not stop for that
+    b.fields[live.FLAGS] = acts.IN_COMBAT; assert news(2200, ('blow', False)) == [('ready1h', 'round', 1), ('attack1h', 'once', 1)] and news(2250, ('blow', True)) == [('attackunarmed', 'once', 1)]
+    b.fields[live.FLAGS] = 0; assert news(2300) == [] and news(3250) == [('stand', 'round', 1)]                                                 # the blow first, then it stands easy
+    b.casting = (1, 5000); assert news(3300) == [('readyspellomni', 'round', 1)]
+    b.casting = None; assert news(4800, ('spell', 1)) == [('stand', 'round', 1), ('spellcastdirected', 'once', 1)] and news(4850, ('spell', 3)) == [('attackbow', 'once', 1)] and news(4900, ('spell', 5)) == []
+    b.fields[acts.CHANNELS] = 2; assert news(6000) == [('readyspellomni', 'round', 1)]; del b.fields[acts.CHANNELS]
+    b.fields[live.HEALTH] = 0; assert news(6100) == [('death', 'stay', 1)] and d.later(6600)['from'] == .5
+    b.fields[live.HEALTH] = 1; assert news(7000) == [('stand', 'round', 1)]
+    late = acts.Doing(spells, clips, {}, 1); b.fields[live.HEALTH] = 0; b.acts = []; assert late.news(b, has, 0) == [{'clip': 'death', 'play': 'stay', 'rate': 1, 'from': 1}]     # has long been dead
+
+
 def check_bones():
     """A made-up model on its bones: its clips, what is fastened to it, and the file."""
     sys.modules.pop('dress', None)
@@ -399,7 +437,7 @@ def check_refusals():
 
 def main():
     import tempfile
-    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_refusals): check()
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_acts, check_refusals): check()
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:
