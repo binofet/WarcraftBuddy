@@ -218,10 +218,22 @@ local function restores(item, aura)
   return f ~= nil and (f.auras[1] == aura or f.auras[2] == aura)
 end
 
+-- What it gives in five seconds: the most of its spell's values (Drink 1133 gives 249, 1135 332, 1137 489; Spell.dbc).
+local function strength(item)
+  local f, most = wb.spell(item.use_spell), 0
+  for i = 1, 3 do most = math.max(most, f and f.points and tonumber(f.points[i]) or 0) end
+  return most
+end
+-- How many we hold, and the one that gives most. (Until 30 December 2026 it was the last one in the bags, whatever it
+-- gave. A rest can be short: on Zul'Farrak's stair fifteen seconds between two waves.)
 local function stock(obs, aura)
-  local n, one = 0, nil
+  local n, one, most = 0, nil, nil
   for _, item in ipairs(holdings(obs)) do
-    if (item.required_level or 0) <= obs.level and restores(item, aura) then n, one = n + item.count, item end
+    if (item.required_level or 0) <= obs.level and restores(item, aura) then
+      local gives = strength(item)
+      n = n + item.count
+      if not one or gives >= most then one, most = item, gives end
+    end
   end
   return n, one
 end
