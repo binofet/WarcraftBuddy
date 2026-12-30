@@ -220,8 +220,8 @@ function M.pull(obs, stop, use)
   local may, wants = use.may_use(obs, lever)
   -- Its key in another's bag, or still in the body it came from: whoever has it opens it (key_holder.lua),
   -- asked for as long as we rest at a lever at most. (Zul'Farrak's cages: the Executioner's Key goes to
-  -- whom the loot falls to.)
-  if not may and type(wants) == "string" and not string.find(wants, "a script", 1, true) then
+  -- whom the loot falls to.) Not a thing the row names (`with`): that one is made and carried by the leader (pieces.lua).
+  if not may and not stop.with and type(wants) == "string" and not string.find(wants, "a script", 1, true) then
     if type(t.asked) ~= "number" or obs.tick < t.asked then t.asked = obs.tick end
     if obs.tick - t.asked < REST then
       memory.waited = obs.tick
