@@ -230,6 +230,7 @@ local function gear_up(obs, least, body)
     end
     if weapon and type(memory.fishing) == "table" and memory.fishing.held then better = false end      -- the pole is in hand (fishing.lua)
     if kind == 16 and memory.cloak_kept then better = false end      -- worn for what waits in here (raid/cloak.lua)
+    if q < 4 and type(memory.fire_kept) == "table" and memory.fire_kept[kind] then better = false end      -- (raid/fire.lua)
     if better then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then

@@ -1481,6 +1481,7 @@ local function dress(obs)
      combat.gear_up(obs, 4, data.role[me] ~= "tank" and 3 or nil) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map then return false end
   if not next(here.aura or {}) then
+    include("raid/fire").off()
     -- The tanks stood in Zul'Gurub in all their fire resistance, 400 health the less (24 Dec).
     if data.role[me] ~= "tank" then return false end
     memory.cool_tried = memory.cool_tried or {}
@@ -1500,6 +1501,7 @@ local function dress(obs)
     end
     return false
   end
+  if data.role[me] and include("raid/fire").dress(obs) then return true end
   memory.fire_tried = memory.fire_tried or {}
   local epic = {}                                   -- what a boss dropped is not taken off for it
   for _, item in ipairs(camp.holdings(obs)) do
@@ -1510,6 +1512,8 @@ local function dress(obs)
       local n = memory.fire_tried[item.guid] or 0
       if item.entry == want[1] and not item.worn and n < 3 and not epic[want[2]] and not (want[2] == 14 and memory.cloak_kept) then
         memory.fire_tried[item.guid] = n + 1
+        memory.fire_kept = memory.fire_kept or {}
+        memory.fire_kept[item.inventory_type or 0] = true      -- combat.gear_up leaves it on
         wb.equip(item.guid, want[2])
         return true
       end
@@ -6495,6 +6499,7 @@ function decide(obs)
       return
     end
   end
+  if include("raid/healthstone").eat(obs) then return end
   -- Or the tank he looks at, where he goes to whoever struck him most: who holds him is the
   -- leader's word, and at Ossirian the leader is dead within seconds.
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me or
@@ -6525,6 +6530,13 @@ function decide(obs)
     if memory.junk and gift.junk(camp.holdings(obs)) then return end
   end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
+  if #foes == 0 and data.role[me] then      -- a Healthstone for each healer and tank (raid/healthstone.lua)
+    local nine = {}
+    for _, m in ipairs(allies.list(obs, 200)) do if m.class == 9 then nine[m.guid] = true end end
+    local warlocks, group = {}, grouped()
+    for _, name in ipairs(data.members) do if group[name] and nine[group[name]] then warlocks[#warlocks + 1] = name end end
+    if include("raid/healthstone").run(obs, { role = role, warlocks = warlocks, first = place_in(data.members, me) or 1, group = group, tell = wb.tell }) then return gate("healthstone") end
+  end
   if watched(obs) then return gate("watched") end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
@@ -6574,6 +6586,7 @@ function on_message(peer, text)
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end
+  elseif w[1] == "rj" and data.role[peer] then include("raid/healthstone").heard(peer, w, memory.now_tick or 0)
   elseif w[1] == "rv" then include("raid/bot").heard(string.lower(peer), w, memory.now_tick or 0, leading, peer == data.leader)
   elseif w[1] == "rq" and leading then include("raid/stone").no(peer, w, memory.now_tick or 0)      -- a soulstone: the warlock's no, or the order
   elseif w[1] == "rq" and peer == data.leader then include("raid/stone").heard(w, memory.now_tick or 0)
