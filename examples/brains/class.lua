@@ -2860,6 +2860,8 @@ end
 function M.pet_stay(o)
   local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and rawget(wb, "pet_follow") and wb.pet()
   if not pet then return false end
+  local h = memory.pet_holds   -- she holds one, or is casting at it: "follow" would end the cast
+  if type(h) == "table" and h.tick == o.tick and h.pet == pet then return false end
   local s = memory.pet_stays
   if type(s) ~= "table" or s.pet ~= pet then
     wb.pet_mode("passive")
@@ -2871,7 +2873,9 @@ end
 function pet_free()
   local s = memory.pet_stays
   memory.pet_stays = nil
-  if type(s) == "table" and s.pet == wb.pet() and memory.pet_mode == s.pet then wb.pet_mode("defensive") end
+  -- Not while another rule has it on passive: pet_heel and let_be (held_by.lua) put it back themselves.
+  local function passive(by) return type(by) == "table" and by.pet == s.pet end
+  if type(s) == "table" and s.pet == wb.pet() and memory.pet_mode == s.pet and not passive(memory.pet_heel) and not passive(memory.let_be) then wb.pet_mode("defensive") end
 end
 
 -- In a fight: the pet goes where its master's target is.

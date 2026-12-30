@@ -95,4 +95,26 @@ do
   class.taming(o(7040))
   expect(memory.pet_stays == nil, "memory of another shape: begun anew")
 end
+
+-- Beside the other rules for a pet (Jaina's read of PR 2080).
+do
+  local class = include("class")
+  local function o(t, units) return { guid = ME, class = 9, map = 209, tick = t, time = t / 4, level = 46, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, base_mana = 500,
+                                      x = 0, y = 0, z = 0, in_combat = true, attacking = false, units = units or {}, auras = {}, presses = {}, items = {}, moving = false, party = {} } end
+  did, memory.pet_stays, memory.pet_heel, memory.let_be, memory.pet_on, memory.pet_mode = {}, nil, nil, nil, nil, PET
+  memory.pet_holds = { guid = "F1", pet = PET, tick = 8000 }
+  expect(class.pet_stay(o(8000)) == false and #did == 0, "she holds one this tick: not called off it", table.concat(did, ", "))
+  expect(class.pet_stay(o(8001)) == true and count("follow") == 1, "she holds none any more: to our side", table.concat(did, ", "))
+  memory.pet_holds = nil
+  local foe = { guid = FOE, entry = 5648, name = "Sandfury Shadowcaster", level = 45, hostile = true, dead = false, health = 4000, max_health = 4400, is_player = false, x = 20, y = 0, z = 0, distance = 20,
+                bearing = 0, target = ME, targeting_me = true }
+  for _, rule in ipairs({ "pet_heel", "let_be" }) do
+    did, memory.pet_stays, memory.pet_heel, memory.let_be, memory.pet_mode = {}, nil, nil, nil, PET
+    class.pet_stay(o(8100))
+    memory[rule] = { pet = PET, at = 8101, tick = 8101, guid = "F2" }
+    class.fight(o(8101, { foe }), foe)
+    expect(count("defensive") == 0, rule .. " has it on passive too: left so when we fight another", table.concat(did, ", "))
+    expect(memory.pet_stays == nil, "and ours is over", type(memory.pet_stays))
+  end
+end
 if bad > 0 then error("failed: " .. bad) end
