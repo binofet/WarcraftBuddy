@@ -260,6 +260,17 @@ function M.run(obs, fire)
   if not need then memory.buff_since = nil return false end
   memory.buff_since = memory.buff_since and obs.tick >= memory.buff_since and memory.buff_since or obs.tick
   if obs.class ~= 2 and obs.tick - memory.buff_since < rank * 12 then return false end
+  -- No druid gives it as the animal he walked here as (refused: 68): two stood at the way in for
+  -- minutes, the whole half waiting for the Gift (29 Dec 21:00). A bear's own form is raid/tank.lua's.
+  if obs.class == 11 and wb.cancel_aura then
+    for _, name in ipairs({ "Travel Form", "Cat Form", "Aquatic Form" }) do
+      local a = camp.aura(obs.guid, name)
+      if a then
+        wb.cancel_aura(a.spell)
+        return true
+      end
+    end
+  end
   -- One that will not take it is not asked again for a while.
   memory.buffed = memory.buffed or {}
   for _, m in ipairs(people(obs, 30)) do
