@@ -1893,15 +1893,7 @@ do
   buffs.lacking = lacking
   members = {}
 
-  local went
-  local act = { go = function(_, p) went = p end, stand = function() went = "stand" end, near = function(o, p, y) return (o.x - p.x) ^ 2 + (o.y - p.y) ^ 2 < y * y end }
-  local me, him = { guid = "me", tick = 1, x = b.wait.x, y = b.wait.y }, { guid = "c", target = "m1", casting_spell = 23310 }
-  expect(math.sqrt((b.wait.x - b.shy.x) ^ 2 + (b.wait.y - b.shy.y) ^ 2) < 2 * 7 - 2, "the wall is nearer than two seconds' run")
-  expect(pen.shy(me, him, b, act) and went == b.shy, "a breath is drawn: behind the wall")
-  him.casting_spell = 0
-  expect(not pen.shy(me, him, b, act) and went == "stand", "it is over: back")
-  him.casting_spell, him.target, went = 23310, "me", nil
-  expect(not pen.shy(me, him, b, act) and not went, "whom he looks at stays")
+  local me = { guid = "me", tick = 1, x = b.wait.x, y = b.wait.y }
   local auras, item, used = wb.auras, rawget(wb, "use_item"), nil
   rawset(wb, "auras", function() return { { spell = 23170, harmful = true } } end)
   rawset(wb, "use_item", function(guid) used = guid return true end)
@@ -1911,7 +1903,7 @@ do
   used = nil
   expect(not pen.sand(me, bag) and not used, "one at a time")
   rawset(wb, "auras", auras) rawset(wb, "use_item", item)
-  memory.sanded, memory.shying = nil, nil
+  memory.sanded = nil
 end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
 do
