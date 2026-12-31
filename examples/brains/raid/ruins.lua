@@ -47,7 +47,9 @@ end
 -- (Arcane Eruption): every twenty seconds, and half B died of it twice. So whoever does not hold
 -- him is 49 yards off when it comes, and back when it has gone.
 local ERUPTS, FULL, LATE, STONE, FIEND = 49, 0.62, 0.78, 0.72, 15527      -- STONE was 0.86: with his Fiends out his mana went from 60% to 97% in six seconds and four died in the burst, none having left (25 Dec 06:57)
-function M.mana(obs, boss, how, foes)
+function M.mana(obs, boss, how, foes, row)
+  -- Another who fills with our mana (data.mana): `out` and `from` are his.
+  local out, leave = row and row.out or ERUPTS, row and row.from
   if (boss.max_power or 0) <= 0 then return false end
   local full = boss.power / boss.max_power
   -- Healers stay: with all of them out, the tanks stood unhealed and four of them died, he at 49%
@@ -58,25 +60,25 @@ function M.mana(obs, boss, how, foes)
   -- one dead before they came). They are fought, and we step out only at the very end.
   local fiends = false
   for _, u in ipairs(foes or {}) do if u.entry == FIEND and not u.dead then fiends = true end end
-  local from = fiends and STONE or d > 20 and not memory.erupt and LATE or FULL
+  local from = leave or fiends and STONE or d > 20 and not memory.erupt and LATE or FULL
   -- Healers by turns: all staying, each took every burst and all four were dead at 57, 57, 80 and
   -- 102 seconds, the tanks five seconds after the last, he at 30% (25 Dec 06:35). Half of them
   -- are out for each burst, the other half for the next; so each takes every other one.
   local m = memory.bursts
   if not m or m.boss ~= boss.guid then m = { boss = boss.guid, n = 0 } memory.bursts = m end
   if m.high and full < 0.3 then m.n, m.high = m.n + 1, nil elseif full > 0.8 then m.high = true end
-  local stays = how.role == "healer" and ((how.healer or 0) + m.n) % 2 == 0
+  local stays = not leave and how.role == "healer" and ((how.healer or 0) + m.n) % 2 == 0
   -- Leaving by how fast it fills was tried twice (25 Dec 07:17, 07:30) and taken out: 31% and
   -- 22% where the thresholds alone had given 12%; the walking cost more than the bursts.
   -- Of the tanks only he who holds him stays: three who held nobody died in the one burst that felled
   -- the holder's half too, he at 20% (27 Dec 00:37:44; 00:41:23 two more, the other half).
   if how.holds or stays or full < from then memory.erupt = nil return false end
-  if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
-  if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end
+  if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, out, d)) end
+  if d < out - 2 then how.go(beyond(boss, obs, out - d)) return true end
   -- Out here: what he sent after us (his Mana Fiends while he is stone) is fought, he is not.
   local near
   for _, u in ipairs(foes or {}) do
-    if u.guid ~= boss.guid and not u.dead and flat(boss, u) > ERUPTS - 6 and u.distance < 30 and (not near or u.distance < near.distance) then near = u end
+    if u.guid ~= boss.guid and not u.dead and flat(boss, u) > out - 6 and u.distance < 30 and (not near or u.distance < near.distance) then near = u end
   end
   if near and how.role ~= "healer" then how.strike(near) return true end
   if obs.moving then how.stand() end
@@ -878,7 +880,7 @@ end
 function M.run(obs, foes, boss, stop, how)
   local kind = stop.ruins
   if kind == "trap" then return not how.holds and M.trap(obs, boss, how) end      -- his tank stays: he would come along
-  if kind == "mana" then return M.mana(obs, boss, how, foes) end
+  if kind == "mana" then return M.mana(obs, boss, how, foes, stop.from and stop) end
   if kind == "eggs" then return M.eggs(obs, foes, boss, how) end
   if kind == "crystals" then return M.crystals(obs, boss, stop, how) end
   return false

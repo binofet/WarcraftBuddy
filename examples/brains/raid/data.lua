@@ -181,6 +181,12 @@ M.broken = { ["Dark Mending"] = true, ["Great Heal"] = true, ["Drain Life"] = tr
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
              [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
 
+-- Who fills with our mana and bursts when he is full (Obsidian Eradicator, Temple of Ahn'Qiraj). From the client's
+-- spell data: Shock Blast (26458) costs 24,000 and does 6,563 to 8,437 to all within 40 yards; his Drain Mana (25671)
+-- takes 500 from each it lands on, up to sixteen by the guides, so one cast may fill a third: out from two thirds on.
+-- Warlocks take it out of him again (raid/prophet.lua). Not seen in play yet.
+M.mana = { [15262] = { ruins = "mana", out = 43, from = 0.66 } }
+
 -- Held by a tank and let be while their master lives (Core Rager).
 -- `aside`: how far from where their master is fought they are held.
 M.aside = 40      -- his Trust reaches 30 (20553)
@@ -557,6 +563,26 @@ M.instances = {
       -- wears off. One of the runners uses them, his tank leads him from one to the next.
       { boss = 15339, name = "Ossirian the Unscarred", still = true, escort = true, look = { x = -9406, y = 1880, z = 85.6 }, ruins = "crystals", runners = { "malbel", "paxsyn", "tibtok", "sevsyn", "hoxtok", "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
         stand = { x = -9407.7, y = 1960.2, z = 85.6 }, wait = { x = -9388.4, y = 1940.2, z = 85.6 }, x = -9502.8, y = 2042.7, z = 105.3 },
+    },
+  },
+  -- For forty. Places are the published spawn points and `wb route` between them, what is hard from the players' guides
+  -- and the client's own spell data. First rules, for a first look on 31 Dec 2026: nobody has fought here yet.
+  temple = {
+    name = "Temple of Ahn'Qiraj", map = 531, aura = {},
+    apart = true,      -- packs of four Sentinels twenty yards from one another, and three Eradicators on their rounds
+    sheep = true,      -- True Fulfillment (785) takes one of ours for 20 s, with three times the damage: a mage holds it
+    broken = { ["Arcane Explosion"] = true },      -- Skeram's (26192): a second's cast, about 430 to all within 30 yards
+    outside = { map = 1, door = { x = -8230.4, y = 2005.3, z = 129.9 }, meet = { x = -8243.0, y = 1987.0, z = 129.1 } },
+    -- One comes in at -8231 2011, seven yards from the way out: gathered 23 yards further in.
+    arrive = { x = -8222.0, y = 2032.0, z = 130.2 }, exit = { x = -8231.3, y = 2003.6, z = 129.9 },
+    stops = {
+      -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
+      -- (the guides): `images`, the one from before stays the target.
+      { boss = 15263, name = "The Prophet Skeram", still = true, images = true, clear = 75, own = 20, x = -8340.5, y = 2083.0, z = 125.8 },
+      -- NOT BUILT: her spin and her three guards', which strike all about them and choose whom they like.
+      { boss = 15516, name = "Battleguard Sartura", x = -8302.5, y = 1657.7, z = -29.8 },
+      -- NOT BUILT: his worms, dead within twenty seconds or they rage; those of us he carries into the side caves.
+      { boss = 15510, name = "Fankriss the Unyielding", x = -8085.4, y = 1196.7, z = -92.0 },
     },
   },
 }
