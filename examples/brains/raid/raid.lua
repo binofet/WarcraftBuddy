@@ -2352,12 +2352,14 @@ end
 -- At him, the end of a march; and still so a few steps back: the minute before
 -- he is taken began anew each time our tank went after a whelp (20:57).
 local function at_door(obs, s)
-  local m = s.march
-  if memory.backfor then return false end      -- on the way back to those who lie behind
+  -- One fetched as he walks by, with no march before him (Ebonroc): his door is where we wait, as wide as he is near
+  -- to us at. Without it the leader's rules failed at each look, 17 times in five seconds (30 Dec 20:29:17).
+  local yards = s.march and s.march.near or s.before and s.near_us
+  if memory.backfor or not yards then return false end      -- on the way back to those who lie behind
   -- Each door by itself: two who are met at one place took the word from each other at every look.
   memory.doors = type(memory.doors) == "table" and memory.doors or {}
-  if near(obs, s, m.near) then memory.doors[s.boss] = true
-  elseif memory.doors[s.boss] and not near(obs, s, m.near + 25) then memory.doors[s.boss] = nil end
+  if near(obs, s, yards) then memory.doors[s.boss] = true
+  elseif memory.doors[s.boss] and not near(obs, s, yards + 25) then memory.doors[s.boss] = nil end
   return memory.doors[s.boss] == true
 end
 -- On the march, with none but the small ones at us.
@@ -4760,7 +4762,7 @@ local function lead_inside(obs, foes)
     end
   end
   -- Near him there is no quiet either: a minute to drink, then he is taken.
-  if not m or march or not at_door(obs, stop) then memory.at_him = nil
+  if march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
   if memory.at_him and obs.tick - memory.at_him > 240 and why ~= "dead" and why ~= "far" then why = nil end
   if not march and stop.before and at_door(obs, stop) and why ~= "dead" and go_back(obs) then return end
