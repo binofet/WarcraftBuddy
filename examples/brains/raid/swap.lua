@@ -2,6 +2,7 @@
 --
 --   swap.taunt(obs, boss, act)   every other tank, each tick: his tank marked, the next one takes him with a taunt
 --   swap.side(obs, boss, act)    his tank: true where it stands well or no place is better, else the next step round him
+--                                (act.round: how far from him the tank goes round; five yards without)
 --
 -- act: me, tanks, living(name) -> guid, aura(guid, name), known(name), press(obs, name, guid), tank(name) -> is it one
 -- Shadow of Ebonroc (23340): eight seconds, and each blow at who has it heals him 25,000. One tank had him all along
@@ -62,11 +63,12 @@ function M.side(obs, boss, act)
   -- yards off for the sake of two, the tank was led about his other side while he drew his breath, and all 43 of us
   -- and our pets were struck by it (Flamegor, 30 Dec 22:16:53).
   local best, least, most, turn
+  local round = act.round or 5
   for way = -1, 1, 2 do
     local first, worst = nil, 0
     for i = 1, 15 do
       local dir = now + way * i * math.pi / 8
-      local x, y, z = boss.x + 5 * math.cos(dir), boss.y + 5 * math.sin(dir), obs.z
+      local x, y, z = boss.x + round * math.cos(dir), boss.y + round * math.sin(dir), obs.z
       if rawget(wb, "walkable") then
         local wx, wy, wz = wb.walkable(x, y, z, 4)
         if not wx or (wx - x) ^ 2 + (wy - y) ^ 2 >= 1.5 ^ 2 then break end      -- a wall: no way on round here
