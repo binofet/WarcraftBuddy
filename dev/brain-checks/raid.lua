@@ -251,7 +251,17 @@ for tick = 346, 365 do
   local o = look(tick, 1, { in_combat = true })
   if data.role[members[1].name] == "healer" then hear(members[1].name, 409, 1000, -900, -180, "0 0 1 0") end
   o.units = tick < 356 and { boss } or {}
+  -- The fight over and a druid of our tanks up: not lost, he raises. He falls: lost.
+  local one
+  for i, m in ipairs(members) do if i > 2 and data.role[m.name] and data.role[m.name] ~= "healer" and not one then one = m end end
+  local class = one and one.class
+  if tick >= 356 and tick < 361 and one then
+    one.class = 11
+    hear(one.name, 409, 1000, -900, -180)
+  end
   decide(o)
+  if tick == 360 then expect(one and memory.phase ~= "lost" and (memory.run.wipes or 0) == 0, "the fight over and one up who can raise: not lost", memory.phase) end
+  if one then one.class = class end
 end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
 expect(memory.run.over and not memory.begun, "the next try is a run of its own")
