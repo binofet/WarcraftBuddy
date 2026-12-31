@@ -5488,6 +5488,17 @@ local function lead_inside(obs, foes)
 end
 
 -- Nobody who can mend or raise is left standing, and no tank: it is over.
+-- One of ours lives in here who can raise, of whatever role.
+local function raiser(obs)
+  if not obs.dead and not obs.ghost and raise.can(obs.class) then return true end
+  local class = {}
+  local r = rawget(wb, "roster") and wb.roster()
+  for _, m in ipairs(r and r.members or {}) do if m.name then class[string.lower(m.name)] = m.class end end
+  for _, h in ipairs(present(obs, here.map)) do
+    if not h.dead and not h.ghost and raise.can(class[h.name]) then return true end
+  end
+  return false
+end
 local function lost(obs)
   if obs.map ~= here.map or not memory.run.at then return false end
   local up, healer = 0, false
@@ -5584,6 +5595,13 @@ local function lead(obs, foes)
   local gone = (memory.begun or memory.fighting) and lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost"
   if not gone then memory.lost_at = nil
   elseif not memory.lost_at or obs.tick < memory.lost_at then memory.lost_at = obs.tick end
+  -- Nor with the fight over and one alive who can raise: Chromaggus lay dead, a paladin and a druid of our tanks
+  -- stood by him, the raid was called lost in the same tick, and the thirty-eight dead released before either had
+  -- begun (31 Dec 00:44:11 to 00:44:33).
+  if gone and #foes == 0 and raiser(obs) then
+    if not memory.raiser_told then memory.raiser_told = true say(obs, "few of us are up and one of them can raise: not lost") end
+    gone = false
+  elseif memory.begun or memory.fighting then memory.raiser_told = nil end
   if gone and (#foes == 0 or obs.tick - memory.lost_at > 480) then
     memory.lost_at = nil
     count("wipes")
