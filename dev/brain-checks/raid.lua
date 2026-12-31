@@ -1646,6 +1646,36 @@ do
   rawset(wb, "walkable", walkable)
   memory.swap = nil
 end
+-- A tank who waits its turn at Flamegor, on our side of him: round him, so that nobody is before him if he turns to it.
+do
+  follower("Vendan", 1, { "Taunt" })
+  local allies, foes = include("allies"), rawget(wb, "foes")
+  local list, find = allies.list, allies.find
+  local folk = { { guid = "m1", name = "Maldan", x = -7389, y = -936.5, z = 465 } }
+  for i = 1, 9 do folk[#folk + 1] = { guid = "w" .. i, name = "Maltok", x = -7428, y = -940 + i, z = 465 } end
+  allies.list = function() return folk end
+  allies.find = function(_, guid) for _, m in ipairs(folk) do if m.guid == guid then return m end end end
+  local him = foe("f", "m1", 999300, 11981)
+  him.guid, him.name, him.x, him.y, him.z, him.in_combat = "f", "Flamegor", -7393, -939, 465, true
+  rawset(wb, "foes", function() return { him } end)
+  local function scene(from, to, x, y)
+    did = {}
+    for tick = from, to do
+      memory.now, memory.instance = tick / 4, "bwl"
+      on_message("maldan", "rs fight 469 -7391 -943 465 f -7391 -943 465.5 -7424 -936 465.5 m1 f=maldan none 0")
+      him.distance = math.sqrt((x - him.x) ^ 2 + (y - him.y) ^ 2)
+      decide(look(tick, 1, { map = 469, x = x, y = y, z = 465, in_combat = true, units = { him } }))
+    end
+    return done("move")
+  end
+  local m = scene(1, 40, -7398, -940)
+  local off = m and math.abs(math.deg(math.atan2(m[2] - him.y, m[1] - him.x) - math.atan2(-940 - him.y, -7398 - him.x))) % 360
+  expect(m and math.sqrt((m[1] - him.x) ^ 2 + (m[2] - him.y) ^ 2) < 7 and math.min(off, 360 - off) > 15, "one who waits on the raid's side goes round him", m and m[1] .. " " .. m[2])
+  m = scene(41, 60, -7392, -944)
+  expect(not m, "at his flank, with nobody beyond it, it stays", m and m[1] .. " " .. m[2])
+  allies.list, allies.find = list, find
+  rawset(wb, "foes", foes)
+end
 -- Three who stamp by Ebonroc's corner: each tank at its own place, all others behind, out of every stamp.
 do
   local guards = include("raid/guards")
