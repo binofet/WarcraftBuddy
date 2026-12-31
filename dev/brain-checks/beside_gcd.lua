@@ -4,6 +4,7 @@
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
+local ALONE = "Rejuvenation@0 Rejuvenation@6 Rejuvenation@12 Rejuvenation@18 Regrowth@24 Regrowth@32"
 local FACTS = { [1] = { name = "Rejuvenation", cast_time = 0, gcd = 1.5 }, [2] = { name = "Regrowth", cast_time = 2, gcd = 1.5 }, [3] = { name = "Nature's Swiftness", cast_time = 0, gcd = 0 } }
 for _, f in pairs(FACTS) do f.cost, f.cost_percent, f.power_type, f.cooldown, f.range, f.range_friend, f.range_min = 0, 0, 0, 0, 40, 40, 0 f.effects, f.auras, f.points, f.targets = { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } end
 local inc, tick, presses, gcd_until, casting, done, went, refused, stun
@@ -52,4 +53,17 @@ new()
 include("camp").press(obs(), "Rejuvenation", "tank") tick = tick + 1
 memory.side_press = "x"
 expect(pcall(function() return include("camp").press(obs(), "Regrowth", "tank") end), "memory of another shape: no error")
+-- A healer outside dungeon and raid (a resident): the class presses alone, nobody beside it. Nothing changes there: the
+-- same presses at the same ticks as before this rule (this case passes without it too), and no note is taken.
+new()
+for _ = 1, 40 do
+  local o = obs()
+  local hp = tick < 1020 and 70 or 45   -- a small heal at first, then the big one
+  local hurt = { guid = "tank", name = "Tank", is_player = true, in_party = true, hostile = false, health = hp, max_health = 100, distance = 10, x = 10, y = 0, z = 0, bearing = 0, level = 60, class = 1, dead = false }
+  o.units = { hurt }
+  o.party = { { guid = "tank", name = "Tank", unit = 1, in_view = true, online = true, dead = false, health = hp, max_health = 100, distance = 10, x = 10, y = 0, z = 0, level = 60 } }
+  include("class").support(o)
+  tick = tick + 1
+end
+expect(refused == 0 and #went > 1 and memory.side_press == nil and names() == ALONE, "the class alone: the same presses as before", refused .. " refused, " .. names())
 if bad > 0 then error("failed: " .. bad) end
