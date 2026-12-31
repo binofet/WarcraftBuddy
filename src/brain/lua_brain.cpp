@@ -1177,7 +1177,7 @@ class LuaBrain final : public Brain {
     a.kind = kLeaveParty;
     return finish(L, a);
   }
-  static int l_loot(lua_State* L) {  // wb.loot(guid): open, take everything, close.
+  static int l_loot(lua_State* L) {  // wb.loot(guid): open, take everything, close. A box in our bags too, once it is unlocked.
     Action a{};
     a.kind = kLoot;
     a.guid = check_guid(L, 1);

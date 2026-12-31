@@ -1843,6 +1843,18 @@ static void test_names_and_loot() {
   CHECK(looter.last()->id == first && looter.last()->stage == LootAttempt::Stage::done &&
         looter.last()->taken() == 2 && looter.last()->gold_taken && sent.back() == op::CMSG_LOOT_RELEASE);
 
+  // A box in our bags is opened by its place there, and answered with the same window.
+  const uint64_t box = 0x4000000000000123ull;
+  sent.clear();
+  uint64_t opened = looter.open_item(box, 19, 2, 1300);
+  CHECK(sent == std::vector<uint32_t>{op::CMSG_OPEN_ITEM} && looter.last()->id == opened &&
+        looter.last()->stage == LootAttempt::Stage::opening);
+  CHECK(looter.handle(op::SMSG_LOOT_RESPONSE, response(box, 0, false), 1400));
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(0), 1450);
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 1500);
+  CHECK(looter.last()->id == opened && looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 2 &&
+        sent.back() == op::CMSG_LOOT_RELEASE);
+
   // The server refuses (too far, not ours): failed, with its code.
   looter.open(corpse + 1, 2000);
   Writer refused;

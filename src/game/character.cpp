@@ -2989,7 +2989,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       party_.invite_from.clear();
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
-    case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
+    case brain::kLoot: return open_loot(a.guid);
     case brain::kUseItem: {
       Vec3 ground{a.x, a.y, a.z};
       uint64_t press = use_item(a.guid, a.target, &reason, a.flags & brain::kActionGroundTarget ? &ground : nullptr);
@@ -3305,6 +3305,15 @@ std::string Character::unit_label(const Entity& e) {
   if (e.type == ObjectType::player) return "player";
   if (const CreatureName* name = Names::get().creature(e.entry())) return name->name;
   return strf("entry %u", e.entry());
+}
+
+uint64_t Character::open_loot(uint64_t guid) {
+  if ((guid >> 48) == 0x4000) {   // An item's guid: the server wants its place in the bags.
+    const Holdings held = holdings(world_, self_.guid);
+    for (const HeldItem& h : held.items)
+      if (h.guid == guid) return looter_.open_item(guid, h.bag, h.slot, Loop::clock_ms());
+  }
+  return looter_.open(guid, Loop::clock_ms());
 }
 
 std::string Character::loots_text() {
@@ -4568,7 +4577,7 @@ std::string Character::ctl(std::string_view command) {
     uint64_t guid = 0;
     if (!parse_guid(rest, &guid)) return "usage: loot <guid>\n";
     if (state_ != State::in_world) return "not in world\n";
-    return strf("loot %llu: opening\n", static_cast<unsigned long long>(looter_.open(guid, Loop::clock_ms())));
+    return strf("loot %llu: opening\n", static_cast<unsigned long long>(open_loot(guid)));
   }
   if (verb == "loots") return loots_text();
   if (verb == "inventory") return inventory_text();
