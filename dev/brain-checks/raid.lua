@@ -5703,6 +5703,23 @@ do
     decide(look(tick, 3, { map = 469, in_combat = true, attacking = true, units = { whelp, him } }))
   end
   expect(#at > 0 and at[#at] == 12017, "a careful boss's small one at a healer: the hunter stays on him", at[#at])
+  -- One no taunt turns (`untaunted`): the measure is the second tank's 900, whole, and not 110% of the holder's.
+  do
+    local st
+    for _, inst in pairs(include("data").instances) do for _, s in ipairs(inst.stops or {}) do if s.boss == 12017 then st = s end end end
+    local keeps = st.keeps
+    st.keeps, st.untaunted = true, true
+    memory.over_threat, mine = nil, 700
+    local was = #at
+    scene(131, 138)
+    expect(#at > was and memory.over_threat == nil, "at 70% it strikes: under the second tank", #at - was)
+    mine = 850
+    scene(139, 139)
+    was = #at
+    scene(140, 146)
+    expect(#at == was and memory.over_threat ~= nil, "at 85% it stops: he would come to it when his tank dies", #at - was)
+    st.keeps, st.untaunted, memory.over_threat = keeps, nil, nil
+  end
   wb.group, wb.threat = group, nil
   -- He is whole and awake: no mana is won back, which draws him; at nine tenths it is again.
   local function awake(tick, health)

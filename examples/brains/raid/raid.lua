@@ -3307,10 +3307,14 @@ local function fight(obs, foes, orders)
       end end
       -- The holder dead and the next one thrown off as well: he goes to the third, or to half the
       -- second. Three warlocks at three quarters of a dead holder's were dead in twenty seconds (25 Dec 17:47).
+      local second = next_tank
       if next_tank > 0 then next_tank = math.max(third, next_tank / 2) end
       -- Not for one who has no such blow (`keeps`): stopped at 45% of his holder's threat some ninety times in four
       -- tries at Chromaggus, who stayed at his tank in all of them until that tank was dead.
       if not s.keeps then limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5)) end
+      -- One no taunt turns goes to whoever is next when his tank dies: that has to be a tank. Four warlocks at 94 to 99% of
+      -- a dead tank's threat died one after the other, and the fight with them (Nefarian, 31 Dec 10:56:25).
+      if s.untaunted and second > 0 then limit = math.min(limit, 0.9 * second / math.max(held_by, 1)) end
       -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
       -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
       if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
@@ -3325,7 +3329,7 @@ local function fight(obs, foes, orders)
     -- Room for what is in the air and for a list a second old: five hunters put 4,000 to 5,300 each
     -- into him in eight seconds, his tank had 4,400, and with the first Knock Away one of them
     -- stood at 124% (25 Dec 18:32:35).
-    local air = held_by and math.min(1500, held_by * 0.15) or 0
+    local air = held_by and not s.untaunted and math.min(1500, held_by * 0.15) or 0
     if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > math.max(held_by * limit - air, 0) then
       if not memory.over_threat then
         memory.over_threat = obs.tick

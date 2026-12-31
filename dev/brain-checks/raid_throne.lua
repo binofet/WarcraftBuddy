@@ -300,7 +300,10 @@ do
   memory, you.y = {}, row.bones.y - 34
   expect(run(140, 0.21) and fell and math.abs(fell[2] - (you.y + 29.5)) < 0.01, "four yards too far: as near as it reaches", fell and fell[2])
   memory, you.power = {}, 15
-  expect(not run(150, 0.21), "hardly any mana: no")
+  expect(run(150, 0.21) and fell, "hardly any mana: tried all the same")
+  you.presses = { { spell = 10187, stage = "failed", reason = 85, age = 0.5 } }
+  expect(not run(158, 0.21) and not fell, "refused: something else")
+  you.presses = nil
   memory, you.power, you.class = {}, 100, 5
   expect(not run(160, 0.21), "a priest has no rain")
   he.health, he.max_health, you.class, you.x, you.y, you.units, you.power, you.max_power, you.moving = keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7], keep[8], keep[9]
