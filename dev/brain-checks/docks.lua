@@ -1,5 +1,5 @@
 -- Fishing from the docks of Booty Bay (world/docks.lua with the real fishing.lua, offduty.lua and dock_places.lua): one
--- without a copper sells one loaf for the lesson and the pole; a player of the other side near by does not end it; ten
+-- without a copper sells one loaf for the lesson and the pole; a player of the other side and its pet near by do not end it; ten
 -- minutes of the hour, in turns; no two at one spot; a fight or something better to do ends it. Then life.lua's rule
 -- of when a resident begins.
 local bad = 0
@@ -50,7 +50,8 @@ local function world(more)
   }, { __index = function() return function() end end })
 end
 local function observe()
-  local units = { { guid = "foe", is_player = true, hostile = true, level = 80, x = w.x + 5, y = w.y, z = 9, distance = 5 } }
+  local units = { { guid = "foe", is_player = true, hostile = true, level = 80, x = w.x + 5, y = w.y, z = 9, distance = 5 },
+                  { guid = "hound", entry = 417, is_player = false, hostile = true, level = 80, x = w.x + 7, y = w.y, z = 9, distance = 7 } }   -- and its pet
   for guid, n in pairs({ t = TEACHER, s = SELLER }) do
     if flat(w, n) < 60 then units[#units + 1] = { guid = guid, entry = n.entry, x = n.x, y = n.y, z = n.z, distance = flat(w, n) } end
   end
@@ -77,7 +78,7 @@ local fished = 0
 for _ = 1, 2400 do pass() decide(observe()) if w.line then fished = fished + 1 end end
 expect(w.sold == "loaf1", "one loaf is sold, the cheapest food that pays for it, and nothing else", w.sold)
 expect(w.skill and find("pole") and w.money == 800 - 123, "lesson and pole from its own purse", w.money)
-expect(w.casts >= 5 and w.pulls >= 5 and not w.broken, "it fishes, though a player of the other side stands by", w.casts .. " casts, " .. w.pulls .. " pulls; " .. log())
+expect(w.casts >= 5 and w.pulls >= 5 and not w.broken, "it fishes, though a player of the other side stands by with its pet", w.casts .. " casts, " .. w.pulls .. " pulls; " .. log())
 local on_rail = false
 for _, p in ipairs(include("world/dock_places")[1].spots) do if flat(w, { x = p[1], y = p[2] }) <= 1.5 then on_rail = true end end
 expect(on_rail, "at one of the listed spots", w.x .. " " .. w.y)

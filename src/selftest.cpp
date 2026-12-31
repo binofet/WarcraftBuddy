@@ -47,6 +47,8 @@ extern "C" {
 #include "data/taxi.h"
 #include "data/transports.h"
 #include "game/caster.h"
+#include "game/character.h"
+#include "game/config.h"
 #include "game/errands.h"
 #include "game/items.h"
 #include "game/loot.h"
@@ -5336,6 +5338,51 @@ static void bench_brain() {
 }
 
 static void test_example_policies_compile();
+// A policy handed over before the first login has the client's spell data all the same (31 Dec 2026).
+static void test_brain_before_login() {
+  std::string dir = strf("/tmp/wb-selftest-early-%d", getpid());
+  std::filesystem::create_directories(dir);
+  {
+    // One spell, by the layout of data/spells.cpp: the id first, the name in field 136.
+    const uint32_t fields = 234;
+    const std::string names("\0Fishing\0", 9);
+    std::vector<uint32_t> row(fields, 0);
+    row[0] = 7620, row[136] = 1;
+    const uint32_t head[4] = {1, fields, fields * 4, static_cast<uint32_t>(names.size())};
+    std::ofstream f(dir + "/Spell.dbc", std::ios::binary);
+    f << "WDBC";
+    f.write(reinterpret_cast<const char*>(head), sizeof head);
+    f.write(reinterpret_cast<const char*>(row.data()), fields * 4);
+    f << names;
+    std::ofstream(dir + "/early.lua") << "local s = wb.spell(7620) error('it reads ' .. (s and s.name or 'nothing'))";
+  }
+  const char* before = getenv("WB_DBC_DIR");
+  const std::string kept = before ? before : "";
+  {
+    Loop loop;
+    Config config;
+    config.character = "Early", config.runtime_dir = dir, config.dbc_dir = dir;
+    Character early(loop, config);
+    std::string error;
+    // What the policy finds goes to the log, which is read here.
+    Disk::get().settle();                       // the log may be written by the disk's thread
+    const int real = dup(STDERR_FILENO), log = open((dir + "/log").c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    dup2(log, STDERR_FILENO);
+    const bool taken = early.set_brain("lua:" + dir + "/early.lua", &error);
+    Disk::get().settle();
+    fflush(stderr);
+    dup2(real, STDERR_FILENO);
+    close(real), close(log);
+    CHECK(taken);
+    std::ifstream f(dir + "/log");
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    CHECK(text.find("it reads Fishing") != std::string::npos);
+  }
+  if (before) setenv("WB_DBC_DIR", kept.c_str(), 1);
+  else unsetenv("WB_DBC_DIR");
+  std::filesystem::remove_all(dir);
+}
+
 int main() {
   // As after a restart of the machine: the clock written down began 50,000 seconds before this one.
   std::string clock_file = "/tmp/wb_selftest_clock_" + std::to_string(getpid());
@@ -5351,6 +5398,7 @@ int main() {
   test_ride_along();
   test_primitives();
   test_srp6_roundtrip();
+  test_brain_before_login();
   test_realm_list();
   test_warden_handshake();
   test_bus();
