@@ -3,6 +3,7 @@
 --   breath.trace(obs, boss, his, healer)   every tick, our leader only: how far he is from whom he looks at,
 --                                          who of us is how many degrees off his heading, and whether that
 --                                          one has a healer in reach. `healer(name)`: is that one a healer
+--   breath.toward(obs, u)                  where `u` looks, in radians
 --   breath.off(obs, u, x, y)               degrees between where `u` looks and the point x y
 --
 -- It measures and decides nothing. Asked before the first try at Firemaw's corner (27 Dec): where he
@@ -21,6 +22,7 @@ local function heading(obs, u)
   return u.facing or 0
 end
 
+M.toward = heading
 function M.allies(obs) return allies.list(obs, 100) end
 
 function M.off(obs, u, x, y)

@@ -2159,6 +2159,31 @@ do
       expect(act[1] ~= "inf" and act[1] ~= "tot" and act[2] ~= "inf" and act[2] ~= "tot", "he does not leave him for " .. tostring(act.what) .. " at tick " .. tick)
     end
   end
+  -- 23 yards from our place, one of ours called before him: round him, and not back to our place each other second.
+  -- And he at one who is no tank: his next tank stays with him and does not go back to our place.
+  for _, scene in ipairs({ "called", "astray" }) do
+    start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+    members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }
+    memory.instance = "bwl"
+    memory.his_landing = { guid = nef.guid, since = 0, over = true }
+    local mage = { guid = "m2", name = "Maltok", is_player = true, hostile = false, dead = false, health = 3000, max_health = 3000, distance = 9, x = -7546.8, y = -1246.5, z = 477, unit_flags = 0, class = 8 }
+    local back, round = 0, 0
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      did = {}
+      local holder = scene == "called" and "maldan" or "hoxdan"
+      on_message("maldan", string.format("rs fight 469 %.1f %.1f 477 %s %.1f %.1f 477 %.1f %.1f 479 m1 %s=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, holder, nef.guid))
+      nef.x, nef.y, nef.z, nef.target, nef.distance = -7547, -1251, 477, scene == "called" and "0000000000000001" or "m2", 5
+      decide(look(tick, 1, { map = 469, x = -7543.9, y = -1243.5, z = 477, units = { nef, maldan, mage }, in_combat = true }))
+      for _, act in ipairs(did) do
+        if act.what == "move" and type(act[1]) == "number" then
+          if math.abs(act[1] - b.stand.x) < 1 and math.abs(act[2] - b.stand.y) < 1 then back = back + 1 else round = round + 1 end
+        end
+      end
+    end
+    expect(back == 0, scene .. ": the tank does not go back to our place", back)
+    if scene == "called" then expect(round > 0, "it goes round him, away from the one before him", round) end
+  end
   -- And on the leader's word alone, he not seen yet and one of his waves at a tank.
   start("Maltok", 8, { "Frostbolt" })
   members = { { guid = "m1", name = "Maldan" } }

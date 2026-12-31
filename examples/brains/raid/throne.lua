@@ -6,6 +6,8 @@
 --   throne.hide(obs, stop, act)  who wears no cloak: behind the throne from the leader's word, or from when he is first
 --                                seen, until his landing's flame is out; true while there
 --   throne.aside(obs, stop, foes, act)   no tank: out from before him, to our place at his back; act.tank(guid) -> is it one
+--                                he looks at me, and a tank lives (act.tanks()): I lead him to where the tanks hold him;
+--                                at another who is no tank: out to his side
 --   throne.home(obs, stop, post, act)    no tank, his waves: back to our place from beyond where the tanks go
 --   throne.reach(obs, stop, foes, act)   a healer: to his side, when the tank he looks at is nearly out of reach
 --   throne.under(obs, boss)      a tank he does not look at: true while its threat is so near his tank's that it strikes no more
@@ -129,6 +131,10 @@ local REACH, WIDE, CLEAR = 45, 50, 60
 function M.aside(obs, stop, foes, act)
   local he
   for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
+  if he and he.x and he.target and string.find(he.target, "[1-9a-f]") and not act.tank(he.target) and not obs.dead and not obs.ghost and act.tanks and act.tanks() then
+    return M.astray(obs, stop, he, act)
+  end
+  memory.astray = nil
   if not he or not he.x or not he.target or not act.tank(he.target) or obs.dead or obs.ghost then memory.before_him_now = nil return false end
   local off, far = breath.off(obs, he, obs.x, obs.y), math.sqrt((he.x - obs.x) ^ 2 + (he.y - obs.y) ^ 2)
   local ours = breath.off(obs, he, stop.wait.x, stop.wait.y)
@@ -140,6 +146,37 @@ function M.aside(obs, stop, foes, act)
   end
   if not memory.before_him_now then return false end
   act.go(obs, stop.wait)
+  return true
+end
+
+-- His tank dead, he went to a warlock who stood among us and stayed there, then to two more, and one breath took nine and
+-- the next five (31 Dec 08:09:43 to 08:10:07). So who has him brings him to the tanks, and nobody else stays before him.
+function M.astray(obs, stop, he, act)
+  if memory.astray ~= he.target then
+    memory.astray = he.target
+    if he.target == obs.guid then wb.log("ASTRAY: he looks at me, who am no tank: I lead him to where the tanks hold him") end
+  end
+  if he.target == obs.guid then
+    if act.near(obs, stop.stand, 3) then if obs.moving then act.stand(obs) end return false end
+    act.go(obs, stop.stand)
+    return true
+  end
+  local off, far = breath.off(obs, he, obs.x, obs.y), math.sqrt((he.x - obs.x) ^ 2 + (he.y - obs.y) ^ 2)
+  if not off or off > CLEAR or far > REACH + 5 then memory.before_him_now = nil return false end
+  if off >= WIDE and not memory.before_him_now then return false end
+  if not memory.before_him_now then
+    memory.before_him_now = true
+    wb.log(string.format("BEFORE HIM: %.0f degrees off, %.0f yards, he looks at one who is no tank: out to his side", off, far))
+  end
+  local his = breath.toward(obs, he)
+  local spot, best = nil, nil
+  for way = -1, 1, 2 do
+    local dir = his + way * math.rad(90)
+    local p = { x = he.x + 15 * math.cos(dir), y = he.y + 15 * math.sin(dir), z = he.z }
+    local d = (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2
+    if not best or d < best then spot, best = p, d end
+  end
+  act.go(obs, spot)
   return true
 end
 

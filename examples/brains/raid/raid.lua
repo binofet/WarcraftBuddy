@@ -1058,7 +1058,10 @@ local function hold(obs, foes, holds, tanks)
         -- those who shoot had him out of reach or behind the wall (02:59).
         -- Before a breath it is a side that is kept, not a place: the one from which he looks away from us (raid/swap.lua).
         local side, was, will = nil, nil, nil
-        if by and boss.target == obs.guid and near(obs, spot, 15) then side, was, will = include("raid/swap").side(obs, boss, by) end
+        -- He who comes to us by himself stands where his tank first held him, 23 yards from our place: beyond fifteen the step
+        -- round him and the way back took turns each second, the tank stayed, and the four rogues he had called before
+        -- him died of one breath (31 Dec 08:07:47 to 08:07:55). Thirty: that, and the reach he is struck from.
+        if by and boss.target == obs.guid and near(obs, spot, stop.waves and 30 or 15) then side, was, will = include("raid/swap").side(obs, boss, by) end
         if type(side) == "table" and boss.distance < (stop.waves and 20 or 12) then
           memory.back = nil
           if stop.waves then tank.raid(obs, boss) end      -- it strikes him on the way
@@ -1069,6 +1072,9 @@ local function hold(obs, foes, holds, tanks)
         elseif memory.to_side then memory.to_side = nil stand(obs) end
         if side == true then memory.back = nil
         elseif not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
+        -- And at one who is no tank: to him, and struck. The next tank went to and fro between him and our place for ten
+        -- seconds, and two breaths took fourteen of us (31 Dec 08:09:44 to 08:10:08).
+        if stop.waves and boss.target ~= obs.guid then memory.back = nil end
         if memory.back and near(obs, spot, stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
@@ -6872,7 +6878,9 @@ function decide(obs)
     if heard and heard.map == obs.map and seat.waves and (heard.phase == "pull" or heard.phase == "fight") and not memory.resting and buffs.elixir(obs) then return gate("throne") end
     if role ~= "tank" and heard and heard.map == obs.map and include("raid/throne").home(obs, seat, heard.anchor, { go = go }) then return gate("throne") end
     if role == "healer" and include("raid/throne").reach(obs, seat, foes, { go = go, stand = stand, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
-    if role ~= "tank" and include("raid/throne").aside(obs, seat, foes, { go = go, stand = stand, near = near, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
+    if role ~= "tank" and include("raid/throne").aside(obs, seat, foes, { go = go, stand = stand, near = near, tanks = function()
+         for guid in pairs(tank_guids(obs)) do local t = allies.find(obs, guid) if t and not t.dead and not t.ghost then return true end end
+       end, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
   end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
