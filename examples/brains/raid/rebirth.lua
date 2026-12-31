@@ -115,7 +115,17 @@ function M.run(obs, s)
     if why and why ~= "busy" then s.log(string.format("REBIRTH on %s: %s%s", o.name, why, far and string.format(", %.0f yards", far) or "")) end
   end
   if ok then return true end
-  if why == "busy" then      -- our own cast runs out first, and no other is begun
+  if why == "busy" then
+    -- Our own cast runs out first, and no other is begun. With none running it is the global cooldown or a refused press
+    -- put aside for a while: then it heals on, and asks again each tick before anything else. One druid's was refused and
+    -- it stood from roar to roar without a cast, 27 seconds the longest, two tanks dead (Nefarian, 31 Dec 09:36 to 09:41).
+    if not obs.casting_spell then
+      if not o.aside then
+        o.aside = true
+        s.log(string.format("REBIRTH on %s: not at this moment, I heal on", o.name))
+      end
+      return false
+    end
     if obs.moving then s.stand() end
     return true
   end

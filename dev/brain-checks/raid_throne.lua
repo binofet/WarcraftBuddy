@@ -118,6 +118,15 @@ local tank = { guid = "tank", hostile = false, x = -7547, y = -1237, z = 477, is
 you.units, you.class = { he, tank }, 5
 you.x, you.y, you.z = -7536, -1230, 477                    -- beyond his tank
 expect(throne.aside(you, row, { he }, act) and went == row.wait, "a healer beyond his tank goes round to our place")
+do
+  local was = rawget(wb, "spell")
+  wb.spell = function(id) return { name = id == 20748 and "Rebirth" or "Healing Touch" } end
+  you.casting_spell, went = 20748, nil
+  expect(not throne.aside(you, row, { he }, act) and not went, "raising one of the dead: it stands till that is done", went)
+  you.casting_spell = 25297
+  expect(throne.aside(you, row, { he }, act) and went == row.wait, "a heal is broken off for it")
+  you.casting_spell, wb.spell = nil, was
+end
 you.x, you.y, went = row.wait.x, row.wait.y, nil
 expect(not throne.aside(you, row, { he }, act) and not went, "at his back: it stays")
 tank.x, tank.y = (he.x + row.wait.x) / 2, (he.y + row.wait.y) / 2
