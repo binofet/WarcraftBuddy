@@ -224,7 +224,7 @@ end
 memory = {}
 local known = function(name) return ({ ["Flash Heal"] = 1, ["Greater Heal"] = 2, ["Renew"] = 3 })[name] end
 local cancelled = false
-rawset(wb, "cancel", function() cancelled = true end)
+rawset(wb, "cancel", function(id) assert(type(id) == "number", "the game wants the spell") cancelled = true end)
 expect(not throne.hush(you, known) and not memory.camp_at, "not called: every heal")
 auras.you = { { spell = 23401, harmful = true } }
 you.casting_spell = 2
