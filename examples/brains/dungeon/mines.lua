@@ -220,9 +220,14 @@ end
 
 -- One the fight left lying (party.lua, planted_near): no walk over it from now
 -- on. False once it is taken for a part of the place.
-function M.mind(obs, u)
+-- `since`: when we first saw it. The note here goes when it is out of sight, and one we came back to was new again
+-- for another seventy-five seconds. (Zul'Farrak, Gerdan's five, 31 Dec 2026, 14:19:30 to 14:20:45: Weegli's Armed
+-- Barrel, by the End Door since 14:14:31. The only way out goes past it; all five stepped off it and walked back to it in turn.)
+function M.mind(obs, u, since)
   put(obs, u, nil, true)
-  return minds(store()[u.guid], obs.time) ~= nil
+  local m = store()[u.guid]
+  if type(since) == "number" and since < m.first then m.first = since end
+  return minds(m, obs.time) ~= nil
 end
 
 -- The mine a straight walk from where we are to x, y would come upon, or nil.

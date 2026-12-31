@@ -29,10 +29,11 @@ local function scene(name, class, at, opt)
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 9, down = {} }
   memory.on_map, memory.arrived, memory.stop, memory.anchor = 546, 0, 2, { x = 2, y = 0, z = 0 }
   local names = { "Ourdan", "Ourmir", "Ourtok", "Oursyn", "Ourbel" }
-  for tick = 1, 44 do
+  for tick = 1, opt.back and opt.back + 24 or 44 do
     local n = 8000 + tick
     local over = tick > 20
     memory.late = over
+    if opt.back and tick == opt.back then memory.stepped = false end
     local o = { tick = n, time = n / 4, guid = "00000000000008b0", map = 546, x = 0, y = 0, z = 0, facing = 0, health = 5000, max_health = 5000, power = 500, max_power = 1000, base_mana = 2000,
                 power_type = 1, level = 65, class = class, money = 100000, free_slots = 20, items = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {}, units = {},
                 in_combat = not over, moving = false, move_remaining = 0, dead = false, ghost = false }
@@ -40,7 +41,7 @@ local function scene(name, class, at, opt)
       o.units[1] = { guid = BOSS, entry = 17770, name = "Hungarfen", hostile = true, dead = false, health = 40000, max_health = 60000, level = 65, x = 2, y = 0, z = 0, distance = 2,
                      target = name == "Ourdan" and o.guid or "0000000000000401", targeting_me = name == "Ourdan", unit_flags = 0x80000, moving = false, facing = 0, reach = 2 }
     end
-    if tick > 12 and not (opt.late and not over) then
+    if tick > 12 and not (opt.late and not over) and not (opt.back and tick > 22 and tick < opt.back) then
       -- During the fight a little farther from us than after it: he fell beside it.
       local d = over and at or opt.first or 5
       o.units[#o.units + 1] = { guid = SHROOM, entry = 17990, name = "Underbog Mushroom", hostile = true, dead = false, health = 500, max_health = 500, level = 65, x = 0, y = d, z = 0, distance = d,
@@ -55,6 +56,8 @@ local function scene(name, class, at, opt)
       end
     end
     decide(o)
+    if memory.branch == "off what the fight planted" then memory.stepped = true end
+    memory.branch = nil
   end
   local far, near = 0, 99
   for _, m in ipairs(moves) do
@@ -70,10 +73,17 @@ for _, c in ipairs({ { "Ourdan", 1, "the tank" }, { "Ourtok", 4, "one of the oth
   expect(far >= 10 and near >= 8, "he is dead, his mushroom six yards off: " .. c[3] .. " steps off", far .. " " .. near .. " " .. said)
 end
 local far = scene("Ourtok", 4, 6, { late = true })
-expect(memory.branch ~= "off what the fight planted", "one that only came into sight after the fight: nothing new", memory.branch)
+expect(not memory.stepped, "one that only came into sight after the fight: nothing new", memory.branch)
 scene("Ourtok", 4, 25, { first = 5 })
-expect(memory.branch ~= "off what the fight planted" and type(memory.mines) == "table" and memory.mines[SHROOM], "twenty-five yards off: no step, but no walk over it", memory.branch)
+expect(not memory.stepped and type(memory.mines) == "table" and memory.mines[SHROOM], "twenty-five yards off: no step, but no walk over it", memory.branch)
 local m = include("mines")
 m.at = { x = 0, y = 0, z = 0, time = memory.now, moving = false }
 expect(m.over(0, 40) ~= nil and m.over(40, 0) == nil, "a way over it is seen, one beside it is free", "not seen")
+-- Weegli's barrel stays by the End Door for good, and the only way out goes past it. (Zul'Farrak, 31 Dec 2026, 14:19:30 to 14:20:45.)
+for _, c in ipairs({ { "Ourdan", 1, "the leader" }, { "Ourtok", 4, "one of the others" } }) do
+  scene(c[1], c[2], 6, { back = 400 })
+  expect(memory.stepped == false, "come back to one that has lain there for a minute and a half: a part of the place, no step off it, " .. c[3], tostring(memory.stepped))
+end
+scene("Ourtok", 4, 6, { back = 100 })
+expect(memory.stepped == true, "come back to one after twenty seconds: still stepped off", tostring(memory.stepped))
 if bad > 0 then error("failed: " .. bad) end

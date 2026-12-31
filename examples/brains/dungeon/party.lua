@@ -2734,12 +2734,12 @@ local function planted_near(obs, after)
           if not close and type(m.x) == "number" and type(m.y) == "number" and m.in_view ~= false and
              (m.x - u.x) ^ 2 + (m.y - u.y) ^ 2 <= 36 then close = true end
         end
-        f = { tick = obs.tick, near = watched and close, fresh = watched and u.distance <= 25 }
+        f = { tick = obs.tick, at = obs.time, near = watched and close, fresh = watched and u.distance <= 25 }
         seen[u.guid] = f
       end
       if f.moved == nil and u.moving then f.moved = true end
       local reach, known = planted_reach(u)
-      if (f.near or nf[u.entry] or known) and not f.moved and not u.moving and not (after and not include("mines").mind(obs, u)) and u.distance < reach + (u.type == 6 and 2 or 0) and
+      if (f.near or nf[u.entry] or known) and not f.moved and not u.moving and not (after and not include("mines").mind(obs, u, f.at)) and u.distance < reach + (u.type == 6 and 2 or 0) and
          not include("mines").leave(obs, here, u, f.near or f.fresh) then found[#found + 1] = u end
     end
   end
