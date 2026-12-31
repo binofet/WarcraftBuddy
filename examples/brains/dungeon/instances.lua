@@ -645,7 +645,7 @@ M.instances.brd = {
       ale = { item = 11325, need = 6, each = 2, quest = 4295, to = 9503, seller = { entry = 9499, x = 888, y = -180, z = -43.6 },
               wait = { x = 870, y = -227, z = -43.6 } } },   -- Gardan stood there before the shut door, 28 December, 17:57
     -- On the ramp behind it, out of sight of the guests and 18 yards from the next enemies' places.
-    { boss = 9502, name = "Phalanx", x = 880, y = -228.5, z = -44.8, fight_at = { x = 880, y = -228.5, z = -44.8 } },
+    { boss = 9502, name = "Phalanx", x = 880, y = -228.5, z = -44.8, behind = 170571, fight_at = { x = 880, y = -228.5, z = -44.8 } },
     { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
     { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 , encounter = "lyceum" },
     { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 , encounter = "lyceum" },

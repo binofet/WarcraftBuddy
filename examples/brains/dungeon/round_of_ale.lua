@@ -118,13 +118,31 @@ function M.step(obs, stop, use)
   return true
 end
 
+-- The door a stop lies `behind`: seen open in this run?
+local function burst(obs, door, run)
+  if type(run) ~= "table" then return false end
+  if type(run.burst) ~= "table" then run.burst = {} end
+  for _, o in ipairs(obs.objects or {}) do if o.entry == door and not o.ready then run.burst[door] = true end end
+  return run.burst[door] == true
+end
+
+-- Is this stop's boss to be left in peace? One who stands quiet among the guests until the
+-- door bursts (the stop's `behind`): not sought, not struck in passing, not gone back for
+-- while it has not been seen open. (Found by Uther before it was ever loaded: the round
+-- come to nothing, the leader two yards from Phalanx struck him in the middle of the bar.)
+function M.left(obs, stop, run)
+  return type(stop) == "table" and stop.behind ~= nil and not burst(obs, stop.behind, run)
+end
+
 -- Where one that turns on us is to be fought, when its stop names a place (`fight_at`):
 -- Phalanx, by the bar's back door, goes for us among forty guests who mind their own
 -- business until one of our spells strikes them. Halfway down the ramp behind the door
--- they are behind its wall. (The same guides.)
-function M.ground(foes, stops)
+-- they are behind its wall. (The same guides.) No such place while the door is shut.
+function M.ground(obs, foes, stops, run)
   for _, u in ipairs(foes or {}) do
-    for _, s in ipairs(stops or {}) do if s.fight_at and s.boss == u.entry then return s.fight_at end end
+    for _, s in ipairs(stops or {}) do
+      if s.fight_at and s.boss == u.entry and not M.left(obs, s, run) then return s.fight_at end
+    end
   end
 end
 

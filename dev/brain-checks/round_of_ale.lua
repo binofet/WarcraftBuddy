@@ -17,20 +17,24 @@ wb = setmetatable({
   spellbook = function() return {} end, spell_count = function() return 0 end, uses = function() return {} end,
   services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
   combo_points = function() return 0 end, cooldown = function() return 0 end,
-  move_to = function(x, y, z) w.x, w.y, w.z = x, y, z w.went[#w.went + 1] = string.format("%.0f %.0f", x, y) return true end,
-  raw_move_to = function(x, y, z) w.x, w.y, w.z = x, y, z return true end,
+  move_to = function(x, y, z)   -- `bar`: the door is shut, no step onto the ramp
+    if not (w.bar and x > 874 and y < -227.5) then w.x, w.y, w.z = x + w.off, y, z end
+    w.went[#w.went + 1] = string.format("%.0f %.0f", x, y) return true end,
+  raw_move_to = function(x, y, z) if not (w.bar and x > 874 and y < -227.5) then w.x, w.y, w.z = x, y, z end return true end,
   approach = function(g) for _, u in ipairs(w.units) do if u.guid == g then w.x, w.y, w.z = u.x + 1, u.y, u.z end end return true end,
   path = function(x, y, z) return { length = 5, partial = false, points = { { x, y, z } } } end,
   vendor = function(g) w.list = { npc = g, items = { { entry = 11325, price = 600, stack = 1, available = 10 } } } return true end,
   vendor_items = function() return w.list end,
   buy = function(e, n) w.buys = w.buys + 1 if e == 11325 and not w.sold_out then w.mugs, w.money = w.mugs + n, w.money - 600 end return true end,
   quest_turn_in = function(g, q) w.given = w.given + 1 if g == ROCKNOT and q == 4295 and w.mugs >= 2 and not w.deaf then w.mugs = w.mugs - 2 end return true end,
+  friendly = function() return false end, creature = function() return { type = 9 } end,   -- a golem: no totem, no trap
+  attack = function(g) w.struck[#w.struck + 1] = g return true end,
   use_object = function(g) w.used[#w.used + 1] = g return true end,
 }, { __index = function() return none end })
 
 local function scene(opt)
   said = {}
-  w = { x = 890, y = -197, z = -43.6, mugs = opt.mugs or 0, money = opt.money or 100000, buys = 0, given = 0, went = {}, used = {}, units = {},
+  w = { x = 890, y = -197, z = -43.6, mugs = opt.mugs or 0, money = opt.money or 100000, buys = 0, given = 0, went = {}, used = {}, struck = {}, off = opt.off or 0, bar = opt.on, units = {},
         sold_out = opt.sold_out, deaf = opt.deaf }
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
@@ -51,6 +55,7 @@ local function scene(opt)
                 { guid = PHALANX, entry = 9502, name = "Phalanx", x = 869, y = -225, z = -44 } }
     local units = {}
     for _, u in ipairs(w.units) do
+      u.faction = 734
       u.hostile, u.dead, u.is_player, u.health, u.max_health, u.unit_flags, u.level = false, false, false, 5000, 5000, 0, 55
       u.distance = math.sqrt((u.x - w.x) ^ 2 + (u.y - w.y) ^ 2)
       if u.distance < 12 then units[#units + 1] = u end      -- a full bar: only the nearest are in view
@@ -64,19 +69,19 @@ local function scene(opt)
                 in_combat = opt.hostile and open and tick >= open or false, moving = false, move_remaining = 0, dead = false, ghost = false }
     if w.mugs > 0 then o.items[1] = { guid = "4000000000000001", entry = 11325, count = w.mugs, name = "Dark Iron Ale Mug", slot = 23, bag = 255 } end
     o.objects[1] = { guid = "F110000000004F2F", entry = 170571, name = "Bar Door", type = 0, x = 870.7, y = -228.9, z = -43.8,
-                     distance = 5, ready = not (open and tick >= open) }
+                     distance = 5, ready = not (open and tick >= open + (opt.late or 0)) }
     o.objects[2] = { guid = "F110000000004F30", entry = 165738, name = "Dark Iron Ale Mug", type = 3, x = 892, y = -181.8, z = -42.8, distance = 3, ready = true }
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
       local c = ({ 5, 8, 3, 4 })[i]
       o.party[i] = { name = n, guid = string.format("%016X", 0x500 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
-                     x = o.x - 3, y = o.y, z = o.z, health = 3000, max_health = 3000, power = 3000, max_power = 3000,
+                     x = o.x - 3, y = o.y, z = o.z, health = 3000, max_health = 3000, power = opt.dry and open and tick >= open and 600 or 3000, max_power = 3000,
                      power_type = c == 4 and 3 or 0, level = 58, dead = false }
       memory.now = o.time
       on_message(n, string.format("hi 230 %s 0 0 0 1 0 0 - 0", n == "Ragmir" and "healer" or "dps"))
     end
     decide(o)
-    if opt.hostile and open and tick > open + 3 then return tick, at end
-    if memory.stop ~= at then return tick, at end
+    if opt.hostile and open and tick > open + 3 + (opt.late or 0) then return tick, at end
+    if memory.stop ~= at and not opt.on then return tick, at end
   end
   return nil, at
 end
@@ -107,4 +112,20 @@ scene({ opens = 40, hostile = true })
 local a = memory.anchor
 expect(type(a) == "table" and math.abs(a.x - 880) < 1 and math.abs(a.y + 228.5) < 1 and told("not here: fought at 880"), "Phalanx turns on us by the door: fought on the ramp behind it",
        (a and string.format("%.0f %.0f", a.x, a.y) or "no anchor") .. " " .. table.concat(said, " | "))
+-- The door bursts a second after he turns on us, or the healer is at a fifth: the ramp all the same.
+for _, c in ipairs({ { "the door bursts after he turns", { opens = 40, hostile = true, late = 4 } }, { "the healer is low", { opens = 40, hostile = true, dry = true } } }) do
+  scene(c[2])
+  a = memory.anchor
+  expect(type(a) == "table" and math.abs(a.x - 880) < 1 and math.abs(a.y + 228.5) < 1, c[1] .. ": the ramp all the same", a and string.format("%.0f %.0f", a.x, a.y) or "no anchor")
+end
+-- The round comes to nothing: Phalanx, neutral among the guests, is left in peace. (Uther's scene.)
+for _, off in ipairs({ 0, 1, 2, 2.9 }) do
+  for _, c in ipairs({ { "shut after two rounds", { ticks = 2600, on = true } }, { "too poor", { ticks = 1500, on = true, money = 1000 } } }) do
+    c[2].off = off
+    scene(c[2])
+    expect(#w.struck == 0 and told("Phalanx left in peace") and not told("back for Phalanx") and not told("Phalanx seen in passing") and not told("seeking Phalanx"),
+           string.format("%s, %.1f yards off: Phalanx is not struck, sought or gone back for", c[1], off), #w.struck .. " " .. table.concat(said, " | "))
+    expect(memory.stop ~= at + 1, "and the run goes on past him", memory.stop)
+  end
+end
 if bad > 0 then error("failed: " .. bad) end

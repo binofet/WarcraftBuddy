@@ -4843,9 +4843,7 @@ function lead_fight(obs, foes)
     if not memory.plan or not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       -- They came for us with more of them about: take it back the way we came.
-      local ground = obs.map == here.map and include("round_of_ale").ground(foes, here.stops)
-      local place = ground or obs.map == here.map and field.crowd(obs, 35) - #foes >= 3 and field.back(obs, 25)
-      if ground then memory.leash.placed = true say(obs, string.format("not here: fought at %.0f %.0f", ground.x, ground.y)) end   -- and no falling back from there
+      local place = obs.map == here.map and field.crowd(obs, 35) - #foes >= 3 and field.back(obs, 25)
       if place then
         memory.anchor, memory.plan, memory.expect = place, "far", math.max(#foes, tonumber(memory.expect) or 0)
         memory.phase = "ready"   -- so that the clock starts now
@@ -4916,6 +4914,18 @@ function lead_fight(obs, foes)
                              foes[1].name or "?", type(meant.x) == "number" and type(foes[1].x) == "number" and field.gap(meant, foes[1]) or 0))
     elseif type(memory.pulling) ~= "string" and memory.plan then
       say(obs, string.format("fight %d: no pull of ours under way; %s came at us", r.pulls, foes[1].name or "?"))
+    end
+  end
+  -- One with a place of his own to be fought at, once a fight, whatever was chosen above (round_of_ale.lua).
+  local ground = obs.map == here.map and r.ground_fight ~= memory.fighting and include("round_of_ale").ground(obs, foes, here.stops, r)
+  if ground then
+    r.ground_fight = memory.fighting
+    if not memory.anchor or field.gap(memory.anchor, ground) > 1 then
+      say(obs, string.format("not here: fought at %.0f %.0f", ground.x, ground.y))
+      memory.anchor, memory.plan, memory.expect = { x = ground.x, y = ground.y, z = ground.z }, "far", math.max(#foes, tonumber(memory.expect) or 0)
+      memory.leash, memory.stuck, memory.going, memory.changed = { ticks = 0, placed = true }, nil, nil, true   -- placed: no falling back from there
+      memory.phase = "ready"
+      set_phase(obs, "pull")
     end
   end
   if sap_rescue(obs, foes) then return end
@@ -6855,7 +6865,7 @@ local function clear(obs, foes, goal)
     -- Those that stand and shoot do not come to us: round a corner (los.lua).
     local hidden = not met and obs.map == here.map and include("los").pull(obs, pack, others, say)
     if hidden then plan, anchor = "far", hidden end
-    local ground = obs.map == here.map and include("round_of_ale").ground({ pack[1] }, here.stops)
+    local ground = obs.map == here.map and include("round_of_ale").ground(obs, { pack[1] }, here.stops, memory.run)
     if ground then plan, anchor = "far", ground end
     memory.expect = expect   -- before the ways that open a fight without coming by here again
     if open_on(obs, pack, others) then return end
@@ -6864,6 +6874,11 @@ local function clear(obs, foes, goal)
     memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
     memory.going = nil
     set_phase(obs, "pull")
+    return
+  end
+  if not goal and stop and stop.behind and obs.map == here.map and include("round_of_ale").left(obs, stop, memory.run) then
+    say(obs, string.format("%s left in peace: the door he is fought behind was not seen open", stop.name or tostring(stop.boss)))
+    memory.stop, memory.nearing, memory.seek, memory.await, memory.chore = memory.stop + 1, nil, nil, nil, nil
     return
   end
   if not goal and stop and stop.boss and obs.map == here.map then
@@ -6903,7 +6918,7 @@ local function clear(obs, foes, goal)
     local owed
     for i = 1, math.min(memory.stop - 1, #here.stops) do
       local s = here.stops[i]
-      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not passed[i] then
+      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not passed[i] and not include("round_of_ale").left(obs, s, memory.run) then
         owed = owed or {}
         owed[s.boss] = i
       end
@@ -6957,7 +6972,7 @@ local function clear(obs, foes, goal)
     local back = type(memory.run.back) == "table" and memory.run.back or {}
     memory.run.back = back
     for i, s in ipairs(here.stops) do
-      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not back[i] then
+      if s.boss and not (memory.run.down and memory.run.down[s.boss]) and not back[i] and not include("round_of_ale").left(obs, s, memory.run) then
         back[i], memory.run.backing = true, i
         memory.stop, memory.nearing, memory.seek, memory.await, memory.gave_up_at = include("lever").first(here.stops, i), nil, nil, nil, nil
         if memory.stop ~= i then memory.chore = nil end
