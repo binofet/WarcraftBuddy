@@ -4188,7 +4188,7 @@ local function call_out(obs, stop)
       end
     end
     -- He comes for whoever spoke: the tank goes beyond him meanwhile, the rest behind his back.
-    if stop.stand and stop.wait then
+    if stop.stand and stop.wait and not stop.waves then      -- (waves: raid/throne.lua)
       memory.anchor, memory.behind = stop.stand, stop.wait
       set_phase(obs, "pull")
       if not near(obs, stop.stand, 3) then go(obs, stop.stand) else stand(obs) end
@@ -4410,6 +4410,9 @@ local function lead_inside(obs, foes)
     fetching = at and at.before
     for _, u in ipairs(foes) do fetching = fetching and small_one(u.entry) end
   end
+  local seat = memory.begun and not obs.dead and not obs.ghost and here.stops[memory.stop or 0]
+  if seat and seat.waves and not (memory.run.down and memory.run.down[seat.boss]) and
+     include("raid/throne").lead(obs, seat, foes, { go = go, stand = stand, near = near, say = say, set_phase = set_phase }) then return end
   if #foes > 0 and not fetching then return lead_fight(obs, foes) end
   -- Hakkar takes the mind of his tank: for some seconds he is no foe of the leader's, the fight was
   -- called over and begun anew, and who was out for a son came back (24 Dec 12:19). Fifteen
@@ -6563,6 +6566,9 @@ function decide(obs)
     end
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
+  local seat = obs.map == here.map and include("raid/throne").of(here.stops)
+  -- He on the throne cannot be harmed while his waves come (the guides): he is nobody's foe.
+  for i = seat and #foes or 0, 1, -1 do if foes[i].entry == seat.talk then table.remove(foes, i) end end
   -- A kind let be (five fights, nothing killed) is no foe while it is: we walk on under its blows.
   if memory.shun then
     for i = #foes, 1, -1 do
@@ -6848,6 +6854,13 @@ function decide(obs)
     for _, u in ipairs(foes) do if u.target == obs.guid then held = true end end
     if include("raid/innervate").run(obs, { ready = function(name) local id = camp.known(name) return id and (wb.cooldown(id) or 0) <= 0 end,
          press = camp.press, aura = camp.aura, shape = druid.shape, held = held }) then return gate("innervate") end
+  end
+  if seat then
+    include("raid/throne").hush(obs, camp.known)
+    if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, cloaked = function()
+         for _, item in ipairs(camp.holdings(obs)) do if item.worn and item.entry == here.cloak then return true end end
+         return false
+       end }) then return gate("throne") end
   end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
