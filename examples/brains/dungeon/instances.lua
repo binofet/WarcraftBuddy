@@ -601,7 +601,7 @@ M.instances.gnomer = {
 local SHADOWFORGE_LOCK = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
                            key = 11000, key_name = "the Shadowforge Key", pick = 250 }
 M.instances.brd = {
-  without = { alliance = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
+  without = { alliance = "the Ring of Law, the Seven, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
@@ -639,6 +639,13 @@ M.instances.brd = {
     { boss = 9016, name = "Bael'Gar", x = 702.4, y = 184.5, z = -72.0 },
     { boss = 9033, name = "General Angerforge", x = 652.4, y = 21.4, z = -60.0 },
     { boss = 8983, name = "Golem Lord Argelmach", x = 846.8, y = 16.3, z = -53.6 },
+    -- The bar's back door, the only way on (round_of_ale.lua). Six mugs by the guides; two to a
+    -- time and the quest by quest_template.sql 4295; the places from creature.sql.
+    { name = "a round for Private Rocknot", x = 891, y = -198, z = -43.6, opens = 170571,
+      ale = { item = 11325, need = 6, each = 2, quest = 4295, to = 9503, seller = { entry = 9499, x = 888, y = -180, z = -43.6 },
+              wait = { x = 870, y = -227, z = -43.6 } } },   -- Gardan stood there before the shut door, 28 December, 17:57
+    -- On the ramp behind it, out of sight of the guests and 18 yards from the next enemies' places.
+    { boss = 9502, name = "Phalanx", x = 880, y = -228.5, z = -44.8, fight_at = { x = 880, y = -228.5, z = -44.8 } },
     { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
     { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 , encounter = "lyceum" },
     { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 , encounter = "lyceum" },

@@ -4843,7 +4843,9 @@ function lead_fight(obs, foes)
     if not memory.plan or not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       -- They came for us with more of them about: take it back the way we came.
-      local place = obs.map == here.map and field.crowd(obs, 35) - #foes >= 3 and field.back(obs, 25)
+      local ground = obs.map == here.map and include("round_of_ale").ground(foes, here.stops)
+      local place = ground or obs.map == here.map and field.crowd(obs, 35) - #foes >= 3 and field.back(obs, 25)
+      if ground then memory.leash.placed = true say(obs, string.format("not here: fought at %.0f %.0f", ground.x, ground.y)) end   -- and no falling back from there
       if place then
         memory.anchor, memory.plan, memory.expect = place, "far", math.max(#foes, tonumber(memory.expect) or 0)
         memory.phase = "ready"   -- so that the clock starts now
@@ -6853,6 +6855,8 @@ local function clear(obs, foes, goal)
     -- Those that stand and shoot do not come to us: round a corner (los.lua).
     local hidden = not met and obs.map == here.map and include("los").pull(obs, pack, others, say)
     if hidden then plan, anchor = "far", hidden end
+    local ground = obs.map == here.map and include("round_of_ale").ground({ pack[1] }, here.stops)
+    if ground then plan, anchor = "far", ground end
     memory.expect = expect   -- before the ways that open a fight without coming by here again
     if open_on(obs, pack, others) then return end
     if sap(obs, pack, others) then return end
@@ -7011,6 +7015,11 @@ local function clear(obs, foes, goal)
   if not goal and stop.talk and (near(obs, stop, 20) or stop.follow and type(memory.chore) == "table" and memory.chore.name == stop.name and
                                  memory.chore.chosen) then
     if talk(obs, stop) then return end
+    memory.stop, memory.chore = memory.stop + 1, nil
+    return
+  end
+  if not goal and stop.ale and (near(obs, stop, 20) or include("round_of_ale").begun(stop)) then
+    if include("round_of_ale").step(obs, stop, { say = say, go = go, phase = set_phase, holdings = camp.holdings }) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
