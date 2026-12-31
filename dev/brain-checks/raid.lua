@@ -1633,6 +1633,15 @@ do
   expect(swap.side({ guid = "me", tick = 1, x = 0, y = 5, z = 0 }, boss, act) == true, "he looks away from us: it stays")
   local to, was, will = swap.side({ guid = "me", tick = 1, x = 0, y = -5, z = 0 }, boss, act)
   expect(type(to) == "table" and was == 2 and will == 0, "we are before him: to another side", tostring(was) .. " " .. tostring(will))
+  expect((to.x ^ 2 + (to.y + 5) ^ 2) < 2.5 ^ 2, "by a small step round him", to.x .. " " .. to.y)
+  -- Two before him to the east, the many in the west, a wall in the north and south: it stays, whatever is beyond them.
+  folk = { { guid = "a", name = "Maltok", x = 20, y = 0 }, { guid = "b", name = "Venbel", x = 22, y = 0 } }
+  for i = 1, 9 do folk[#folk + 1] = { guid = "w" .. i, name = "Malsyn", x = -30, y = i - 5 } end
+  rawset(wb, "walkable", function(x, y, z) if math.abs(y) < 4.5 then return x, y, z end end)
+  expect(swap.side({ guid = "me", tick = 1, x = 2, y = 0, z = 0 }, boss, act) == true, "for two it does not walk past him before all the others")
+  rawset(wb, "walkable", function(x, y, z) if y > -3 then return x, y, z end end)
+  to = swap.side({ guid = "me", tick = 1, x = 2, y = 0, z = 0 }, boss, act)
+  expect(type(to) == "table" and to.x > 0 and to.y > 0, "the free way round, its first step", type(to) == "table" and to.x .. " " .. to.y or tostring(to))
   allies.list, allies.find = list, find
   rawset(wb, "walkable", walkable)
   memory.swap = nil
