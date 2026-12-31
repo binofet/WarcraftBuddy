@@ -1,0 +1,61 @@
+-- Where one fishes from the docks of a town (docks.lua). Each spot is { x, y, z, facing }.
+--
+-- Not guessed: found offline on 31 Dec 2026 in the realm's own map files (the walkable mesh, the water and the buildings),
+-- with the test fishing.lua makes of a place (`lines`): from each of these all nine lines fall in open water in sight, it
+-- lies at the edge (no ground to walk on three yards ahead), under the open sky, and there is a whole way to it from the inn
+-- and back. Two are never nearer than four yards. What no map file tells, whether the server takes the cast, fishing.lua
+-- finds out: three refusals and it looks for another place itself.
+return {
+  -- The rail of the boardwalk, from the ramp below the inn round the bay to the end of the pier. The circle holds the
+  -- town's traders (game data) and every spot.
+  { name = "Booty Bay", map = 0, x = -14385, y = 480, r = 150, spots = {
+    { -14416.0, 438.0, 9.7, 0.00 },
+    { -14414.0, 434.0, 9.2, 0.79 },
+    { -14410.0, 432.0, 9.1, 0.39 },
+    { -14406.0, 430.0, 8.8, 0.39 },
+    { -14402.0, 428.0, 8.6, 0.79 },
+    { -14397.3, 426.7, 8.0, 1.18 },
+    { -14392.0, 427.7, 7.5, 1.18 },
+    { -14388.0, 428.0, 7.5, 1.57 },
+    { -14384.0, 430.0, 7.4, 1.18 },
+    { -14379.7, 432.0, 7.4, 1.18 },
+    { -14375.8, 433.3, 7.4, 1.18 },
+    { -14371.6, 434.8, 7.4, 1.18 },
+    { -14367.4, 436.2, 7.4, 1.18 },
+    { -14362.0, 438.0, 7.4, 1.18 },
+    { -14358.0, 438.0, 7.4, 1.96 },
+    { -14355.4, 441.1, 7.5, 1.18 },
+    { -14351.8, 443.7, 7.6, 1.57 },
+    { -14348.0, 446.0, 7.6, 1.96 },
+    { -14344.3, 450.0, 7.7, 1.57 },
+    { -14341.5, 453.6, 7.8, 1.57 },
+    { -14338.7, 456.9, 7.9, 1.57 },
+    { -14336.0, 460.0, 8.0, 1.96 },
+    { -14333.9, 464.0, 8.1, 1.96 },
+    { -14331.8, 467.9, 8.2, 1.96 },
+    { -14329.6, 471.8, 8.4, 1.96 },
+    { -14327.4, 475.7, 8.7, 1.96 },
+    { -14325.3, 479.5, 9.6, 1.96 },
+    { -14323.8, 483.9, 9.0, 1.96 },
+    { -14321.5, 489.8, 8.8, 1.96 },
+    { -14319.8, 493.9, 8.8, 1.96 },
+    { -14318.0, 498.0, 8.8, 1.96 },
+    { -14316.0, 502.0, 8.8, 2.36 },
+    { -14314.5, 507.4, 8.8, 1.96 },
+    { -14312.9, 511.6, 8.8, 1.96 },
+    { -14310.9, 515.3, 9.1, 2.36 },
+    { -14308.8, 522.9, 8.8, 1.96 },
+    { -14306.9, 527.6, 8.8, 1.96 },
+    { -14305.2, 531.7, 8.8, 1.96 },
+    { -14303.6, 535.9, 8.7, 1.96 },
+    { -14302.0, 540.0, 8.8, 1.96 },
+    { -14300.0, 544.0, 8.7, 1.96 },
+    { -14298.4, 549.4, 8.7, 1.96 },
+    { -14296.8, 553.5, 8.7, 1.96 },
+    { -14295.2, 557.7, 8.7, 1.96 },
+    { -14293.1, 563.2, 9.0, 0.79 },
+    { -14288.0, 560.0, 8.9, 1.57 },
+    { -14284.3, 563.1, 8.3, 2.36 },
+    { -14280.0, 558.0, 8.9, 0.39 },
+  } },
+}
