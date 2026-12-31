@@ -1089,7 +1089,21 @@ local function hold(obs, foes, holds, tanks)
         if boss.distance < 5 and (not t or obs.tick < t.tick or obs.tick - t.tick >= 32) then memory.taunted = { tick = obs.tick } end
       end
     end
-    if stop.flank then
+    -- Who waits its turn at a drake stands so too that nobody else is before him when he turns to it: his wing beat
+    -- throws the first tank off and takes its threat, he looked at one who waited on our side of him, and the breath a
+    -- second later took fifteen and then all of us, he at 12% (Flamegor, 30 Dec 22:28:43 and 22:31:03).
+    local post = memory.orders and memory.orders.anchor or memory.anchor
+    local beside = by and post and boss.distance < 15 and near(obs, post, 25) and (boss.x - post.x) ^ 2 + (boss.y - post.y) ^ 2 < 15 ^ 2
+    if beside then
+      local side, was, will = include("raid/swap").side(obs, boss, by)
+      if type(side) == "table" then
+        if not memory.to_side then wb.log(string.format("SIDE: waiting, %d of us before him if he turned to me, round to where it is %d", was, will)) end
+        memory.to_side, memory.to_flank = true, nil
+        go(obs, side)
+        return true
+      elseif memory.to_side then memory.to_side = nil stand(obs) end
+    end
+    if stop.flank and not beside then
       -- The tank he looks at burns and stands there: the others are not beside it when it ends.
       local flank, one = flank_of(stop), find(allies.list(obs, 60), boss.target)
       if one and one.x and (one.x - flank.x) ^ 2 + (one.y - flank.y) ^ 2 < 12.5 ^ 2 then
