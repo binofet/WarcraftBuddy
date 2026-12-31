@@ -1838,6 +1838,32 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Most of us hurt at once: a prayer for the group that has the most of it, each priest another; one hurt alone: no prayer.
+do
+  start("Venmir", 5, { "Prayer of Healing", "Greater Heal" })
+  local pour, allies = include("raid/pour"), include("raid/allies")
+  local list, find, roster = allies.list, allies.find, rawget(wb, "roster")
+  local folk, r = {}, { raid = true, subgroup = 1, members = {} }
+  for i = 1, 14 do
+    folk[i] = { guid = "p" .. i, name = "x", class = i == 1 and 5 or 8, x = i, y = 0, health = 4000, max_health = 4000 }
+    r.members[i] = { guid = "p" .. i, subgroup = math.floor(i / 5) + 1 }
+  end
+  allies.list = function() return folk end
+  allies.find = function(_, guid) for _, m in ipairs(folk) do if m.guid == guid then return m end end end
+  rawset(wb, "roster", function() return r end)
+  local pressed
+  local function act(name) return { priests = { "malmir", "venmir" }, me = name, guid = function(n) return n == "malmir" and "p1" or nil end, known = function() return true end, press = function(_, n, g) pressed = n .. " " .. g return true end } end
+  local me = { guid = "me", class = 5, tick = 1, x = 0, y = 0, health = 4000, max_health = 4000 }
+  local function group_of(text) local g = text and tonumber(string.match(text, "p(%d+)$")) return g and math.floor(g / 5) + 1 end
+  expect(not pour.run(me, act("venmir")) and not pressed, "nobody hurt: no prayer")
+  folk[7].health = 500
+  expect(not pour.run(me, act("venmir")) and not pressed, "one alone is hurt: not a prayer for five", tostring(pressed))
+  for i = 5, 14 do folk[i].health = i < 10 and 1000 or 3200 end
+  expect(pour.run(me, act("malmir")) and group_of(pressed) == 2, "the first priest: the group hurt most", tostring(pressed))
+  expect(pour.run(me, act("venmir")) and group_of(pressed) == 3, "the second: the next", tostring(pressed))
+  allies.list, allies.find = list, find
+  rawset(wb, "roster", roster)
+end
 -- Chromaggus: all at the corner first, then the leader alone to the lever, and to him where he lies if he does not come.
 do
   start("Maldan", 1, {})
