@@ -10,7 +10,13 @@
 -- Each thing for sale has a board of its own, stuff<item><side>, so a buyer reads only the few it asks for.
 local M = {}
 
-local supply, workshop, prize = include("supply"), include("workshop"), include("prize")
+local supply = include("supply")
+-- By their full names where the policy is not one of world/: supply.lua asks for this file from there too (an artisan's
+-- price list), and those who fish and pick for themselves out of a player's party stood on "cannot read workshop" (31 Dec).
+local ok, workshop = pcall(include, "workshop")
+if not ok or type(workshop) ~= "table" then workshop = include("world/workshop") end
+local found, prize = pcall(include, "prize")
+if not found or type(prize) ~= "table" then prize = include("world/prize") end
 local own = supply.own
 local LIST, FRESH, LOOK = 600, 1500, 120        -- seconds between two lists of ours; an older one is nobody's; between two looks
 local OPEN = 2                                  -- orders of ours at a time
