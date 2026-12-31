@@ -374,6 +374,7 @@ memory.behind_now = function(obs)
   if not b then return nil end
   for _, s in ipairs(here.stops or {}) do
     if s.aside and b.x == s.wait.x and b.y == s.wait.y then
+      if s.guards and memory.guards_up and obs.tick >= memory.guards_up and obs.tick - memory.guards_up < 8 then return s.guards.back end
       if not memory.fighting then memory.stepped = nil end
       if memory.fighting and not memory.stepped then
         local there = memory.phase == "fight"
@@ -1111,6 +1112,13 @@ local function hold(obs, foes, holds, tanks)
     if not near(obs, post, 6) then go(obs, post) elseif obs.moving then stand(obs) end
     return true
   end
+  -- Several who stamp: he who looks at me is led to his own place, away from the others' and from all of us.
+  local apart = data.stamps[mine.entry or 0] and mine.target == obs.guid and include("raid/guards").of(here.stops, post)
+  local spot = apart and include("raid/guards").spot(apart, foes, holds, data.tanks, mine.guid)
+  if spot and (not near(obs, spot, 6) or memory.to_spot and not near(obs, spot, 2.5)) then
+    if not memory.to_spot then memory.to_spot = true wb.log(string.format("APART: I lead mine to %.0f %.0f", spot.x, spot.y)) end
+    return go(obs, spot) or true
+  elseif memory.to_spot then memory.to_spot = nil stand(obs) end
   if not tank.raid(obs, mine) then combat.fight(obs, mine) end
   return true
 end
@@ -1386,6 +1394,11 @@ local function staged(orders)
   end
 end
 local function post(obs, orders)
+  local apart = include("raid/guards").of(here.stops, orders.anchor)
+  if apart then
+    local n = role == "tank" and place_in(data.tanks, me) or 0
+    return apart.at[n] and n > 1 and apart.at[n] or combat.spot(obs, apart.back, 7)
+  end
   if staged(orders) then return combat.spot(obs, orders.behind, 7) end
   local back = role == "healer" or not (role == "tank" or MELEE[obs.class] or obs.class == 2)
   local wide = 7
@@ -4532,7 +4545,7 @@ local function lead_inside(obs, foes)
           -- A healer's place at one met far from the rest is between them and him: in reach of the leader
           -- (32 yards and a step, as they keep it themselves). Uncounted, eight of them left 28 of the
           -- thirty wanted, and Firemaw went by three times (27 Dec 03:31 to 03:33).
-          local w = s.aside or s.wait
+          local w = s.guards and memory.guards_up and obs.tick - memory.guards_up < 8 and s.guards.back or s.aside or s.wait
           local mends = s.before and not s.aside and data.role[h.name] == "healer" and (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 38 ^ 2
           if mends or (h.x - w.x) ^ 2 + (h.y - w.y) ^ 2 < 14 ^ 2 then there = there + 1 end
         end
@@ -4552,11 +4565,17 @@ local function lead_inside(obs, foes)
       end
       if alive then
         from = s.aside
+        for _, v in ipairs(s.guards and wb.foes(150) or {}) do
+          if v.entry == s.guards.entry and not v.dead then
+            if not memory.guards_up or obs.tick - memory.guards_up >= 8 then memory.changed = true end
+            memory.guards_up = obs.tick
+          end
+        end
         local p = memory.passer
         if near(obs, from, 3) and there >= (s.careful and math.min(30, all * 0.95) or all * 0.95) and p and p.away and obs.tick >= p.tick and obs.tick - p.tick < 8 then
           say(obs, string.format("%s lives by our place, at %.0f %.0f: fetched first, %s walks away", alive.name, alive.x, alive.y, s.name))
           memory.pulling, memory.target, memory.pulled_boss, memory.staging, memory.since = alive.guid, alive.guid, nil, nil, obs.tick
-          memory.anchor, memory.behind = s.aside, field.back(obs, RANGED_BACK) or s.aside
+          memory.anchor, memory.behind = s.aside, memory.guards_up == obs.tick and s.guards.back or field.back(obs, RANGED_BACK) or s.aside
           memory.pull_from = { guid = alive.guid, x = obs.x, y = obs.y, reach = math.max(45, alive.d) }
           return
         end
@@ -6076,12 +6095,12 @@ local function follow(obs, foes)
     -- Nor back up to him while we go before him and Ossirian (mend).
     local woke = type(memory.boss_woke) == "table" and memory.boss_woke.at
     local before = woke and memory.before_him == woke and memory.met_at ~= woke
-    if role == "healer" and o.x and not below and not before and not (flank and (flank.from or flank.aside)) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    if role == "healer" and o.x and not below and not before and not (flank and (flank.from or flank.aside)) and not include("raid/guards").of(here.stops, o.anchor) and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     -- The other tanks go with the one who fetches, where no boss's places are set: what comes
     -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
     -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to
     -- them all twenty together woke their neighbours three times (01:41, 01:43, 01:51).
-    if o.phase == "pull" and role == "tank" and me ~= data.leader and o.x and o.anchor and not staged(o) and not below and
+    if o.phase == "pull" and role == "tank" and me ~= data.leader and o.x and o.anchor and not staged(o) and not include("raid/guards").of(here.stops, o.anchor) and not below and
        field.gap(o, o.anchor) > 12 and field.gap(obs, o) > 8 then
       return go(obs, combat.spot(obs, o, 5))
     end
