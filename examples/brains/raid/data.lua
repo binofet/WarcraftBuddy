@@ -442,7 +442,7 @@ M.instances = {
       -- a heal reaches and about as far from him as his roar (35, Spell.dbc 22686), for he stands on our side of his tank. All of it ground by `wb route`. Not yet tried.
       { boss = 11583, name = "Nefarian", talk = 10162, careful = true, keeps = true, breath = 22539, flame = 22682, fears = true,
         x = -7552.0, y = -1237.3, z = 476.9,
-        waves = { stand = { x = -7576.0, y = -1253.5, z = 480.0 }, wait = { x = -7589.0, y = -1255.0, z = 481.2 } },
+        waves = { all = 42, stand = { x = -7576.0, y = -1253.5, z = 480.0 }, wait = { x = -7589.0, y = -1255.0, z = 481.2 } },
         stand = { x = -7540.0, y = -1227.5, z = 477.4 }, wait = { x = -7573.0, y = -1250.5, z = 479.5 },
         aside = { x = -7592.5, y = -1264.5, z = 481.2 } },
     },

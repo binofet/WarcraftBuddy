@@ -2115,6 +2115,20 @@ do
     if m and type(m[1]) == "number" then to = m end
   end
   expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "a mage without a cloak goes behind the throne", to and (to[1] .. " " .. to[2]))
+  -- And on the leader's word alone, he not seen yet and one of his waves at a tank.
+  start("Maltok", 8, { "Frostbolt" })
+  members = { { guid = "m1", name = "Maldan" } }
+  memory.instance, to = "bwl", nil
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 480 %s %.1f %.1f 480 %.1f %.1f %.1f m1 maldan=%s none 0", b.waves.stand.x, b.waves.stand.y, red.guid, b.waves.stand.x, b.waves.stand.y, b.aside.x, b.aside.y, b.aside.z, red.guid))
+    red.x, red.y, red.z, red.target, red.distance = -7565, -1212, 478, "m1", 6
+    decide(look(tick, 8, { map = 469, x = -7560, y = -1208, z = 477, units = { red }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+  end
+  expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "on the leader's word a mage leaves the last of the waves to the tanks", to and (to[1] .. " " .. to[2]))
   buffs.lacking = lacking
 end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
