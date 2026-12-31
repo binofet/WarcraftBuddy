@@ -1838,6 +1838,32 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Innervate: to the priest with least left, each druid another; a bear leaves its form for it, not while it is struck.
+do
+  start("Garmir", 11, { "Innervate" })
+  local inn, allies = include("raid/innervate"), include("raid/allies")
+  local list, folk = allies.list, {
+    { guid = "p1", class = 5, power = 3000, max_power = 6000 }, { guid = "p2", class = 5, power = 900, max_power = 6000 },
+    { guid = "p3", class = 5, power = 1200, max_power = 6000 }, { guid = "m1", class = 8, power = 10, max_power = 6000 }, { guid = "d1", class = 11, power = 1, max_power = 2 } }
+  allies.list = function() return folk end
+  local to, shaped, inform, given = nil, 0, false, {}
+  local act = { ready = function() return true end, press = function(_, _, g) to = g return true end, aura = function(g) return given[g] end,
+    shape = function() if inform then inform, shaped = false, shaped + 1 return true end return false end }
+  local function druid(guid) return { guid = guid, class = 11, in_combat = true, tick = 1 } end
+  expect(inn.run(druid("d0"), act) and to == "p2", "the first druid: the emptiest priest", tostring(to))
+  expect(inn.run(druid("d2"), act) and to == "p3", "the second druid: the next", tostring(to))
+  given.p2, to = true, nil
+  expect(inn.run(druid("d0"), act) and to == "p3", "who has it already gets no second", tostring(to))
+  given.p3, to = true, nil
+  expect(not inn.run(druid("d0"), act) and not to, "the half full one and the mage: none", tostring(to))
+  given, inform = {}, true
+  act.held = true
+  expect(not inn.run(druid("d0"), act) and shaped == 0, "a bear who is struck stays a bear")
+  act.held = nil
+  expect(inn.run(druid("d0"), act) and shaped == 1 and not to, "out of the form first", tostring(to))
+  expect(inn.run(druid("d0"), act) and to == "p2", "then the spell", tostring(to))
+  allies.list = list
+end
 -- Most of us hurt at once: a prayer for the group that has the most of it, each priest another; one hurt alone: no prayer.
 do
   start("Venmir", 5, { "Prayer of Healing", "Greater Heal" })
