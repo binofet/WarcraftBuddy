@@ -1788,6 +1788,20 @@ local function still_on(obs, foes)
       end
     end
   end
+  -- One who stamps (data.stamps) is a foe of ours at whomever he looks: two were at a demon, on nobody's list, no
+  -- tank was given either for thirty seconds, and the fight was called over while they came (30 Dec 21:30:28).
+  local stampers = 0
+  for _, u in ipairs(rawget(wb, "foes") and next(data.stamps) and wb.foes(100) or {}) do
+    if data.stamps[u.entry or 0] and not u.dead and u.x and u.in_combat then
+      stampers = stampers + 1
+      if not on[u.guid] then
+        u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        on[u.guid] = true
+        foes[#foes + 1] = u
+      end
+    end
+  end
+  if stampers > 1 then memory.pet_stays = obs.tick end      -- no pet among them
   for _, u in ipairs(obs.units) do
     if fighting and data.idle[u.entry] and not on[u.guid] and not u.dead and u.hostile and u.distance < 50 then foes[#foes + 1] = u end
     -- The same for one who bursts as he dies: marked, he is stunned six seconds and looks at nobody,
@@ -6469,7 +6483,9 @@ function decide(obs)
       local up = false
       for _, u in ipairs(foes) do up = up or u.entry == s.boss end
       for i = up and 0 or #foes, 1, -1 do
-        if foes[i].distance > 6 and field.gap(foes[i], s) < 27 then table.remove(foes, i) end
+        -- Beside where he `lies`, if his stop is elsewhere: Flamegor's is our own fighting place, and with it the three
+        -- guards we fought there were nobody's foes past six yards, in four wipes of four (30 Dec 21:00 to 21:30).
+        if foes[i].distance > 6 and field.gap(foes[i], s.lies or s) < 27 then table.remove(foes, i) end
       end
     end
   end
