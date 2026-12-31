@@ -2147,6 +2147,18 @@ do
     if m and type(m[1]) == "number" then to = m end
   end
   expect(to and math.abs(to[1] - b.stand.x) < 1 and math.abs(to[2] - b.stand.y) < 1, "a second tank he looks at takes him out before the throne", to and (to[1] .. " " .. to[2]))
+  -- An Infernal and a totem of his calls stand among us: the tank he looks at stays with him.
+  local infernal = { guid = "inf", entry = 14668, name = "Corrupted Infernal", hostile = true, dead = false, health = 5000, max_health = 5000, x = -7580, y = -1252, z = 479, distance = 16, target = "m2", in_combat = true, unit_flags = 0x80000, level = 60 }
+  local totem = { guid = "tot", entry = 14662, name = "Corrupted Fire Nova Totem V", hostile = true, dead = false, health = 5, max_health = 5, x = -7578, y = -1250, z = 479, distance = 14, in_combat = true, unit_flags = 0x80000, level = 60 }
+  for tick = 61, 90 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 477 %s %.1f %.1f 477 %.1f %.1f 479 m1 maldan=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, nef.guid))
+    decide(look(tick, 1, { map = 469, x = -7552, y = -1236, z = 477, units = { nef, infernal, totem, maldan }, in_combat = true }))
+    for _, act in ipairs(did) do
+      expect(act[1] ~= "inf" and act[1] ~= "tot" and act[2] ~= "inf" and act[2] ~= "tot", "he does not leave him for " .. tostring(act.what) .. " at tick " .. tick)
+    end
+  end
   -- And on the leader's word alone, he not seen yet and one of his waves at a tank.
   start("Maltok", 8, { "Frostbolt" })
   members = { { guid = "m1", name = "Maldan" } }
