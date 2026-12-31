@@ -171,7 +171,7 @@ M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [1466
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
 -- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
-M.first = { [15247] = true, [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+M.first = { [15247] = true, [15630] = true, [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
   [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
@@ -603,8 +603,10 @@ M.instances = {
       { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8,
         -- Three Guardians stand in the hall north of the way: first, or whoever is thrown there wakes them.
         via = { x = -8412.0, y = 2032.0, z = 10.3, always = true, name = "the hall north of the way" } },
-      -- NOT BUILT: his worms, dead within twenty seconds or they rage; those of us he carries into the side caves.
-      { boss = 15510, name = "Fankriss the Unyielding", x = -8085.4, y = 1196.7, z = -92.0 },
+      -- His worms (15630) rage 20 seconds after they come, six times the blow (26662): all on them at once (data.first).
+      -- He carries one of us at a time to where four Hatchlings come up, and wounds his tank deeper with each stroke
+      -- (data.swap). The way to him is full of Drones: many and weak, for the mages' storms (`small`), their Soldiers first.
+      { boss = 15510, name = "Fankriss the Unyielding", clear = 60, small = { [15300] = true, [15962] = true }, x = -8085.4, y = 1196.7, z = -92.0 },
     },
   },
 }
