@@ -957,7 +957,7 @@ function ruins.step(obs, foes, holds)
     end
   end
   for _, u in ipairs(foes) do
-    local s = is_boss(u.entry) or data.mana[u.entry]
+    local s = is_boss(u.entry) or u.guid == (include("raid/prophet").fullest(foes, data.mana) or {}).guid and data.mana[u.entry]
     if s and s.ruins and not u.dead then
       if s.ruins == "crystals" then
         if obs.in_combat then memory.his_fight, memory.thrown_out = u.guid, nil
@@ -3036,8 +3036,8 @@ local function fight(obs, foes, orders)
   end
   if ruins.step(obs, foes, orders.holds) then return true end
   if obs.class == 9 and orders.phase == "fight" then
-    for _, u in ipairs(foes) do
-      if data.mana[u.entry] and not u.dead and include("raid/prophet").drain(obs, u, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end }) then return true end
+    for _, u in ipairs({ include("raid/prophet").fullest(foes, data.mana) }) do
+      if include("raid/prophet").drain(obs, u, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end }) then return true end
     end
   end
   -- What we alone can see is ours (Jin'do's shades): nobody else can strike it.

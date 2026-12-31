@@ -4,6 +4,7 @@
 --                                     boss's row of raid/data.lua, `images` in it
 --   prophet.hold(obs, act)            a mage's part: one of ours who is turned against us is made a sheep. True when it used the tick
 --   prophet.turned(obs)               guid -> true: ours who are turned against us
+--   prophet.fullest(foes, kinds)      of those who fill with our mana, the fullest
 --   prophet.drain(obs, him, act)      a warlock's part at one whose mana must not fill up (data.mana)
 --
 -- act: known(name), press(obs, name, guid), aura(guid, name), mages = the living ones' guids, say(text)
@@ -92,6 +93,16 @@ function M.hold(obs, act)
     end
   end
   return false
+end
+
+-- Of several who fill up, the one nearest to bursting: only the first in the list was looked at, the second stood at 96%
+-- when that one died, and six were dead five seconds later (31 Dec 2026, 15:06:12).
+function M.fullest(foes, kinds)
+  local most
+  for _, u in ipairs(foes) do
+    if kinds[u.entry] and not u.dead and (u.max_power or 0) > 0 and (not most or u.power / u.max_power > most.power / most.max_power) then most = u end
+  end
+  return most
 end
 
 -- Mana taken from us fills him, and full he bursts on all about him. A warlock takes it out again.
