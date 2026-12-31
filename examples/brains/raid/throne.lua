@@ -5,6 +5,8 @@
 --                                nobody to fight and it is waited for
 --   throne.hide(obs, stop, act)  who wears no cloak: behind the throne from the leader's word, or from when he is first
 --                                seen, until his landing's flame is out; true while there
+--   throne.aside(obs, stop, foes, act)   no tank: out from before him, to our place at his back; act.tank(guid) -> is it one
+--   throne.under(obs, boss)      a tank he does not look at: true while its threat is so near his tank's that it strikes no more
 --   throne.hush(obs, known)      a priest he has called: no direct heal is pressed while that is on
 --
 -- act: go, stand, near, say; lead: set_phase, kills = how many we have killed; hide: cloaked() -> is the cloak worn,
@@ -15,6 +17,7 @@
 -- the doors 37 to 81 yards from the place, and the flame took all 32 without a cloak in seven seconds (31 Dec 06:03:34).
 -- He came fourteen seconds after the leader had counted the 42nd of the fallen (06:03:14), the number the guides give:
 -- at that one they go, and the tanks, who wear cloaks, end what is left. Whether the place holds is NOT YET SEEN.
+local breath = include("raid/breath")
 local M = {}
 local FLAME, LASTS = 22992, 44                -- ticks: eleven seconds (SpellDuration.dbc)
 local CALLED = 23401                          -- Corrupted Healing: direct heals harm whom they are laid on
@@ -70,13 +73,13 @@ function M.hide(obs, stop, act)
   if not stop or not stop.aside or obs.dead or obs.ghost then return false end
   local he = seen(obs, stop.boss)
   if not he then
-    memory.landing = nil
+    memory.his_landing = nil
     if not act.behind or not act.near(act.behind, stop.aside, 1) or act.cloaked() then return false end
     return M.sit(obs, stop, act)
   end
-  local l = memory.landing
+  local l = memory.his_landing
   if type(l) ~= "table" or l.guid ~= he.guid or obs.tick < l.since then
-    l = { guid = he.guid, since = obs.tick, burns = nil } memory.landing = l
+    l = { guid = he.guid, since = obs.tick, burns = nil } memory.his_landing = l
     act.say(obs, string.format("%s seen at height %.0f: %s", stop.name, he.z or 0, act.cloaked() and "my cloak is on, I stay" or "behind the throne"))
   end
   if l.over then return false end
@@ -106,6 +109,46 @@ function M.sit(obs, stop, act)
   if act.mend then
     memory.seeking, memory.mending = nil, nil
     act.mend()
+  end
+  return true
+end
+
+-- After a roar two healers stood beyond his tank and stayed: before him, 25 and 29 yards off, and his tank left its
+-- place again and again to turn him from them (31 Dec 06:20:24). His breath reaches 45 yards (Spell.dbc 22539); how wide
+-- it is: raid/swap.lua, as for the drakes. Not when our place itself lies before him: that is for his tank to mend.
+local REACH, WIDE, CLEAR = 45, 50, 60
+function M.aside(obs, stop, foes, act)
+  local he
+  for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
+  if not he or not he.x or not he.target or not act.tank(he.target) or obs.dead or obs.ghost then memory.before_him_now = nil return false end
+  local off, far = breath.off(obs, he, obs.x, obs.y), math.sqrt((he.x - obs.x) ^ 2 + (he.y - obs.y) ^ 2)
+  local ours = breath.off(obs, he, stop.wait.x, stop.wait.y)
+  if not off or not ours then return false end
+  if ours < CLEAR or off > CLEAR or far > REACH + 5 then memory.before_him_now = nil return false end
+  if off < WIDE and far < REACH and not memory.before_him_now then
+    memory.before_him_now = true
+    wb.log(string.format("BEFORE HIM: %.0f degrees off, %.0f yards: to our place at his back", off, far))
+  end
+  if not memory.before_him_now then return false end
+  act.go(obs, stop.wait)
+  return true
+end
+
+-- No taunt brings him back, so he is not drawn away in the first place. He leaves his tank for one beside him at 110% of
+-- its threat, the game's own rule; a list a second old and a blow in the air are the rest.
+function M.under(obs, boss)
+  local list = rawget(wb, "threat") and wb.threat(boss.guid)
+  if not list or not list.holder or list.holder == obs.guid or (list.age or 0) >= 3 then memory.near_his = nil return false end
+  local his, mine
+  for _, e in ipairs(list) do
+    if e.guid == list.holder then his = e.threat end
+    if e.guid == obs.guid then mine = e.threat end
+  end
+  if not his or not mine or mine <= his * 0.9 then memory.near_his = nil return false end
+  if not memory.near_his then
+    memory.near_his = true
+    wb.log(string.format("UNDER: my threat is %.0f%% of his tank's: I strike no more till it is under 90%%", mine / math.max(his, 1) * 100))
+    if rawget(wb, "stop_attack") then wb.stop_attack() end
   end
   return true
 end

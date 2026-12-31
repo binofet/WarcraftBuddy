@@ -2115,6 +2115,22 @@ do
     if m and type(m[1]) == "number" then to = m end
   end
   expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "a mage without a cloak goes behind the throne", to and (to[1] .. " " .. to[2]))
+  -- He has turned to a tank on our side of him, the leader alive: that one leads him round and does not wait for a taunt.
+  start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }
+  memory.instance, to = "bwl", nil
+  memory.his_landing = { guid = nef.guid, since = 0, over = true }      -- the flame is out
+  local maldan = { guid = "m1", name = "Maldan", is_player = true, hostile = false, dead = false, health = 5000, max_health = 6000, distance = 24, x = -7547, y = -1237, z = 477, unit_flags = 0, class = 1 }
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 477 %s %.1f %.1f 477 %.1f %.1f 479 m1 maldan=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, nef.guid))
+    nef.x, nef.y, nef.z, nef.target, nef.distance = -7557, -1246, 477, "0000000000000001", 9
+    decide(look(tick, 1, { map = 469, x = -7566, y = -1246, z = 477, units = { nef, maldan }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+  end
+  expect(to and math.abs(to[1] - b.stand.x) < 1 and math.abs(to[2] - b.stand.y) < 1, "a second tank he looks at takes him out before the throne", to and (to[1] .. " " .. to[2]))
   -- And on the leader's word alone, he not seen yet and one of his waves at a tank.
   start("Maltok", 8, { "Frostbolt" })
   members = { { guid = "m1", name = "Maldan" } }

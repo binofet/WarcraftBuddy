@@ -2,7 +2,7 @@
 -- called presses no direct heal (raid/throne.lua). Not a record of play: he has not been fought yet.
 local bad, inc = 0, {}
 function include(n)
-  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua") or loadfile(BRAINS .. "/raid/" .. n .. ".lua") or loadfile(BRAINS .. "/dungeon/" .. n .. ".lua"))() end
   return inc[n]
 end
 memory, wb = {}, { log = function() end }
@@ -91,7 +91,7 @@ expect(not throne.hide(you, row, act), "and not in again for the same one")
 memory, cloak, went = {}, true, nil
 expect(not throne.hide(you, row, act) and went == nil, "who wears the cloak stays")
 far = {}
-expect(not throne.hide(you, row, act) and memory.landing == nil, "he is gone: the next landing is a new one")
+expect(not throne.hide(you, row, act) and memory.his_landing == nil, "he is gone: the next landing is a new one")
 
 -- On the leader's word, before he is seen.
 memory, cloak, went = {}, false, nil
@@ -109,6 +109,36 @@ act.mend = function() mended = true end
 expect(throne.hide(you, row, act) and mended, "a healer goes on healing from there")
 act.mend, act.behind = nil, nil
 
+-- Out from before him, and to our place.
+memory, went = {}, nil
+act.tank = function(guid) return guid == "tank" end
+local he = { guid = "nef", entry = 11583, x = -7557, y = -1246, z = 477, target = "tank", dead = false, distance = 13 }
+local tank = { guid = "tank", x = -7547, y = -1237, z = 477, is_player = true, dead = false, health = 5000, max_health = 6000, distance = 5 }
+you.units, you.class = { he, tank }, 5
+you.x, you.y, you.z = -7536, -1230, 477                    -- beyond his tank
+expect(throne.aside(you, row, { he }, act) and went == row.wait, "a healer beyond his tank goes round to our place")
+you.x, you.y, went = row.wait.x, row.wait.y, nil
+expect(not throne.aside(you, row, { he }, act) and not went, "at his back: it stays")
+tank.x, tank.y = -7567, -1249
+you.x, you.y = -7580, -1250
+expect(not throne.aside(you, row, { he }, act), "he looks at our place itself: his tank turns him, nobody runs")
+he.target = "mage"
+expect(not throne.aside(you, row, { he }, act), "at one who is no tank: not this rule's")
+
+-- A tank he does not look at stays under his tank's threat.
+memory = {}
+local stopped, list = false, { holder = "tank", age = 1, { guid = "tank", threat = 1000 }, { guid = "you", threat = 800 } }
+rawset(wb, "threat", function() return list end)
+rawset(wb, "stop_attack", function() stopped = true end)
+expect(not throne.under(you, he) and not stopped, "at 80%: it strikes on")
+list[2].threat = 950
+expect(throne.under(you, he) and stopped, "at 95%: it stops")
+list[1].threat = 1100
+expect(not throne.under(you, he) and memory.near_his == nil, "under it again: on")
+list.holder = "you"
+expect(not throne.under(you, he), "he looks at it: all it has")
+he.target = "67b"
+
 -- The call on the priests.
 memory = {}
 local known = function(name) return ({ ["Flash Heal"] = 1, ["Greater Heal"] = 2, ["Renew"] = 3 })[name] end
@@ -119,6 +149,6 @@ auras.you = { { spell = 23401, harmful = true } }
 you.casting_spell = 2
 expect(throne.hush(you, known) and memory.camp_at[1] == you.tick and memory.camp_at[2] == you.tick and not memory.camp_at[3], "called: no direct heal, Renew is free")
 expect(cancelled, "the one begun is broken off")
-you.class = 11
+you.class = 11 -- a druid
 expect(not throne.hush(you, known), "a druid is not meant")
 if bad > 0 then error("failed: " .. bad) end
