@@ -2625,6 +2625,20 @@ local function fishes(obs, s)
   return true
 end
 
+-- In a town with docks (docks.lua: Booty Bay), when all there is to do in it is done: ten minutes with a line in the water,
+-- then on, and none for fifty. Nobody comes for it, and nothing begun is put off: no walk, trip, ride, order or company.
+local function by_docks(obs, s, begin)
+  local docks = include("world/docks")
+  if begin and not docks.on() then
+    local function trip(t) return type(t) == "table" and t.trip ~= nil end
+    if obs.moving or s.leave or s.ride or s.landed or s.retreat or s.hobby == "learn" or company.on() or trip(memory.quest) or
+       trip(memory.class_trip) or trip(memory.mount) or type(memory.errands) == "table" and (memory.errands.job or memory.errands.far) then return false end
+  elseif not docks.on() then return false
+  elseif company.on() then docks.leave(obs) return false end
+  return docks.step(obs, { keep = errands.repair_estimate(obs), safe = no_grave(obs) })
+end
+M.by_docks = by_docks      -- for dev/brain-checks/docks.lua
+
 local function sit_out(obs, s)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
@@ -2758,6 +2772,7 @@ local function live(obs, side)
   if class.slip and class.slip(obs) then return "rest" end
   -- A line in the water is seen to first: the bite is gone in seconds.
   if s.hobby and not obs.in_combat and include("fishing").busy(obs) and (learns(obs, s) or fishes(obs, s)) then return "fish" end
+  if by_docks(obs, s) then return "fish" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if rest_off(obs, s) then return "rest" end
@@ -2783,6 +2798,7 @@ local function live(obs, side)
   if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if learns(obs, s) then return "fish" end
+  if by_docks(obs, s, true) then return "fish" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
