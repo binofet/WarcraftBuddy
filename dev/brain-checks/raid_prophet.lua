@@ -69,6 +69,9 @@ memory = {} prophet.drain(lock, e, act) e.power = 9000 lock.presses = { { id = 3
 expect(prophet.drain(lock, e, act), "it goes down: we go on")
 memory, e.power = {}, 0
 expect(not prophet.drain(lock, e, act), "none left: struck")
+local other = { guid = "o", entry = 15262, power = 23000, max_power = 24340 }
+expect(prophet.fullest({ { guid = "s", entry = 1 }, { guid = "e", entry = 15262, power = 100, max_power = 24340 }, other }, data.mana) == other, "of two, the one nearer to bursting")
+expect(prophet.fullest({ { guid = "s", entry = 1 } }, data.mana) == nil, "nobody of that kind")
 -- Out before he bursts, healers too; his tank stays.
 local went
 local how = { role = "healer", healer = 2, holds = false, say = function() end, go = function(p) went = p end, stand = function() end, strike = function() end }
