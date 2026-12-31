@@ -145,6 +145,9 @@ function M.clear(stop, foes, orders)
   end
 end
 function M.aside(obs, stop, foes, act)
+  -- A tank half raised is worth more than two seconds aside: one was broken off by this walk (31 Dec 09:41:07).
+  local f = obs.casting_spell and wb.spell and wb.spell(obs.casting_spell)
+  if f and f.name == "Rebirth" then return false end
   local he
   for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
   if he and he.x and he.target and string.find(he.target, "[1-9a-f]") and not act.tank(he.target) and not obs.dead and not obs.ghost and act.tanks and act.tanks() then
