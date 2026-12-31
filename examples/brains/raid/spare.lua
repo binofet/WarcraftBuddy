@@ -87,6 +87,7 @@ function M.sells(obs, item)
   local copy = {}
   for _, w in ipairs(held(obs)) do if w.worn then copy[w.entry] = true end end
   local q = f.quality or 9
+  if obs.class == 3 and include("raid/second_bow").is(item) then return false end      -- for when the first is broken
   if copy[item.entry] then return q <= 4 and "second copy" end
   if q > 3 or f.inventory_type == 12 or resists(f) or keep.keep(obs, item) then return false end
   if obs.class == 1 or obs.class == 2 then

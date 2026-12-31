@@ -162,10 +162,12 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [82
 -- Jin'do's Powerful Healing Ward and Brain Wash Totem; the larva that eats whom Ayamiss paralysed.
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
-M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
+-- And the four totems Nefarian's call makes of our shamans' (14662 to 14666: seen in our recording of 31 Dec 06:58).
+M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [14664] = true, [14666] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
-M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+  [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
 -- ten yards. Six of those who fight at arm's length fell within four seconds (25 Dec 22:40:36).
@@ -283,6 +285,7 @@ M.instances = {
     -- Worn in here by whoever carries one, and nowhere else (cloak.lua): Shadow Flame's burn, 1,750 a second
     -- for ten, killed the tank in all three tries at Firemaw (27 Dec).
     cloak = 15138,
+    dark = true,      -- Shadow Flame is shadow: the priests' prayer against it
     -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
     aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
     -- No way in on foot yet: nobody outside is sent anywhere. The place where one
@@ -440,10 +443,19 @@ M.instances = {
       -- the throne and beside it. `aside`: behind the throne, whose front looks to 33 degrees (public object list); raid/throne.lua.
       -- `stand`: 58 yards out before the throne, so that he looks away from us on it; `wait` is 40 from there, as far as
       -- a heal reaches and about as far from him as his roar (35, Spell.dbc 22686), for he stands on our side of his tank. All of it ground by `wb route`. Not yet tried.
-      { boss = 11583, name = "Nefarian", talk = 10162, careful = true, keeps = true, breath = 22539, flame = 22682, fears = true,
+      -- `untaunted`: a dozen taunts turned nothing (31 Dec 06:20:41).
+      { boss = 11583, name = "Nefarian", talk = 10162, careful = true, keeps = true, untaunted = true, breath = 22539, flame = 22682, fears = true, roar = 22686,
         x = -7552.0, y = -1237.3, z = 476.9,
-        waves = { stand = { x = -7576.0, y = -1253.5, z = 480.0 }, wait = { x = -7589.0, y = -1255.0, z = 481.2 } },
+        waves = { all = 42, stand = { x = -7576.0, y = -1253.5, z = 480.0 }, wait = { x = -7589.0, y = -1255.0, z = 481.2 } },
         stand = { x = -7540.0, y = -1227.5, z = 477.4 }, wait = { x = -7573.0, y = -1250.5, z = 479.5 },
+        -- At a fifth of his health all who fell in his waves get up again as bones, and where they fell was where all of us
+        -- then stood (-7573 -1250): 49 rose in one second, 43 of them within twelve yards of here, two and three mages
+        -- were dead in as many seconds and his tanks after them (31 Dec 08:08:35 and 08:27:36). So all but the tanks go
+        -- to `off_bones`, thirty yards from it, and the tanks he does not need wait on it. He lost 0.4% a second there: `at` is ten
+        -- seconds before, `leave` twenty-five. Not from the start: as all walked over there his first breath struck 23 of
+        -- us, for five and two in the tries before, and his tank was dead 39 seconds after he landed (08:42:25).
+        off_bones = { x = -7562.0, y = -1268.6, z = 476.9 },
+        bones = { entry = 14605, at = 0.24, leave = 0.30, rain = 0.213, wall = 0.208, x = -7575.0, y = -1240.0, z = 477.0 },
         aside = { x = -7592.5, y = -1264.5, z = 481.2 } },
     },
   },

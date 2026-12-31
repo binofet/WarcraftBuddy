@@ -1,6 +1,7 @@
 -- Loot that fell to the wrong hands goes to who can use it, by an ordinary trade.
 --
 --   gift.order(text)   "give <item id> <name>" to who has it, "take <name>" to who gets it,
+--                      up to six ids before the name go in one trade, the same one twice for two of it
 --                      "item <item id>": its numbers in the log. True when it was one of these
 --                      "junk": vendor junk out of full bags: grey things (quality 0), and wolf meat.
 --                      Nothing white or better, nothing worn; each is named in the log
@@ -65,6 +66,13 @@ end
 function M.order(text)
   local entry, name = string.match(text, "^give (%d+) (%a+)$")
   if entry then memory.gift = { entry = tonumber(entry), name = string.lower(name) } return true end
+  local ids, whom = string.match(text, "^give ([%d ]+) (%a+)$")
+  if ids then
+    local list = {}
+    for id in string.gmatch(ids, "%d+") do if #list < 6 then list[#list + 1] = tonumber(id) end end      -- a trade has six places
+    memory.gift = { entry = table.remove(list, 1), more = list, name = string.lower(whom) }
+    return true
+  end
   name = string.match(text, "^take (%a+)$")
   if name then memory.gift = { name = string.lower(name) } return true end
   entry = string.match(text, "^item (%d+)$")
@@ -135,13 +143,13 @@ function M.run(obs, group)
   if not g or not wb.trade then return false end
   g.from = g.from and obs.tick >= g.from and g.from or obs.tick
   local t, with = wb.trade(), group[g.name]
-  if obs.in_combat or obs.dead or obs.ghost then g.put = nil return false end
+  if obs.in_combat or obs.dead or obs.ghost then g.put, g.laid = nil, nil return false end
   if not with then return over(g, "not in our group") end
   if obs.tick - g.from > LONG then if t then wb.trade_cancel() end return over(g, "given up") end
   if not t then
     if g.open and wb.trade_last then
       local last = wb.trade_last()
-      g.open, g.put = nil, nil
+      g.open, g.put, g.laid = nil, nil, nil
       if last == "complete" then return over(g, "done") end
       wb.log("GIFT the trade ended: " .. tostring(last))
     end
@@ -161,6 +169,14 @@ function M.run(obs, group)
   g.open = true
   if g.entry and not g.put then
     if not wb.trade_put(g.entry) then wb.trade_cancel() return over(g, "it would not go in") end
+    g.put = obs.tick
+    return true
+  end
+  -- One a tick. What would not go in stays here, and what lies there goes over all the same.
+  local n = (g.laid or 0) + 1
+  if g.put and g.more and g.more[n] then
+    g.laid = n
+    if not wb.trade_put(g.more[n]) then wb.log("GIFT " .. g.more[n] .. " would not go in") end
     g.put = obs.tick
     return true
   end

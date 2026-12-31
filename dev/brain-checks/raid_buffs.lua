@@ -149,4 +149,64 @@ do
   expect(pressed > 0, "and the Gift is given", pressed)
   camp.aura, wb.cancel_aura = aura, nil
 end
+-- A flask or elixirs, never one over the other; oil and stone on the weapon in the right hand; one potion against shadow.
+do
+  local names = { [17626] = "Flask of the Titans", [17628] = "Supreme Power", [17538] = "Elixir of the Mongoose", [17548] = "Shadow Protection", [976] = "Shadow Protection" }
+  local up, used = {}, {}
+  wb.spell = function(id) return { name = names[id] } end
+  wb.auras = function() local l = {} for i, id in ipairs(up) do l[i] = { spell = id } end return l end
+  wb.use_item = function(guid, on) used[#used + 1] = guid .. (on and ">" .. on or "") return true end
+  wb.item = function(entry) return entry == 1 and { class = 2, name = "a sword" } or { class = 0 } end
+  local function carry(list) bags = {} for entry, slot in pairs(list) do bags[#bags + 1] = { entry = entry, guid = "i" .. entry, count = 5, worn = slot == 15, bag = 255, slot = slot } end end
+  local function at(tick, class, fighting) local o = look(tick, class, fighting) o.items, o.power, o.max_power, o.power_type, o.level = bags, 100, 100, 0, 60 return o end
+  memory, bags = {}, {}
+  carry({ [13452] = 30, [9206] = 31, [13512] = 32 })
+  expect(buffs.elixir(at(10, 4)) and used[1] == "i13452", "a rogue without a flask: of the Mongoose", used[1])
+  up, used = { 17538 }, {}
+  expect(not buffs.elixir(at(100, 4)) and #used == 0, "and of the Giants not over it", used[1])
+  up, used, memory = { 17628 }, {}, { burn = { on = 1, till = 9000 } }
+  carry({ [13454] = 30 })
+  expect(not buffs.elixir(at(200, 8)) and #used == 0 and memory.burn.elixir == true, "a flask is on: no elixir, nor by the class", used[1])
+  up, used, memory = {}, {}, {}
+  carry({ [13512] = 30 })
+  buffs.run(at(300, 8))
+  expect(used[1] == "i13512", "a mage drinks the Flask of Supreme Power", used[1])
+  up, used, memory = { 17628 }, {}, {}
+  carry({ [1] = 15, [20749] = 30 })
+  buffs.run(at(400, 9))
+  expect(used[1] == "i20749>i1", "oil on the weapon", used[1])
+  used = {}
+  buffs.run(at(500, 9))
+  expect(#used == 0, "once an hour", used[1])
+  carry({ [1] = 15, [18262] = 30 })
+  used, memory, up = {}, {}, { 17626 }
+  buffs.run(at(600, 1))
+  expect(used[1] == "i18262>i1", "a stone on a warrior's", used[1])
+  carry({ [13459] = 30 })
+  up, used, memory = { 976 }, {}, {}
+  expect(buffs.shadow(at(700, 1, true)) and used[1] == "i13459", "the priests' prayer is no potion", used[1])
+  up, used = { 17548 }, {}
+  expect(not buffs.shadow(at(800, 1, true)) and #used == 0, "one is on", used[1])
+end
+-- Where they breathe shadow, the priest who knows the prayer against it gives it, once, and only with a candle.
+do
+  local camp = include("dungeon/camp")
+  local names, up, pressed = { [1] = "Prayer of Fortitude", [2] = "Prayer of Shadow Protection" }, { 1 }, {}
+  wb.spell = function(id) return { name = names[id] } end
+  wb.auras = function() local l = {} for i, id in ipairs(up) do l[i] = { spell = id } end return l end
+  camp.known = function(n) return n == names[1] and 1 or n == names[2] and 2 or nil end
+  camp.press = function(_, n) pressed[#pressed + 1] = n return true end
+  include("raid/allies").list = function() return {} end
+  local function run(dark, candles, from)
+    memory, pressed = { dark = dark, blessed = false }, {}
+    bags = candles > 0 and { { entry = 17029, guid = "c", count = candles } } or {}
+    for tick = from, from + 8 do local o = look(tick, 5) o.items, o.power, o.max_power, o.power_type, o.level = bags, 100, 100, 0, 60 buffs.run(o) end
+    return pressed[1]
+  end
+  expect(run(nil, 5, 9000) == nil, "elsewhere: not", pressed[1])
+  expect(run(true, 5, 9100) == names[2], "there: given", pressed[1])
+  expect(run(true, 0, 9200) == nil, "without a candle: not asked for", pressed[1])
+  up = { 1, 2 }
+  expect(run(true, 5, 9300) == nil, "it is on", pressed[1])
+end
 assert(not bad, "raid_buffs failed")

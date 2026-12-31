@@ -6,6 +6,8 @@
 --   buffs.lacking(obs)        the part of those in view who lack a buff that is to be had, 0 .. 1
 --   buffs.missing(obs)        in words, how many lack which
 --   buffs.fight(obs, holder)  at a boss: true when it drank
+--   buffs.elixir(obs)         who has no flask: one battle and one guardian elixir; true when it drank
+--   buffs.shadow(obs)         the potion against shadow
 --   buffs.low(obs)            what this one's group buff uses up, or a hunter shoots, when few are left: name, count
 local camp = include("dungeon/camp")
 local allies = include("raid/allies")
@@ -19,7 +21,13 @@ local GROUP = {
 local KINGS, MIGHT, WISDOM = "Greater Blessing of Kings", "Greater Blessing of Might", "Greater Blessing of Wisdom"
 local PLAIN = { [KINGS] = "Blessing of Kings", [MIGHT] = "Blessing of Might", [WISDOM] = "Blessing of Wisdom" }
 local BLOWS = { [1] = true, [3] = true, [4] = true }      -- warriors, hunters, rogues
-local FLASKS = { { 13510, "Flask of the Titans" }, { 13511, "Distilled Wisdom" } }
+local FLASKS = { { 13510, "Flask of the Titans" }, { 13511, "Distilled Wisdom" }, { 13512, "Supreme Power" } }
+-- A flask counts as both a battle and a guardian elixir (Spell.dbc 17626 to 17628, their own words): an elixir after it
+-- takes it off. So elixirs are for those who have none, one of each sort: of the Mongoose before of the Giants.
+local ELIXIRS = { blows = { { 13452, 17538 }, { 9206, 11405 } }, spells = { { 13454, 17539 } }, guard = { { 13445, 11348 } } }
+local SHADOW, RUNE = { 13459, 17548 }, 20520      -- 17548 bears the name of the priests' prayer: told by its number
+-- An hour on the weapon (Spell.dbc 25122, 25123, 22756): oils for who casts, a stone for who strikes; rogues have poisons.
+local COATS = { 20749, 20748, 18262 }
 local FIRE, HEALTH, MANA, STONE = { 13457, "Fire Protection" }, 13446, 13444, { 13455, "Greater Stoneshield" }
 M.paladins = {}      -- by name, in order: Kings on all; Might; Wisdom
 
@@ -31,6 +39,7 @@ local USES = {
   [8] = { 17020, "Arcane Powder" }, [11] = { 17026, "Wild Thornroot" },
 }
 local FEW = 10
+local DARK = "Prayer of Shadow Protection"
 
 local function class_of(m) return m.class or 0 end
 local function has(guid, ...)
@@ -50,7 +59,13 @@ end
 local function wanted(obs, m)
   local g = GROUP[obs.class]
   if g then
-    if g.mana and BLOWS[class_of(m)] or has(m.guid, g[1], g[2]) then return nil end
+    if g.mana and BLOWS[class_of(m)] then return nil end
+    if has(m.guid, g[1], g[2]) then
+      -- Where they breathe shadow, that prayer as well: 60 against it (Spell.dbc 27683). His breath was the last blow of
+      -- most who died in ten tries at Nefarian, one priest knew the prayer, and nothing asked for it (31 Dec).
+      if obs.class == 5 and memory.dark and camp.known(DARK) and not has(m.guid, DARK) and select(2, M.low(obs)) ~= 0 then return DARK end
+      return nil
+    end
     -- Without the reagent left the single one, which needs none: both priests of a half had no
     -- Sacred Candle, five stood without Fortitude and the raid waited seven minutes (25 Dec 03:20).
     local _, left = M.low(obs)
@@ -195,6 +210,31 @@ local function come_to(obs)
   return false
 end
 
+function M.flask(obs) return has(obs.guid, FLASKS[1][2], FLASKS[2][2], FLASKS[3][2]) end
+local function under(obs, spell)
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do if a.spell == spell then return true end end
+  return false
+end
+-- The class's own hour of all it has (class.lua) drinks a battle elixir too: not over a flask.
+function M.elixir(obs)
+  if obs.dead or obs.ghost then return false end
+  if M.flask(obs) then
+    if type(memory.burn) == "table" then memory.burn.elixir = true end
+    return false
+  end
+  local sorts = { BLOWS[obs.class] and "blows" or obs.class ~= 2 and "spells" or nil, "guard" }
+  for _, sort in pairs(sorts) do
+    local on = false
+    for _, e in ipairs(ELIXIRS[sort]) do on = on or under(obs, e[2]) end
+    for _, e in ipairs(on and {} or ELIXIRS[sort]) do if drink(obs, e[1], 40) then wb.log("ELIXIR " .. e[1]) return true end end
+  end
+  return false
+end
+function M.shadow(obs)
+  if obs.dead or obs.ghost or under(obs, SHADOW[2]) then return false end
+  return drink(obs, SHADOW[1], 8)
+end
+
 -- A mage's own mana stone (agate, jade, citrine, ruby): one is made whenever
 -- there is none, and used in a fight below seven tenths.
 local GEMS, CONJURE = { 8008, 8007, 5513, 5514 }, "Conjure Mana Gem"
@@ -218,6 +258,30 @@ end
 local POISONS = { [15] = 8928, [16] = 20844 }
 local BLADE = { [13] = true, [21] = true, [22] = true }
 local HOLD = 55 * 60 * 4
+local function coat(obs)
+  if obs.class == 4 or obs.class == 7 or obs.moving then return false end
+  memory.coated = type(memory.coated) == "table" and memory.coated or {}
+  local held = camp.holdings(obs)
+  for _, w in ipairs(held) do
+    local f = w.worn and w.bag == 255 and w.slot == 15 and wb.item(w.entry)
+    local at = f and memory.coated[w.guid]
+    if f and f.class == 2 and (not at or obs.tick < at or obs.tick - at > HOLD) then
+      for _, entry in ipairs(COATS) do
+        if entry ~= 18262 or obs.class == 1 or obs.class == 2 then
+          for _, item in ipairs(held) do
+            if item.entry == entry and not item.worn then
+              memory.coated[w.guid] = obs.tick
+              wb.log(string.format("COAT asked for: %s on %s", item.name or entry, w.name or w.entry))
+              wb.use_item(item.guid, w.guid)
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
 local function poison(obs)
   if obs.class ~= 4 or obs.moving then return false end
   memory.poisoned = type(memory.poisoned) == "table" and memory.poisoned or {}
@@ -246,10 +310,10 @@ function M.run(obs, fire)
   complain(obs)
   warn(obs)
   -- Only in there: twenty stood in Stormwind and drank theirs waiting (24 Dec 15:14).
-  local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
+  local flask = M.flask(obs)
   if not flask and memory.blessed ~= false then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
-  if memory.blessed ~= false and poison(obs) then return true end
+  if memory.blessed ~= false and (poison(obs) or coat(obs)) then return true end
   if come_to(obs) or conjure(obs) then return true end
   if obs.tick % 4 ~= 0 then return false end
   local need, rank = nil, 0
@@ -363,12 +427,15 @@ end
 -- One potion a fight is all the server gives: what is needed first takes it.
 function M.fight(obs, holder)
   if not obs.in_combat or obs.dead or obs.casting_spell then return false end
+  if M.elixir(obs) then return true end
   if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
   if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
   if memory.no_mana == obs.tick then return false end      -- raid.lua, spare_mana
   local stone = obs.class == 8 and obs.power < obs.max_power * 0.7 and gem(obs)
   if stone and drink(obs, stone, 480) then return true end
   if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and drink(obs, MANA, 240) then return true end
+  -- A rune beside it, for it is no potion: it costs up to a thousand of our health (Spell.dbc 27869).
+  if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and obs.health > obs.max_health * 0.6 and drink(obs, RUNE, 480) then return true end
   return false
 end
 

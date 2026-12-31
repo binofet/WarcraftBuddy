@@ -41,6 +41,17 @@ expect(step(23) == "", "nobody else's trade", "")
 state = nil
 step(400)
 expect(memory.gift == nil and string.find(logs[#logs], "given up"), "given up after a while", logs[#logs])
+-- Up to six pieces in one trade, one a tick, and accepted once they all lie there.
+memory, last = {}, nil
+expect(gift.order("give 11 12 12 13 14 15 16 Maldan") and memory.gift.entry == 11 and #memory.gift.more == 5, "six at the most", memory.gift and #(memory.gift.more or {}))
+gift.order("give 11 12 12 Maldan")
+state = { with = "m", stage = "open" }
+expect(step(500) == "trade_put" and step(501) == "trade_put" and step(502) == "trade_put", "one a tick")
+expect(step(503) == "" and step(508) == "", "no more, and not accepted at once")
+expect(step(509) == "trade_accept", "then accepted")
+state, last = nil, "complete"
+step(511)
+expect(memory.gift == nil and logs[#logs] == "GIFT of item 11 to maldan: done", "done", logs[#logs])
 -- A body with no way to it is left after six seconds, not stood over.
 memory = {}
 function include(n) return assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end

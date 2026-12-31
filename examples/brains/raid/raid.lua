@@ -574,8 +574,11 @@ local function small_one(entry)
   end
   return false
 end
+-- (Nefarian counts so whatever else is up: his calls bring totems and Infernals, and the tank he looked at left him for a
+-- totem in the middle of us; he came along, and one breath killed twenty-five, 31 Dec 06:58:36.)
 local function alone_with(foes)
   local one
+  for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.waves and not u.dead then return u, s end end
   for _, u in ipairs(foes) do
     if not data.leave[u.entry] and not data.idle[u.entry] and not data.sons[u.entry] and not small_one(u.entry) then if one then return end one = u end
   end
@@ -1030,10 +1033,19 @@ local function hold(obs, foes, holds, tanks)
   end
   local by = boss and stop.breath and { me = me, tanks = data.tanks, living = living_tank(obs), aura = camp.aura, known = camp.known, press = camp.press,
     tank = function(name) return data.role[name] == "tank" end }
+  -- One so big that his tank strikes him from thirteen yards: led to five it went to and fro between two places, hit him
+  -- four times in ten seconds, and he took the next tank, who stood on our side of him (Nefarian, 31 Dec 06:20:26).
+  if by and stop.waves then by.round = math.max(5, math.min(boss.distance or 5, 17)) end
   if by and role == "tank" then include("raid/swap").taunt(obs, boss, by) end
+  -- Before the roar, not after it: once it runs he has gone after it.
+  local he, his = nil, nil
+  for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.waves and not u.dead then he, his = u, s end end
+  if he and include("raid/throne").calm(obs, his, he, { known = camp.known, press = camp.press }) then return true end
+  if he and include("raid/throne").bones(obs, his, he, { go = go, stand = stand, near = near, tanks = data.tanks, living = living_tank(obs), known = camp.known, press = camp.press }) then return true end
   if boss and holder and data.role[holder] == "tank" then
     -- One no taunt holds has chosen his tank himself: that one goes to the place.
-    if holder == me or (stop.from or stop.before) and boss.target == obs.guid then
+    -- (Nefarian: a dozen taunts in a row turned nothing, 31 Dec 06:20:41 to 06:22:20.)
+    if holder == me and not (stop.waves and tanks[boss.target] and boss.target ~= obs.guid) or (stop.from or stop.before or stop.waves) and boss.target == obs.guid then
       if stop.before and boss.target == obs.guid and brace(obs, boss) then return true end
       -- He is held where he was brought: the raid goes round him, not he round
       -- the raid. After a fear (his Panic) back to that spot before anything else.
@@ -1049,9 +1061,13 @@ local function hold(obs, foes, holds, tanks)
         -- those who shoot had him out of reach or behind the wall (02:59).
         -- Before a breath it is a side that is kept, not a place: the one from which he looks away from us (raid/swap.lua).
         local side, was, will = nil, nil, nil
-        if by and boss.target == obs.guid and near(obs, spot, 15) then side, was, will = include("raid/swap").side(obs, boss, by) end
-        if type(side) == "table" and boss.distance < 12 then
+        -- He who comes to us by himself stands where his tank first held him, 23 yards from our place: beyond fifteen the step
+        -- round him and the way back took turns each second, the tank stayed, and the four rogues he had called before
+        -- him died of one breath (31 Dec 08:07:47 to 08:07:55). Thirty: that, and the reach he is struck from.
+        if by and boss.target == obs.guid and near(obs, spot, stop.waves and 30 or 15) then side, was, will = include("raid/swap").side(obs, boss, by) end
+        if type(side) == "table" and boss.distance < (stop.waves and 20 or 12) then
           memory.back = nil
+          if stop.waves then tank.raid(obs, boss) end      -- it strikes him on the way
           if obs.tick % 8 == 0 or not memory.to_side then wb.log(string.format("SIDE: %d of us before him, to %.0f %.0f: %d", was, side.x, side.y, will)) end
           memory.to_side = true
           go(obs, side)
@@ -1059,6 +1075,9 @@ local function hold(obs, foes, holds, tanks)
         elseif memory.to_side then memory.to_side = nil stand(obs) end
         if side == true then memory.back = nil
         elseif not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
+        -- And at one who is no tank: to him, and struck. The next tank went to and fro between him and our place for ten
+        -- seconds, and two breaths took fourteen of us (31 Dec 08:09:44 to 08:10:08).
+        if stop.waves and boss.target ~= obs.guid then memory.back = nil end
         if memory.back and near(obs, spot, stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
@@ -1070,7 +1089,7 @@ local function hold(obs, foes, holds, tanks)
     local taker, wait = second(obs, holder), 8
     if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
-    if stop.from or stop.before then spare = true end      -- no taunt holds him
+    if stop.from or stop.before or stop.waves then spare = true end      -- no taunt holds him
     -- Unless he is one a taunt may hold after all (`careful`: the public data gives Broodlord no
     -- such guard): at one who is no tank for half a second, the tank nearest him taunts, and a
     -- second later what he looks at is written. Two taunts that turned nothing: no more of them.
@@ -1093,7 +1112,8 @@ local function hold(obs, foes, holds, tanks)
     -- throws the first tank off and takes its threat, he looked at one who waited on our side of him, and the breath a
     -- second later took fifteen and then all of us, he at 12% (Flamegor, 30 Dec 22:28:43 and 22:31:03).
     local post = memory.orders and memory.orders.anchor or memory.anchor
-    local beside = by and post and boss.distance < 15 and near(obs, post, 25) and (boss.x - post.x) ^ 2 + (boss.y - post.y) ^ 2 < 15 ^ 2
+    local wide = stop.waves and 25 or 15
+    local beside = by and post and boss.distance < wide and near(obs, post, wide + 10) and (boss.x - post.x) ^ 2 + (boss.y - post.y) ^ 2 < wide ^ 2
     if beside then
       local side, was, will = include("raid/swap").side(obs, boss, by)
       if type(side) == "table" then
@@ -1117,7 +1137,8 @@ local function hold(obs, foes, holds, tanks)
         return true
       end
     end
-    if not tank.raid(obs, boss, spare, stop.from ~= nil or stop.before ~= nil) then combat.fight(obs, boss) end
+    if stop.waves and include("raid/throne").under(obs, boss) then return true end
+    if not tank.raid(obs, boss, spare, stop.from ~= nil or stop.before ~= nil or stop.waves ~= nil) then combat.fight(obs, boss) end
     return true
   end
   -- A big one before any small one; and while one is up, no small one is gone
@@ -1128,8 +1149,13 @@ local function hold(obs, foes, holds, tanks)
   local post = leading and memory.anchor or memory.orders and memory.orders.anchor or obs
   -- And one that is on its way to a tank is let come: at the wasps of the Ruins two tanks
   -- went thirty yards ahead of us, two packs more joined there, and all died (24 Dec 15:32).
+  -- Nor is a tank to go up to the door they come from: at Nefarian's waves three of them and two healers stood there,
+  -- a hundred yards from us, held all of the bronze ones and died, and ten came at us at once (31 Dec 06:34:43 to 06:35:22).
+  local seat = include("raid/throne").of(here.stops)
+  local waves = seat and field.gap(post, seat.waves.stand) < 1
   local function strays(u)
     if u.distance <= 6 or field.gap(u, post) <= 18 then return false end
+    if waves then return true end
     return big and small_one(u.entry) or u.moving and tanks[u.target] and field.gap(obs, post) < 25 or false
   end
   local function worth(u) return (small_one(u.entry) and 0 or 2) + (u.target ~= obs.guid and 1 or 0) end
@@ -1146,7 +1172,7 @@ local function hold(obs, foes, holds, tanks)
   end
   mine = mine or find(foes, memory.orders and memory.orders.target) or foes[1]
   if not mine then return false end
-  if strays(mine) and mine.moving and tanks[mine.target] then
+  if strays(mine) and (waves or mine.moving and tanks[mine.target]) then
     if not near(obs, post, 6) then go(obs, post) elseif obs.moving then stand(obs) end
     return true
   end
@@ -1411,6 +1437,9 @@ local function specials(obs, foes)
       local s = is_boss(u.entry)
       if s and s.fears then
         guid = grouped()[memory.orders and memory.orders.holds and memory.orders.holds[u.guid] or ""] or guid
+        -- No taunt turns him: the one he looks at is his tank, whoever was given him. The ward went to Maldan and
+        -- the roar drove Gardan off, twenty-five yards, he after it (31 Dec 07:12:24).
+        if s.waves and u.target and tank_guids(obs)[u.target] then guid = u.target end
       end
     end
     local u = guid and allies.find(obs, guid)
@@ -1562,7 +1591,9 @@ local function shed(obs)
     if item.worn and (item.durability or 0) > 0 then whole[item.entry] = true end
   end
   for _, item in ipairs(camp.holdings(obs)) do
-    if not item.worn and whole[item.entry] and (item.max_durability or 0) > 0 and item.durability == 0 then
+    -- Nor a hunter's second bow: it is mended and serves again (raid/second_bow.lua; ten thrown away, 31 Dec).
+    local bow = obs.class == 3 and include("raid/second_bow").is(item)
+    if not bow and not item.worn and whole[item.entry] and (item.max_durability or 0) > 0 and item.durability == 0 then
       wb.log(string.format("RAID %.1f throws away a broken %s, wears a whole one", obs.time, item.name or item.entry))
       wb.destroy(item.guid)
       return true
@@ -3131,7 +3162,9 @@ local function fight(obs, foes, orders)
   if lone and stop.before and orders.phase == "fight" and role == "tank" and not mine_to_hold and guard(obs, foes, lone, stop, tanks) then return true end
   if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed_him(obs, lone, tanks, obs.tick - (spent.from or obs.tick)) then return true end
   if lone and stop.before and orders.phase == "fight" and not mine_to_hold and salve(obs, spent) then return true end
-  local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
+  -- (Not a tank of his whom no taunt turns: it has him if he looks at it, and waits at his front if he does not. Kept
+  -- with us at his back, the next one to draw him turned his breath on us all, 31 Dec 06:20:35.)
+  local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight" and not (stop.waves and role == "tank")
   if settled and role ~= "tank" and specials(obs, foes) then return true end
   if settled and place(obs, lone, orders) then spent.place = spent.place + 1 return true end
   -- The warlocks draw more than any tank of his: after two minutes, with a
@@ -3168,7 +3201,7 @@ local function fight(obs, foes, orders)
     end
   end
   -- The other tanks as well: he is not to be won from the one who fetches him.
-  if role == "tank" and lone and not mine_to_hold and staged(orders) and
+  if role == "tank" and lone and not mine_to_hold and staged(orders) and not (stop.waves and orders.phase == "fight") and
      (orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
     local p = post(obs, orders)
     -- Met and held: over to the far flank already, hands still off him.
@@ -3274,10 +3307,14 @@ local function fight(obs, foes, orders)
       end end
       -- The holder dead and the next one thrown off as well: he goes to the third, or to half the
       -- second. Three warlocks at three quarters of a dead holder's were dead in twenty seconds (25 Dec 17:47).
+      local second = next_tank
       if next_tank > 0 then next_tank = math.max(third, next_tank / 2) end
       -- Not for one who has no such blow (`keeps`): stopped at 45% of his holder's threat some ninety times in four
       -- tries at Chromaggus, who stayed at his tank in all of them until that tank was dead.
       if not s.keeps then limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5)) end
+      -- One no taunt turns goes to whoever is next when his tank dies: that has to be a tank. Four warlocks at 94 to 99% of
+      -- a dead tank's threat died one after the other, and the fight with them (Nefarian, 31 Dec 10:56:25).
+      if s.untaunted and second > 0 then limit = math.min(limit, 0.9 * second / math.max(held_by, 1)) end
       -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
       -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
       if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
@@ -3292,7 +3329,7 @@ local function fight(obs, foes, orders)
     -- Room for what is in the air and for a list a second old: five hunters put 4,000 to 5,300 each
     -- into him in eight seconds, his tank had 4,400, and with the first Knock Away one of them
     -- stood at 124% (25 Dec 18:32:35).
-    local air = held_by and math.min(1500, held_by * 0.15) or 0
+    local air = held_by and not s.untaunted and math.min(1500, held_by * 0.15) or 0
     if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > math.max(held_by * limit - air, 0) then
       if not memory.over_threat then
         memory.over_threat = obs.tick
@@ -4396,7 +4433,7 @@ local function lead_inside(obs, foes)
   end
   local seat = memory.begun and not obs.dead and not obs.ghost and here.stops[memory.stop or 0]
   if seat and seat.waves and not (memory.run.down and memory.run.down[seat.boss]) and
-     include("raid/throne").lead(obs, seat, foes, { go = go, stand = stand, near = near, say = say, set_phase = set_phase }) then return end
+     include("raid/throne").lead(obs, seat, foes, { go = go, stand = stand, near = near, say = say, set_phase = set_phase, kills = memory.run.kills or 0 }) then return end
   if #foes > 0 and not fetching then return lead_fight(obs, foes) end
   -- Hakkar takes the mind of his tank: for some seconds he is no foe of the leader's, the fight was
   -- called over and begun anew, and who was out for a son came back (24 Dec 12:19). Fifteen
@@ -6655,6 +6692,7 @@ function decide(obs)
   local role = data.role[me]
   memory.job = role and (role ~= "damage" and role or ({ [1] = "melee", [2] = "melee", [3] = "ranged", [4] = "melee" })[obs.class] or "caster") or nil
   memory.blessed = obs.map == here.map
+  memory.dark = memory.blessed and here.dark or nil
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
   if here.cloak or memory.flame then include("raid/cloak").watch(obs, boss_on, boss_on and is_boss(boss_on.entry)) end
@@ -6806,6 +6844,7 @@ function decide(obs)
     if drink_fire(obs, foes) then return gate("drink_fire") end
   end
   include("raid/opens").tick(obs)
+  if include("raid/second_bow").take(obs) then return end
   if in_town(obs) and not (obs.dead or obs.ghost) then
     if leading then set_phase(obs, "door") memory.begun = nil end
     -- The raid is made here too, on the word "hold": nobody is let into a raid's place without one, and forty stood
@@ -6841,10 +6880,21 @@ function decide(obs)
   end
   if seat then
     include("raid/throne").hush(obs, camp.known)
-    if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, cloaked = function()
+    local heard = not leading and memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders
+    if heard and heard.map == obs.map then include("raid/throne").clear(seat, foes, heard) end
+    if include("raid/throne").save(obs, seat, foes, { tank = function(guid) return tank_guids(obs)[guid] end, priests = data.priests, me = me, known = camp.known, press = camp.press }) then return gate("throne") end
+    if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, behind = heard and heard.map == obs.map and heard.behind or nil,
+         mend = role == "healer" and function() mend(obs, memory.orders) end or nil, shadow = function() return buffs.shadow(obs) end, cloaked = function()
          for _, item in ipairs(camp.holdings(obs)) do if item.worn and item.entry == here.cloak then return true end end
          return false
        end }) then return gate("throne") end
+    if heard and heard.map == obs.map and seat.waves and (heard.phase == "pull" or heard.phase == "fight") and not memory.resting and buffs.elixir(obs) then return gate("throne") end
+    if role ~= "tank" and heard and heard.map == obs.map and include("raid/throne").home(obs, seat, heard.anchor, { go = go }) then return gate("throne") end
+    if role == "healer" and include("raid/throne").reach(obs, seat, foes, { go = go, stand = stand, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
+    if role ~= "tank" and include("raid/throne").aside(obs, seat, foes, { go = go, stand = stand, near = near, tanks = function()
+         for guid in pairs(tank_guids(obs)) do local t = allies.find(obs, guid) if t and not t.dead and not t.ghost then return true end end
+       end, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
+    if include("raid/throne").rain(obs, seat, foes, { known = camp.known, stand = stand, cast_at = wb.cast_at, channeling = rawget(wb, "channeling") }) then return gate("throne") end
   end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end

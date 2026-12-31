@@ -2115,6 +2115,89 @@ do
     if m and type(m[1]) == "number" then to = m end
   end
   expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "a mage without a cloak goes behind the throne", to and (to[1] .. " " .. to[2]))
+  -- One of his waves still at the door it came from, at one of ours: a tank waits for it at our place.
+  start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }
+  memory.instance, to = "bwl", nil
+  local w = b.waves
+  local drake = { guid = "dr1", entry = 14263, name = "Bronze Drakonid", hostile = true, dead = false, health = 9000, max_health = 9000, x = -7530, y = -1145, z = 476, distance = 90, target = "m2", in_combat = true, unit_flags = 0x80000, level = 60, moving = false }
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 480 dr1 %.1f %.1f 480 %.1f %.1f 481 m1 - none 0", w.stand.x, w.stand.y, w.stand.x, w.stand.y, w.wait.x, w.wait.y))
+    decide(look(tick, 1, { map = 469, x = w.stand.x + 12, y = w.stand.y + 12, z = 479, units = { drake }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+    expect(not done("approach"), "a tank does not go up to the door at tick " .. tick)
+  end
+  expect(to and math.abs(to[1] - w.stand.x) < 8 and math.abs(to[2] - w.stand.y) < 8, "it comes back to our place", to and (to[1] .. " " .. to[2]))
+  -- He has turned to a tank on our side of him, the leader alive: that one leads him round and does not wait for a taunt.
+  start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }
+  memory.instance, to = "bwl", nil
+  memory.his_landing = { guid = nef.guid, since = 0, over = true }      -- the flame is out
+  local maldan = { guid = "m1", name = "Maldan", is_player = true, hostile = false, dead = false, health = 5000, max_health = 6000, distance = 24, x = -7547, y = -1237, z = 477, unit_flags = 0, class = 1 }
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 477 %s %.1f %.1f 477 %.1f %.1f 479 m1 maldan=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, nef.guid))
+    nef.x, nef.y, nef.z, nef.target, nef.distance = -7557, -1246, 477, "0000000000000001", 9
+    decide(look(tick, 1, { map = 469, x = -7566, y = -1246, z = 477, units = { nef, maldan }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+  end
+  expect(to and math.abs(to[1] - b.stand.x) < 1 and math.abs(to[2] - b.stand.y) < 1, "a second tank he looks at takes him out before the throne", to and (to[1] .. " " .. to[2]))
+  -- An Infernal and a totem of his calls stand among us: the tank he looks at stays with him.
+  local infernal = { guid = "inf", entry = 14668, name = "Corrupted Infernal", hostile = true, dead = false, health = 5000, max_health = 5000, x = -7580, y = -1252, z = 479, distance = 16, target = "m2", in_combat = true, unit_flags = 0x80000, level = 60 }
+  local totem = { guid = "tot", entry = 14662, name = "Corrupted Fire Nova Totem V", hostile = true, dead = false, health = 5, max_health = 5, x = -7578, y = -1250, z = 479, distance = 14, in_combat = true, unit_flags = 0x80000, level = 60 }
+  for tick = 61, 90 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 477 %s %.1f %.1f 477 %.1f %.1f 479 m1 maldan=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, nef.guid))
+    decide(look(tick, 1, { map = 469, x = -7552, y = -1236, z = 477, units = { nef, infernal, totem, maldan }, in_combat = true }))
+    for _, act in ipairs(did) do
+      expect(act[1] ~= "inf" and act[1] ~= "tot" and act[2] ~= "inf" and act[2] ~= "tot", "he does not leave him for " .. tostring(act.what) .. " at tick " .. tick)
+    end
+  end
+  -- 23 yards from our place, one of ours called before him: round him, and not back to our place each other second.
+  -- And he at one who is no tank: his next tank stays with him and does not go back to our place.
+  for _, scene in ipairs({ "called", "astray" }) do
+    start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+    members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }
+    memory.instance = "bwl"
+    memory.his_landing = { guid = nef.guid, since = 0, over = true }
+    local mage = { guid = "m2", name = "Maltok", is_player = true, hostile = false, dead = false, health = 3000, max_health = 3000, distance = 9, x = -7546.8, y = -1246.5, z = 477, unit_flags = 0, class = 8 }
+    local back, round = 0, 0
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      did = {}
+      local holder = scene == "called" and "maldan" or "hoxdan"
+      on_message("maldan", string.format("rs fight 469 %.1f %.1f 477 %s %.1f %.1f 477 %.1f %.1f 479 m1 %s=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, holder, nef.guid))
+      nef.x, nef.y, nef.z, nef.target, nef.distance = -7547, -1251, 477, scene == "called" and "0000000000000001" or "m2", 5
+      decide(look(tick, 1, { map = 469, x = -7543.9, y = -1243.5, z = 477, units = { nef, maldan, mage }, in_combat = true }))
+      for _, act in ipairs(did) do
+        if act.what == "move" and type(act[1]) == "number" then
+          if math.abs(act[1] - b.stand.x) < 1 and math.abs(act[2] - b.stand.y) < 1 then back = back + 1 else round = round + 1 end
+        end
+      end
+    end
+    expect(back == 0, scene .. ": the tank does not go back to our place", back)
+    if scene == "called" then expect(round > 0, "it goes round him, away from the one before him", round) end
+  end
+  -- And on the leader's word alone, he not seen yet and one of his waves at a tank.
+  start("Maltok", 8, { "Frostbolt" })
+  members = { { guid = "m1", name = "Maldan" } }
+  memory.instance, to = "bwl", nil
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 480 %s %.1f %.1f 480 %.1f %.1f %.1f m1 maldan=%s none 0", b.waves.stand.x, b.waves.stand.y, red.guid, b.waves.stand.x, b.waves.stand.y, b.aside.x, b.aside.y, b.aside.z, red.guid))
+    red.x, red.y, red.z, red.target, red.distance = -7565, -1212, 478, "m1", 6
+    decide(look(tick, 8, { map = 469, x = -7560, y = -1208, z = 477, units = { red }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+  end
+  expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "on the leader's word a mage leaves the last of the waves to the tanks", to and (to[1] .. " " .. to[2]))
   buffs.lacking = lacking
 end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
@@ -5620,6 +5703,23 @@ do
     decide(look(tick, 3, { map = 469, in_combat = true, attacking = true, units = { whelp, him } }))
   end
   expect(#at > 0 and at[#at] == 12017, "a careful boss's small one at a healer: the hunter stays on him", at[#at])
+  -- One no taunt turns (`untaunted`): the measure is the second tank's 900, whole, and not 110% of the holder's.
+  do
+    local st
+    for _, inst in pairs(include("data").instances) do for _, s in ipairs(inst.stops or {}) do if s.boss == 12017 then st = s end end end
+    local keeps = st.keeps
+    st.keeps, st.untaunted = true, true
+    memory.over_threat, mine = nil, 700
+    local was = #at
+    scene(131, 138)
+    expect(#at > was and memory.over_threat == nil, "at 70% it strikes: under the second tank", #at - was)
+    mine = 850
+    scene(139, 139)
+    was = #at
+    scene(140, 146)
+    expect(#at == was and memory.over_threat ~= nil, "at 85% it stops: he would come to it when his tank dies", #at - was)
+    st.keeps, st.untaunted, memory.over_threat = keeps, nil, nil
+  end
   wb.group, wb.threat = group, nil
   -- He is whole and awake: no mana is won back, which draws him; at nine tenths it is again.
   local function awake(tick, health)
