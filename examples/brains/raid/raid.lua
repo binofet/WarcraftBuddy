@@ -6642,6 +6642,10 @@ function decide(obs)
   include("raid/opens").tick(obs)
   if in_town(obs) and not (obs.dead or obs.ghost) then
     if leading then set_phase(obs, "door") memory.begun = nil end
+    -- The raid is made here too, on the word "hold": nobody is let into a raid's place without one, and forty stood
+    -- at Cenarion Hold in the fives of the day before, 1,717 yards from the nearest door (30 Dec 19:45 to 19:48).
+    if leading and memory.on_hold then if not other_raid(obs) then form(obs) end
+    elseif not leading and #group() > 0 and not grouped()[data.leader] and obs.tick % 20 == 0 then wb.leave_party() end
     return town(obs)
   end
   if other_raid(obs) then return gate("other_raid") end

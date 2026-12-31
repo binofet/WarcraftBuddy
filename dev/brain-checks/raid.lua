@@ -5282,6 +5282,36 @@ do
   for tick = 1, 20 do memory.now = tick / 4 decide(look(tick, 11, { map = 1, x = -6857, y = 752, z = 42, items = {} })) end
   expect(asked > 0, "points free in a town: spent there", asked)
 end
+-- In a town, far from every raid's door: on "hold" the leader makes the raid there, and one in a five of the
+-- day before leaves it, so that the invitation can land. Without the word nobody is called.
+do
+  local place = { map = 1, x = -6868, y = 730, z = 46, items = {} }
+  local function town(word)
+    start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+    on_input("raid forty") on_input("place bwl")
+    if word then on_input(word) end
+    members, did = {}, {}
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      for _, n in ipairs({ "malmir", "vendan" }) do hear(n, 1, place.x, place.y, place.z) end
+      decide(look(tick, 1, place))
+      if done("invite") and #members == 0 then members = { { guid = "02", name = "Malmir" } } end
+    end
+  end
+  town("hold")
+  expect(done("invite", "Malmir") and done("invite", "Vendan") and done("raid"), "on hold in a town: called, and made a raid")
+  expect(not done("move"), "and the leader stays where it stands")
+  town()
+  expect(not done("invite") and not done("raid"), "in a town without the word: nobody is called")
+  for _, with in ipairs({ "Tibmir", "Maldan" }) do
+    follower("Vendan", 1, { "Defensive Stance", "Taunt" })
+    on_input("raid forty") on_input("place bwl")
+    members, did = { { guid = "02", name = with } }, {}
+    for tick = 1, 40 do memory.now = tick / 4 decide(look(tick, 1, place)) end
+    expect((done("leave") ~= nil) == (with ~= "Maldan"), "in a town, grouped with " .. with .. ": the old five is left, the leader's group is not")
+  end
+  members = {}
+end
 -- Our leader dead 175 yards from the living, the boss dead (Ossirian, 30 Dec 03:39:54): a healer goes to him
 -- from any distance unless a boss lives by him; the others open the boss's body and tell the leader of it.
 do
