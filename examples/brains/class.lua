@@ -92,6 +92,7 @@ local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache, sight_cache = {}, {}, {}
 local casting_still, holding, hold_for   -- Defined below M.fight and M.support's callers.
+local beside             -- Defined with M.pressed_beside, used by settle.
 local pet_heel           -- Defined with it, used by begin and M.taming.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local pet_free           -- So too, used by pet_heel.
@@ -335,6 +336,7 @@ end
 
 local function settle()
   include("stoppable").watch(obs)
+  beside(obs)
   if not obs.in_combat then
     memory.barred, memory.shielded = nil, nil
     local b = memory.behind_shield
@@ -2172,11 +2174,31 @@ function M.reflects(o, guid)
   return shield(guid, "reflect", true) ~= nil
 end
 
+-- A press made beside the class (dungeon/camp.lua) starts the global cooldown too: noted, so that neither it nor
+-- the class presses the next one into it. (Blackwing Lair, 31 Dec 2026, eight healers, 07:49 to 11:27: the raid's
+-- pairs, Rejuvenation then Regrowth and Renew then Flash Heal, a quarter of a second apart: 1,850 refused "not
+-- ready"; the next heal came 2.0 to 2.7 s after the first, by the refused one's rest, and in the druid's fights read closely it was Rejuvenation again.)
+function M.pressed_beside(o, id)
+  local f = wb.spell(id)
+  if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return end
+  local last = o.presses[1]
+  memory.side_press = { spell = id, tick = o.tick, before = memory.pressed, seen = last and last.id }
+  memory.pressed = o.tick
+end
+-- Refused at once, it started none: back to the one that ran before it. Broken off later, it did.
+function beside(o)
+  local b, last = memory.side_press, o.presses[1]
+  if type(b) ~= "table" or not last or last.spell ~= b.spell or last.id == b.seen or last.stage ~= "failed" and last.stage ~= "launched" then return end
+  memory.side_press = nil
+  if last.stage == "failed" and not last.interrupted and memory.pressed == b.tick then memory.pressed = b.before end
+end
+
 -- Whether the global cooldown of our last press still runs and that spell costs one, by the client's word
 -- (wb.spell's `gcd`): pressed now it is refused for certain. For who presses beside the class (dungeon/camp.lua).
 function M.too_soon(o, id)
   local f = wb.spell(id)
   if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return false end
+  beside(o)
   return memory.pressed ~= nil and o.tick >= memory.pressed and o.tick - memory.pressed < GCD_TICKS
 end
 

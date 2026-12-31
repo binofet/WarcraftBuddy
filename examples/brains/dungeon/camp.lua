@@ -56,6 +56,7 @@ function M.press(obs, name, guid)
   if f.cast_time > 0 and obs.moving then wb.stop() return true end
   memory.camp_at[id] = obs.tick
   if guid then wb.cast(id, guid) else wb.cast(id) end
+  class.pressed_beside(obs, id)
   return true
 end
 
