@@ -21,6 +21,8 @@ local function heading(obs, u)
   return u.facing or 0
 end
 
+function M.allies(obs) return allies.list(obs, 100) end
+
 function M.off(obs, u, x, y)
   local d = math.abs(math.deg(heading(obs, u) - math.atan2(y - u.y, x - u.x))) % 360
   return d > 180 and 360 - d or d

@@ -6,6 +6,8 @@
 --   throne.hide(obs, stop, act)  who wears no cloak: behind the throne from the leader's word, or from when he is first
 --                                seen, until his landing's flame is out; true while there
 --   throne.aside(obs, stop, foes, act)   no tank: out from before him, to our place at his back; act.tank(guid) -> is it one
+--   throne.home(obs, stop, post, act)    no tank, his waves: back to our place from beyond where the tanks go
+--   throne.reach(obs, stop, foes, act)   a healer: to his side, when the tank he looks at is nearly out of reach
 --   throne.under(obs, boss)      a tank he does not look at: true while its threat is so near his tank's that it strikes no more
 --   throne.hush(obs, known)      a priest he has called: no direct heal is pressed while that is on
 --
@@ -137,6 +139,49 @@ function M.aside(obs, stop, foes, act)
   end
   if not memory.before_him_now then return false end
   act.go(obs, stop.wait)
+  return true
+end
+
+-- The tanks go no farther from our place than eighteen yards (raid.lua, `strays`). Seven who deal damage went on to the
+-- doors, thirty to seventy yards, and died there alone (31 Dec 07:10:01 to 07:11:32). Who comes back brings it along.
+local OUT = 18
+function M.home(obs, stop, post, act)
+  local w = stop.waves
+  local function far(p, yards) return (obs.x - p.x) ^ 2 + (obs.y - p.y) ^ 2 > yards ^ 2 end
+  if obs.dead or obs.ghost or not w or not post or (post.x - w.stand.x) ^ 2 + (post.y - w.stand.y) ^ 2 > 1 then memory.to_us = nil return false end
+  if far(w.stand, OUT) and far(w.wait, OUT) then
+    if not memory.to_us then wb.log(string.format("HOME: %.0f yards from our place: back, and what I fight comes along", math.sqrt((obs.x - w.stand.x) ^ 2 + (obs.y - w.stand.y) ^ 2))) end
+    memory.to_us = true
+  elseif not far(w.stand, OUT - 6) or not far(w.wait, OUT - 6) then memory.to_us = nil end
+  if not memory.to_us then return false end
+  act.go(obs, w.wait)
+  return true
+end
+
+-- A heal reaches forty yards. His tank was driven off by his roar, he after it, and one of eight had it in reach: five
+-- tanks were dead in thirty-seven seconds (31 Dec 07:12:24). To his flank, not his front and not his tail.
+local FAR, NEAR, SIDE = 34, 26, 100
+function M.reach(obs, stop, foes, act)
+  local he, his
+  for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
+  if he and he.x and he.target and act.tank(he.target) then
+    for _, a in ipairs(breath.allies(obs)) do if a.guid == he.target and not a.dead then his = a end end
+  end
+  if not his or not his.x or obs.dead or obs.ghost or obs.casting_spell and obs.casting_spell ~= 0 then memory.to_flank_of = nil return false end
+  local far = math.sqrt((his.x - obs.x) ^ 2 + (his.y - obs.y) ^ 2)
+  if far > FAR and not memory.to_flank_of then
+    memory.to_flank_of = true
+    wb.log(string.format("REACH: his tank is %.0f yards from me: to his side", far))
+  elseif far < NEAR and memory.to_flank_of then memory.to_flank_of = nil act.stand(obs) end
+  if not memory.to_flank_of then return false end
+  local gaze, spot, best = math.atan2(his.y - he.y, his.x - he.x), nil, nil
+  for way = -1, 1, 2 do
+    local dir = gaze + way * math.rad(SIDE)
+    local p = { x = he.x + 15 * math.cos(dir), y = he.y + 15 * math.sin(dir), z = he.z }
+    local d = (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2
+    if not best or d < best then spot, best = p, d end
+  end
+  act.go(obs, spot)
   return true
 end
 

@@ -1037,6 +1037,8 @@ local function hold(obs, foes, holds, tanks)
   -- four times in ten seconds, and he took the next tank, who stood on our side of him (Nefarian, 31 Dec 06:20:26).
   if by and stop.waves then by.round = math.max(5, math.min(boss.distance or 5, 17)) end
   if by and role == "tank" then include("raid/swap").taunt(obs, boss, by) end
+  -- Before the roar, not after it: once it runs he has gone after it.
+  if boss and stop.roar and boss.casting_spell == stop.roar and camp.known("Berserker Rage") and camp.press(obs, "Berserker Rage") then return true end
   if boss and holder and data.role[holder] == "tank" then
     -- One no taunt holds has chosen his tank himself: that one goes to the place.
     -- (Nefarian: a dozen taunts in a row turned nothing, 31 Dec 06:20:41 to 06:22:20.)
@@ -1426,6 +1428,9 @@ local function specials(obs, foes)
       local s = is_boss(u.entry)
       if s and s.fears then
         guid = grouped()[memory.orders and memory.orders.holds and memory.orders.holds[u.guid] or ""] or guid
+        -- No taunt turns him: the one he looks at is his tank, whoever was given him. The ward went to Maldan and
+        -- the roar drove Gardan off, twenty-five yards, he after it (31 Dec 07:12:24).
+        if s.waves and u.target and tank_guids(obs)[u.target] then guid = u.target end
       end
     end
     local u = guid and allies.find(obs, guid)
@@ -6880,6 +6885,8 @@ function decide(obs)
          for _, item in ipairs(camp.holdings(obs)) do if item.worn and item.entry == here.cloak then return true end end
          return false
        end }) then return gate("throne") end
+    if role ~= "tank" and heard and heard.map == obs.map and include("raid/throne").home(obs, seat, heard.anchor, { go = go }) then return gate("throne") end
+    if role == "healer" and include("raid/throne").reach(obs, seat, foes, { go = go, stand = stand, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
     if role ~= "tank" and include("raid/throne").aside(obs, seat, foes, { go = go, stand = stand, near = near, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
   end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).

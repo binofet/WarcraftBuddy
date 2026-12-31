@@ -17,6 +17,7 @@ expect(not throne.of(data.instances.mc.stops), "nobody in the Molten Core has an
 
 memory = {}
 local said, went, stood, phase = {}, nil, false, nil
+local require_breath = include("raid/breath")
 local act = { say = function(_, t) said[#said + 1] = t end, go = function(_, p) went = p end, stand = function() stood = true end,
   near = function(o, p, d) return (o.x - p.x) ^ 2 + (o.y - p.y) ^ 2 < d ^ 2 end, set_phase = function(_, p) phase = p memory.phase = p end }
 local function heard(text) for _, t in ipairs(said) do if string.find(t, text, 1, true) then return true end end return false end
@@ -113,7 +114,7 @@ act.mend, act.behind = nil, nil
 memory, went = {}, nil
 act.tank = function(guid) return guid == "tank" end
 local he = { guid = "nef", entry = 11583, x = -7557, y = -1246, z = 477, target = "tank", dead = false, distance = 13 }
-local tank = { guid = "tank", x = -7547, y = -1237, z = 477, is_player = true, dead = false, health = 5000, max_health = 6000, distance = 5 }
+local tank = { guid = "tank", hostile = false, x = -7547, y = -1237, z = 477, is_player = true, dead = false, health = 5000, max_health = 6000, distance = 5 }
 you.units, you.class = { he, tank }, 5
 you.x, you.y, you.z = -7536, -1230, 477                    -- beyond his tank
 expect(throne.aside(you, row, { he }, act) and went == row.wait, "a healer beyond his tank goes round to our place")
@@ -124,6 +125,27 @@ you.x, you.y = -7580, -1250
 expect(not throne.aside(you, row, { he }, act), "he looks at our place itself: his tank turns him, nobody runs")
 he.target = "mage"
 expect(not throne.aside(you, row, { he }, act), "at one who is no tank: not this rule's")
+
+-- Back from the doors.
+memory, went = {}, nil
+you.x, you.y = row.waves.stand.x + 40, row.waves.stand.y + 40
+expect(throne.home(you, row, row.waves.stand, act) and went == row.waves.wait, "forty yards out in his waves: back to us")
+expect(not throne.home(you, row, row.stand, act) and memory.to_us == nil, "he is here: that rule is over")
+you.x, you.y = row.waves.wait.x, row.waves.wait.y
+expect(not throne.home(you, row, row.waves.stand, act), "at our place: it stays")
+
+-- The tank he looks at nearly out of a healer's reach.
+memory, went = {}, nil
+he.x, he.y, he.target = -7541, -1220, "tank"
+tank.x, tank.y, tank.dead = -7539, -1207, false
+do local new = {} for k, v in pairs(you) do new[k] = v end you = new end      -- another tick: our own are read anew
+you.x, you.y, you.units = -7580, -1250, { he, tank }
+you.tick = 5000
+expect(throne.reach(you, row, { he }, act) and went and math.sqrt((went.x - tank.x) ^ 2 + (went.y - tank.y) ^ 2) < 26, "to where his tank is in reach")
+expect(went and require_breath.off(you, he, went.x, went.y) > 60, "and not before him", went and require_breath.off(you, he, went.x, went.y))
+you.x, you.y, you.tick = went.x, went.y, 5001
+went = nil
+expect(not throne.reach(you, row, { he }, act) and not went, "there: it stays and heals")
 
 -- A tank he does not look at stays under his tank's threat.
 memory = {}
