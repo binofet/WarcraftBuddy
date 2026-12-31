@@ -4583,6 +4583,10 @@ local function lead_inside(obs, foes)
     if u then memory.pull_seen = obs.tick end
     if u and at then memory.pulled_boss = u.guid end
     local hidden = not u and stop.before and memory.pulling == memory.pulled_boss and obs.tick >= (memory.pull_seen or 0) and obs.tick - (memory.pull_seen or 0) < 160
+    if stop.lever and stop.before and not memory.staging and (not u or is_boss(u.entry)) then      -- his pen is opened first (raid/pen.lua)
+      memory.pull_seen = obs.tick
+      if include("raid/pen").pull(obs, stop, { go = go, stand = stand, near = near, say = say }) then memory.since = obs.tick return end
+    end
     if hidden and not memory.staging then return go(obs, stop.lies or stop) end
     -- One that walks a beat is not followed to its own: two Mad Servants, 30 yards off as the pull
     -- began, went back up their ramp, the leader 80 yards after them into the whole pack, and twenty
@@ -4672,7 +4676,7 @@ local function lead_inside(obs, foes)
       if alive then return end
       if near(obs, from, 3) and there >= enough or obs.tick - memory.staging > long or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
-        memory.staging, memory.since = nil, obs.tick
+        memory.staging, memory.since, memory.since_pen = nil, obs.tick, obs.tick
       end
       return
     end
@@ -6771,6 +6775,11 @@ function decide(obs)
     if include("raid/healthstone").run(obs, { role = role, warlocks = warlocks, first = place_in(data.members, me) or 1, group = group, tell = wb.tell }) then return gate("healthstone") end
   end
   if watched(obs) then return gate("watched") end
+  if boss_on and (is_boss(boss_on.entry) or {}).shy then
+    local pen = include("raid/pen")
+    pen.sand(obs, { holdings = function() return camp.holdings(obs) end })
+    if pen.shy(obs, boss_on, is_boss(boss_on.entry), { go = go, stand = stand, near = near }) then return end
+  end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
   -- A druid who tanks is a bear from the pull's call on, not from its first press at a target.
