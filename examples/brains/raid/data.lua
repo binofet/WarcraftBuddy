@@ -162,10 +162,12 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [82
 -- Jin'do's Powerful Healing Ward and Brain Wash Totem; the larva that eats whom Ayamiss paralysed.
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
-M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
+-- And the four totems Nefarian's call makes of our shamans' (14662 to 14666: seen in our recording of 31 Dec 06:58).
+M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [14664] = true, [14666] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
-M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+  [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
 -- ten yards. Six of those who fight at arm's length fell within four seconds (25 Dec 22:40:36).

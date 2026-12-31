@@ -574,8 +574,11 @@ local function small_one(entry)
   end
   return false
 end
+-- (Nefarian counts so whatever else is up: his calls bring totems and Infernals, and the tank he looked at left him for a
+-- totem in the middle of us; he came along, and one breath killed twenty-five, 31 Dec 06:58:36.)
 local function alone_with(foes)
   local one
+  for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.waves and not u.dead then return u, s end end
   for _, u in ipairs(foes) do
     if not data.leave[u.entry] and not data.idle[u.entry] and not data.sons[u.entry] and not small_one(u.entry) then if one then return end one = u end
   end
