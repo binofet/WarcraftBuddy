@@ -43,7 +43,9 @@ function M.lead(obs, stop, foes, act)
   end
   local fallen = (act.kills or 0) - t.from
   if not t.last and fallen >= (stop.waves.all or math.huge) then
-    t.last = { stand = stop.waves.stand, wait = stop.aside }
+    -- Our first tank out where he is to be met: it stood among us, seventy yards from where he came down, first struck him
+    -- six seconds after, and he was at three healers by then; the breath he drew at a fourth killed seventeen (31 Dec 06:36:13).
+    t.last = { stand = stop.stand, wait = stop.aside }
     act.say(obs, string.format("%s: %d have fallen, he comes next: who has no cloak goes behind the throne", stop.name, fallen))
   end
   local at = he and stop or t.last or stop.waves
@@ -52,7 +54,11 @@ function M.lead(obs, stop, foes, act)
     memory.anchor, memory.behind, memory.changed, memory.stepped = at.stand, at.wait, true, nil
     if he then act.say(obs, string.format("%s himself is here, %.0f s after the talk, at %.0f %.0f %.0f", stop.name, (obs.tick - c.chosen) / 4, he.x or 0, he.y or 0, he.z or 0)) end
   end
-  if #foes > 0 then t.quiet = obs.tick return false end
+  if #foes > 0 then
+    t.quiet = obs.tick
+    if t.last and not he and not act.near(obs, at.stand, 3) then act.go(obs, at.stand) return true end      -- what is left of them is the other tanks'
+    return false
+  end
   -- He sits there and talks to us again: the waves are over and lost, or never began.
   if not he and obs.tick - t.quiet > 480 then
     for _, u in ipairs(obs.units or {}) do

@@ -48,7 +48,7 @@ throne.lead(me, row, {}, act)
 act.kills = 48
 expect(not throne.lead(me, row, { { guid = "a" } }, act) and memory.behind == row.waves.wait, "forty-one of this try: all fight on")
 act.kills = 49
-expect(not throne.lead(me, row, { { guid = "a" } }, act) and memory.behind == row.aside and memory.anchor == row.waves.stand, "the forty-second: behind the throne, the tanks stay")
+expect(throne.lead(me, row, { { guid = "a" } }, act) and went == row.stand and memory.behind == row.aside and memory.anchor == row.stand, "the forty-second: behind the throne, the tanks stay")
 far = { { guid = "nef", entry = 11583, x = -7500, y = -1200, z = 478 } }
 throne.lead(me, row, { { guid = "a" } }, act)
 expect(memory.anchor == row.stand and memory.behind == row.wait, "and when he is there, his place as before")
