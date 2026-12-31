@@ -317,7 +317,7 @@ function M.hush(obs, known)
     local id = known(name)
     if id then
       memory.camp_at[id] = obs.tick
-      if obs.casting_spell == id and rawget(wb, "cancel") then wb.cancel() end
+      if obs.casting_spell == id and rawget(wb, "cancel") then wb.cancel(id) end
     end
   end
   return true
