@@ -6850,6 +6850,7 @@ function decide(obs)
     if drink_fire(obs, foes) then return gate("drink_fire") end
   end
   include("raid/opens").tick(obs)
+  if include("raid/second_bow").take(obs) then return end
   if in_town(obs) and not (obs.dead or obs.ghost) then
     if leading then set_phase(obs, "door") memory.begun = nil end
     -- The raid is made here too, on the word "hold": nobody is let into a raid's place without one, and forty stood
