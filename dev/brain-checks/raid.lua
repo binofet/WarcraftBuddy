@@ -1636,6 +1636,26 @@ do
     if m then expect(far({ x = m[1], y = m[2] }, want) < 8, who .. " waits at the right place while the three are fetched", m[1] .. " " .. m[2])
     else expect(false, who .. " waits at the right place while the three are fetched", "no move") end
   end
+  -- Each takes its own from its own place before it is there, and stands behind its wall once it is.
+  do
+    memory.guard_spots, memory.guard_wall = nil, nil
+    local pressed, went = {}, nil
+    local act = { me = "vendan", known = function(n) return n == "Taunt" or n == "Shield Wall" or n == "Renew" end, press = function(_, n, at) pressed[#pressed + 1] = n .. (at or "") return true end,
+      near = function(o, p, y) return far(o, p) < y end, go = function(_, p) went = p end, stand = function() went = "stand" end, aura = function() return nil end }
+    local list = { { guid = "a", entry = g.entry, target = "m1", distance = 35 }, { guid = "b", entry = g.entry, target = "m1", distance = 25 } }
+    local at = { guid = "me", tick = 10, class = 5, x = g.at[2].x, y = g.at[2].y }
+    expect(guards.tank(g, at, list, { a = "maldan", b = "vendan" }, tanks, act) and pressed[1] == "Tauntb" and went == "stand", "its own is taunted from its place", tostring(pressed[1]))
+    pressed, list[2].distance = {}, 35
+    guards.tank(g, at, list, { a = "maldan", b = "vendan" }, tanks, act)
+    expect(#pressed == 0, "no taunt past its reach")
+    list[2].target, list[2].distance = "me", 6
+    expect(not guards.tank(g, at, list, { a = "maldan", b = "vendan" }, tanks, act) and pressed[1] == "Shield Wall", "mine is here: behind the wall", tostring(pressed[1]))
+    pressed = {}
+    guards.tank(g, at, list, { a = "maldan", b = "vendan" }, tanks, act)
+    expect(#pressed == 0, "once")
+    expect(guards.renew(g, at, { guid = "m1", distance = 28 }, act) and pressed[1] == "Renewm1", "a healer's renewing on the tank before they come")
+    memory.guard_wall = nil
+  end
   memory.guard_spots = nil
 end
 -- Flamegor stands still at the hall's upper end: all wait in the hall, and the leader alone goes up and wakes him.

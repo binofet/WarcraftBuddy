@@ -993,6 +993,8 @@ function ruins.step(obs, foes, holds)
 end
 
 local function hold(obs, foes, holds, tanks)
+  local three = include("raid/guards").of(here.stops, leading and memory.anchor or memory.orders and memory.orders.anchor)
+  if three and include("raid/guards").tank(three, obs, foes, holds, data.tanks, { me = me, go = go, stand = stand, near = near, known = camp.known, press = camp.press }) then return true end
   if ruins.step(obs, foes, holds) then return true end
   if cloud(obs, foes) then return true end
   if hold_aside(obs, foes, holds) then return true end
@@ -1174,6 +1176,9 @@ local function mend(obs, orders)
   if see(obs) then return true end
   local have = grouped()
   have[me] = obs.guid
+  local three = orders and orders.phase == "pull" and include("raid/guards").of(here.stops, orders.anchor)
+  local one = three and have[data.tanks[(HEALER - 1) % #three.at + 1]]
+  if one and include("raid/guards").renew(three, obs, allies.find(obs, one), { known = camp.known, press = camp.press, aura = camp.aura }) then return true end
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
   local awake = false
   for _, u in ipairs(obs.units or {}) do
@@ -4644,6 +4649,12 @@ local function lead_inside(obs, foes)
     -- by walking up, at two, three and ten yards, he had his waker dead within four seconds, the wall
     -- up or not; at eleven one lived two and a half minutes (25 Dec 15:30 to 16:09). The shot tried
     -- before was from forty-two yards, and both reach thirty. Not awake after six seconds: walked up to.
+    -- Woken, he comes: back to our place, not to him. Our leader had turned, thirteen yards on the way his foes were
+    -- for a moment not on the list, and this rule sent him back into the three (30 Dec 21:21:28).
+    if data.shot_at[u.entry or 0] and obs.in_combat and memory.waking and memory.waking.guid == u.guid and memory.anchor then
+      if near(obs, memory.anchor, 3) then return stand(obs) end
+      return go(obs, memory.anchor)
+    end
     if (s and (s.escort or s.shot) and s.stand or data.shot_at[u.entry or 0]) and u.distance <= 29 and u.distance > 6 and (not rawget(wb, "sight") or wb.sight(u.guid)) then
       local w = memory.waking
       if type(w) ~= "table" or w.guid ~= u.guid or obs.tick < w.at or obs.tick - w.at > 600 then
