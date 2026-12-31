@@ -6881,10 +6881,11 @@ function decide(obs)
     include("raid/throne").hush(obs, camp.known)
     local heard = not leading and memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders
     if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, behind = heard and heard.map == obs.map and heard.behind or nil,
-         mend = role == "healer" and function() mend(obs, memory.orders) end or nil, cloaked = function()
+         mend = role == "healer" and function() mend(obs, memory.orders) end or nil, shadow = function() return buffs.shadow(obs) end, cloaked = function()
          for _, item in ipairs(camp.holdings(obs)) do if item.worn and item.entry == here.cloak then return true end end
          return false
        end }) then return gate("throne") end
+    if heard and heard.map == obs.map and seat.waves and (heard.phase == "pull" or heard.phase == "fight") and not memory.resting and buffs.elixir(obs) then return gate("throne") end
     if role ~= "tank" and heard and heard.map == obs.map and include("raid/throne").home(obs, seat, heard.anchor, { go = go }) then return gate("throne") end
     if role == "healer" and include("raid/throne").reach(obs, seat, foes, { go = go, stand = stand, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
     if role ~= "tank" and include("raid/throne").aside(obs, seat, foes, { go = go, stand = stand, near = near, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
