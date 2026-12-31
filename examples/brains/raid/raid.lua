@@ -6906,6 +6906,7 @@ function decide(obs)
     if role ~= "tank" and include("raid/throne").aside(obs, seat, foes, { go = go, stand = stand, near = near, tanks = function()
          for guid in pairs(tank_guids(obs)) do local t = allies.find(obs, guid) if t and not t.dead and not t.ghost then return true end end
        end, tank = function(guid) return tank_guids(obs)[guid] end }) then return gate("throne") end
+    if include("raid/throne").rain(obs, seat, foes, { known = camp.known, stand = stand, cast_at = wb.cast_at, channeling = rawget(wb, "channeling") }) then return gate("throne") end
   end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
