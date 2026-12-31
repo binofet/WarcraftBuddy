@@ -1231,7 +1231,7 @@ local function homeward(obs, c, w)
 end
 
 local loaded = false
-local look, pass_time
+local look, pass_time, get_up
 function M.look(obs)
   if not (wb.post and wb.posters and wb.posted and wb.tell) or type(obs.time) ~= "number" then return end
   if recall(obs, store()) then return end
@@ -1246,6 +1246,7 @@ function M.look(obs)
   keep(obs, store())
   local c, co = store(), mine()
   if c.fishing and not (co and co.phase == "meet") then c.fishing = nil include("fishing").stop(obs) end
+  get_up(obs, c, co)
   if c.began == obs.tick then return true end
   -- With the line out nothing else has the tick: a buff would take it in again.
   if c.fishing and include("fishing").busy(obs) and pass_time(obs, co) then return true end
@@ -1484,6 +1485,35 @@ function pass_time(obs, co)
   return true
 end
 
+-- At a meeting place by an inn (Orgrimmar, the Undercity) the wait is passed in it: a drink, a chair, the fire (tavern.lua).
+-- On 31 Dec, 08:00 to 10:07, the fives' waits there came to some 16 hours, all on the innkeeper's own point. Nothing further
+-- than HERE from where we meet (less the reach of a circle's place), so nobody is ever "not there" for having sat down.
+local INNKEEPER = 0x10000
+local function sit_down(obs, at)
+  local c = store()
+  if obs.in_combat or not (wb.services and wb.objects) then return false end
+  local keeper = c.inn_near
+  if type(keeper) ~= "table" or keeper.x ~= at.x or keeper.y ~= at.y then
+    local n = (wb.services(INNKEEPER, 0, 1) or {})[1]
+    keeper = { x = at.x, y = at.y, yes = n ~= nil and flat(n, at) <= HERE - 5 }
+    c.inn_near = keeper
+  end
+  if not keeper.yes then return false end
+  c.at_table = true
+  return include("world/tavern").step(obs, { x = at.x, y = at.y, z = at.z, within = HERE - 5 }, include("errands").repair_estimate(obs))
+end
+-- Up again when they set out, or it came to nothing. For a fight only for the moment.
+function get_up(obs, c, co)
+  if not c.at_table then return end
+  local tavern = include("world/tavern")
+  if co and co.phase == "meet" and co.here and not obs.dead and not obs.ghost then
+    if obs.in_combat then tavern.pause(obs) end
+    return
+  end
+  c.at_table = nil
+  tavern.leave(obs)
+end
+
 -- At the meeting place for a dungeon: what sells is sold before we say we are
 -- here. With no place free the party opens no body, and the quest's item stays
 -- in it: all five of Pildan's had full bags at the end, two of them no item;
@@ -1664,7 +1694,10 @@ function M.go(obs, walk)
   if co.phase == "meet" then
     if fetch_pole(obs, co) then return true end
     if w.dungeon and (type(co.sold) == "table" or flat(obs, at) <= HERE) and sold_off(obs, co) then return true end
-    if w.dungeon and last_quests(obs, co) then return true end
+    if w.dungeon and last_quests(obs, co) then
+      if store().at_table then include("world/tavern").pause(obs) end
+      return true
+    end
     if flat(obs, at) > HERE then
       if w.via and co.by == nil then                   -- the way there refused: by the place between
         local how = walk(obs, at, HERE - 5)
@@ -1688,6 +1721,8 @@ function M.go(obs, walk)
       tell(co, co.caller, "here")
     end
     if pass_time(obs, co) then return true end
+    if sit_down(obs, at) then return true end
+    if store().at_table then return true end           -- between two places: hangout.lua's own last step is not stopped
     return stand(obs)
   end
   if co.lead == me() then
