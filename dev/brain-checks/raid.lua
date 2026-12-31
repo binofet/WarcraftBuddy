@@ -1548,6 +1548,45 @@ do
 end
 
 -- The hall before Broodlord: the hurt are waited for where it begins, and no longer once the raid is on its way.
+-- Ebonroc walks a round too, and no march leads to him: from the hall below the leader goes to its place, waits for
+-- all to be in theirs, and fetches him at his turn. (30 Dec 20:29:17: its rules failed as soon as he was next.)
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking, approach, fetched = buffs.lacking, wb.approach, false
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 14601 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  rawset(wb, "approach", function(guid) fetched = fetched or guid == "ebonroc" return true end)
+  local place = { x = -7446, y = -912 }
+  local function wait(from, n, d, away)
+    for tick = from, from + n do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 465 100 100 0 0 g%d 90", b.aside.x, b.aside.y, i)) end
+      local him = foe(9, nil, 400000, 14601)
+      him.guid, him.x, him.y, him.z = "ebonroc", b.stand.x - d * 0.75, b.stand.y - d * 0.66, 466
+      if memory.staging then place = b.before end
+      him.distance = math.sqrt((him.x - place.x) ^ 2 + (him.y - place.y) ^ 2)
+      memory.passer = { d = d, tick = tick, away = away }
+      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 465.5, units = d < 90 and { him } or {} }))
+    end
+  end
+  local ok, why = pcall(wait, 1, 700, 120)
+  expect(ok, "Ebonroc next: the leader's rules hold", why)
+  expect(memory.phase == "pull" and memory.staging and not fetched, "he is waited for in our places", tostring(memory.phase))
+  expect(memory.anchor and memory.anchor.x == b.stand.x and memory.behind and memory.behind.x == b.wait.x, "the tank's corner and the others' place are his own")
+  if ok then wait(702, 7, 60, true) end
+  expect(memory.staging and not fetched, "going away he is not fetched")
+  if ok then wait(710, 8, 43) end
+  expect(fetched and not memory.staging and memory.phase == "pull", "at his turn he is fetched", tostring(memory.phase) .. " " .. tostring(memory.pulling))
+  rawset(wb, "approach", approach)
+  buffs.lacking = lacking
+  members = {}
+end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
 do
   start("Maldan", 1, {})
