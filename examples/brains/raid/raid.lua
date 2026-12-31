@@ -1038,7 +1038,10 @@ local function hold(obs, foes, holds, tanks)
   if by and stop.waves then by.round = math.max(5, math.min(boss.distance or 5, 17)) end
   if by and role == "tank" then include("raid/swap").taunt(obs, boss, by) end
   -- Before the roar, not after it: once it runs he has gone after it.
-  if boss and stop.roar and boss.casting_spell == stop.roar and camp.known("Berserker Rage") and camp.press(obs, "Berserker Rage") then return true end
+  local he, his = nil, nil
+  for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.waves and not u.dead then he, his = u, s end end
+  if he and include("raid/throne").calm(obs, his, he, { known = camp.known, press = camp.press }) then return true end
+  if he and include("raid/throne").bones(obs, his, he, { go = go, stand = stand, near = near, tanks = data.tanks, living = living_tank(obs), known = camp.known, press = camp.press }) then return true end
   if boss and holder and data.role[holder] == "tank" then
     -- One no taunt holds has chosen his tank himself: that one goes to the place.
     -- (Nefarian: a dozen taunts in a row turned nothing, 31 Dec 06:20:41 to 06:22:20.)
