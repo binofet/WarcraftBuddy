@@ -601,7 +601,7 @@ M.instances.gnomer = {
 local SHADOWFORGE_LOCK = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
                            key = 11000, key_name = "the Shadowforge Key", pick = 250 }
 M.instances.brd = {
-  without = { alliance = "the Ring of Law, the Seven, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
+  without = { alliance = "the Ring of Law, Hurley, Ribbly and Plugger", horde = "the Ring of Law, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
@@ -647,6 +647,12 @@ M.instances.brd = {
     -- On the ramp behind it, out of sight of the guests and 18 yards from the next enemies' places.
     { boss = 9502, name = "Phalanx", x = 880, y = -228.5, z = -44.8, behind = 170571, fight_at = { x = 880, y = -228.5, z = -44.8 } },
     { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
+    -- The Summoners' Tomb, across the only way to the Lyceum (challenge.lua). Doom'rel is counted for the
+    -- Seven; while the far door has not been seen open he is a friend and left in peace. Places from the
+    -- published tables (creature 9039, gameobject 170577, 169243).
+    { challenge = 9039, opens = 170577, name = "the challenge to the Seven", x = 1281.1, y = -282.2, z = -78.1 },
+    { boss = 9039, name = "Doom'rel", x = 1281.1, y = -282.2, z = -78.1, behind = 170577 },
+    { chest = 169243, name = "the Chest of The Seven", x = 1265.5, y = -284.4, z = -78.2 },
     { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 , encounter = "lyceum" },
     { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 , encounter = "lyceum" },
   },

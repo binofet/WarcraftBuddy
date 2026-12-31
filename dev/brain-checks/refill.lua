@@ -3,7 +3,7 @@
 -- where the last ones fell, three lots fifteen yards apart; fight 82 grew to
 -- 12 and wiped the party. Before it, one stood where we had killed in fights
 -- 76 and 77: the leader now pulls nothing there and leaves the stop it was
--- on (here stop 11; Magmus, stop 12, has a scripted encounter, which the rule
+-- on (here stop 11; Magmus, stop 15, has a scripted encounter, which the rule
 -- yields to: see lyceum.lua).
 local inc = {}
 function include(n)
@@ -80,7 +80,7 @@ for tick = 1, 30 do
                  unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
   decide(o)
 end
-expect(memory.stop == 12 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; its stop is left",
+expect(memory.stop == 15 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; its stop is left",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 -- A pack pulled one at a time (dga, Deadmines 01:09: Defias Miners, 2 of 11,
