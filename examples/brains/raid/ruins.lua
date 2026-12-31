@@ -915,4 +915,6 @@ function M.come(obs, f, foes)
   return list
 end
 
+M.schools = { of = OF, fits = fits, every = EVERY }      -- for raid/school.lua
+
 return M

@@ -3257,7 +3257,9 @@ local function fight(obs, foes, orders)
       -- The holder dead and the next one thrown off as well: he goes to the third, or to half the
       -- second. Three warlocks at three quarters of a dead holder's were dead in twenty seconds (25 Dec 17:47).
       if next_tank > 0 then next_tank = math.max(third, next_tank / 2) end
-      limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5))
+      -- Not for one who has no such blow (`keeps`): stopped at 45% of his holder's threat some ninety times in four
+      -- tries at Chromaggus, who stayed at his tank in all of them until that tank was dead.
+      if not s.keeps then limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5)) end
       -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
       -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
       if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
@@ -3267,7 +3269,7 @@ local function fight(obs, foes, orders)
       -- Counted once for each of him, and never once he is under 97%: who came late or went to a
       -- whelp and back stood fifteen seconds again, 23 times in one fight (24 Dec 21:06).
       if not c or c.guid ~= target.guid or obs.tick < c.tick then c = { guid = target.guid, tick = obs.tick } memory.careful_at = c end
-      if obs.tick - c.tick < 60 and target.health >= (target.max_health or 0) * 0.97 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
+      if not s.keeps and obs.tick - c.tick < 60 and target.health >= (target.max_health or 0) * 0.97 and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
     end
     -- Room for what is in the air and for a list a second old: five hunters put 4,000 to 5,300 each
     -- into him in eight seconds, his tank had 4,400, and with the first Knock Away one of them
@@ -3296,6 +3298,8 @@ local function fight(obs, foes, orders)
       memory.over_threat = nil
     end
   end
+  if s and s.weak and orders.phase == "fight" and
+     include("raid/school").run(obs, target, s, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end }) then return true end
   if s and s.yields then
     if obs.attacking then wb.stop_attack() end
     stand(obs)
