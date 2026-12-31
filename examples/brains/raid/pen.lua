@@ -10,31 +10,40 @@
 local M = {}
 local BRONZE, SAND = 23170, 19183      -- stuns by turns for ten minutes, and only the sand takes it off (Spell.dbc, no dispel type)
 
+-- obs.objects leaves out levers and gates (type 0): "no lever here", 23 times, 3 yards from it (30 Dec 23:04 to 23:30).
+local function thing(obs, entry)
+  for _, o in ipairs(rawget(wb, "objects") and wb.objects(120) or obs.objects or {}) do if o.entry == entry then return o end end
+end
+
+-- True as long as the leader is not to go to him. Never through his gate while it is shut: our walking map has no gates
+-- in it, and the leader stood in the pen beside him.
 function M.pull(obs, stop, act)
   local at = stop.lever
-  if not at then return false end
+  if not at or obs.in_combat then return false end
   local l = memory.lever
-  if type(l) ~= "table" or l.pulling ~= memory.since_pen then l = { pulling = memory.since_pen, tries = 0 } memory.lever = l end
-  if obs.in_combat or l.over then return false end
-  if l.used then
-    if obs.tick - l.used < 20 then return true end      -- five seconds: does he come, or does the gate only open
-    l.over = true
-    act.say(obs, stop.name .. ": the lever is pulled, he did not come of himself")
+  if type(l) ~= "table" or l.pulling ~= memory.since_pen then l = { pulling = memory.since_pen } memory.lever = l end
+  local gate = thing(obs, at.gate)
+  local shut = not gate or gate.ready
+  if l.used and obs.tick - l.used < 20 then return true end      -- five seconds: does he come, or does the gate only open
+  if not shut then
+    if not l.told then l.told = true act.say(obs, stop.name .. ": the gate is open and he does not come: to him") end
     return false
   end
-  local thing
-  for _, o in ipairs(obs.objects or {}) do if o.entry == at.entry then thing = o end end
-  if thing and (thing.distance or 99) <= 4 then
-    if obs.moving then act.stand(obs) return true end
-    l.used = obs.tick
-    act.say(obs, string.format("%s: %s pulled (state %s)", stop.name, thing.name or "lever", tostring(thing.state)))
-    wb.use_object(thing.guid)
+  if l.used then
+    if not l.told then l.told = true act.say(obs, stop.name .. ": the lever is pulled and the gate stays shut: I wait here") end
+    if obs.moving then act.stand(obs) end
     return true
   end
   if not act.near(obs, at, 2.5) then act.go(obs, at) return true end
-  if not l.none then l.none = obs.tick act.say(obs, stop.name .. ": no lever here") end
-  if obs.moving then act.stand(obs) end
-  if obs.tick - l.none > 40 then l.over = true return false end
+  if obs.moving then act.stand(obs) return true end
+  local lever = thing(obs, at.entry)
+  if not lever then
+    if not l.none then l.none = true act.say(obs, stop.name .. ": no lever here, I wait") end
+    return true
+  end
+  l.used = obs.tick
+  act.say(obs, string.format("%s: %s pulled, %.1f yards", stop.name, lever.name or "lever", lever.distance or 0))
+  wb.use_object(lever.guid)
   return true
 end
 

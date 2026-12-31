@@ -427,7 +427,7 @@ M.instances = {
         -- outside, 28 to 49 from where they stand, the raid 26 to 34 from each; ground and sight by `wb route`, `wb sights`.
         guards = { entry = 12460, first = true, at = { { x = -7420.0, y = -1030.0, z = 477.2 }, { x = -7402.0, y = -1044.0, z = 477.2 }, { x = -7426.0, y = -1010.0, z = 477.2 } },
           back = { x = -7400.0, y = -1010.0, z = 477.2 } },
-        lies = { x = -7515.3, y = -1029.6, z = 476.7 }, lever = { entry = 179148, x = -7510.0, y = -1092.0, z = 476.6 },
+        lies = { x = -7515.3, y = -1029.6, z = 476.7 }, lever = { entry = 179148, gate = 179116, x = -7510.0, y = -1092.0, z = 476.6 },
         before = { x = -7470.0, y = -1044.0, z = 476.8 }, stand = { x = -7470.0, y = -1044.0, z = 476.8 },
         wait = { x = -7464.0, y = -1052.0, z = 476.7 }, aside = { x = -7464.0, y = -1052.0, z = 476.7 },
         shy = { x = -7459.5, y = -1047.0, z = 476.7, spells = { [23308] = true, [23309] = true, [23310] = true, [23312] = true, [23313] = true,
