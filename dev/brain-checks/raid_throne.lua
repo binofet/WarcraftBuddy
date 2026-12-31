@@ -220,6 +220,46 @@ do
   he.health, he.max_health, he.target, you.guid, you.class = hp, distance, target, guid, class
 end
 
+-- Near a fifth of his health all but the tanks go elsewhere; not before.
+do
+  local hp, most = he.health, he.max_health
+  local orders = { behind = { x = row.wait.x, y = row.wait.y, z = row.wait.z } }
+  he.health, he.max_health = 40, 100
+  throne.clear(row, { he }, orders)
+  expect(orders.behind.x == row.wait.x, "at two fifths our place is the old one")
+  he.health = 29
+  throne.clear(row, { he }, orders)
+  expect(orders.behind == row.off_bones, "under three tenths the other")
+  he.health, he.max_health = hp, most
+end
+-- Pain Suppression on his tank, the priests in turn.
+do
+  local real, spell, casting = you.class, rawget(wb, "spell"), he.casting_spell
+  rawset(wb, "spell", function(id) return { name = id == 33206 and "Pain Suppression" or "?" } end)
+  local laid = {}
+  local a = { tank = function(g) return g == "tank" end, priests = { "first", "second" }, me = "first", known = function() return 33206 end,
+    press = function(_, n, g) laid[#laid + 1] = n .. ">" .. g return true end }
+  local function at(tick, health, me)
+    local new = {} for k, v in pairs(you) do new[k] = v end you = new
+    tank.x, tank.y, tank.dead, tank.health, tank.max_health = he.x + 5, he.y, false, health, 6000
+    you.class, you.tick, you.units, a.me = 5, tick, { he, tank }, me or "first"
+    return throne.save(you, row, { he }, a)
+  end
+  he.target, he.casting_spell, memory, auras.tank = "tank", nil, {}, nil
+  expect(not at(8000, 4400), "at 73% and no breath: not")
+  he.casting_spell = row.breath
+  expect(at(8001, 4400) and laid[1] == "Pain Suppression>tank", "a breath on its way: pressed", laid[1])
+  expect(not at(8005, 4400), "not twice")
+  he.casting_spell, memory, laid = nil, {}, {}
+  expect(not at(8100, 2000, "second") and at(8102, 2000, "second"), "the second priest half a second later")
+  memory, auras.tank = {}, { { spell = 23397 } }
+  expect(at(8200, 6000), "called: at once, whole as it is")
+  memory, auras.tank = {}, { { spell = 23397 }, { spell = 33206 } }
+  expect(not at(8300, 1000), "one is on: no other over it")
+  auras.tank, he.casting_spell, you.class = nil, casting, real
+  rawset(wb, "spell", spell)
+end
+
 -- The call on the priests.
 memory = {}
 local known = function(name) return ({ ["Flash Heal"] = 1, ["Greater Heal"] = 2, ["Renew"] = 3 })[name] end

@@ -6874,6 +6874,8 @@ function decide(obs)
   if seat then
     include("raid/throne").hush(obs, camp.known)
     local heard = not leading and memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders
+    if heard and heard.map == obs.map then include("raid/throne").clear(seat, foes, heard) end
+    if include("raid/throne").save(obs, seat, foes, { tank = function(guid) return tank_guids(obs)[guid] end, priests = data.priests, me = me, known = camp.known, press = camp.press }) then return gate("throne") end
     if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, behind = heard and heard.map == obs.map and heard.behind or nil,
          mend = role == "healer" and function() mend(obs, memory.orders) end or nil, shadow = function() return buffs.shadow(obs) end, cloaked = function()
          for _, item in ipairs(camp.holdings(obs)) do if item.worn and item.entry == here.cloak then return true end end

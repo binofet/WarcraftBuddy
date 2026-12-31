@@ -11,6 +11,8 @@
 --   throne.bones(obs, stop, boss, act)   a tank he does not need: to where the fallen rise, before they do, and a shout
 --                                that turns them all to it; act: go, stand, near, tanks (names in order), living(name) -> guid,
 --                                known, press
+--   throne.clear(stop, foes, orders)     near a fifth of his health the place of all but the tanks is another: in the orders too
+--   throne.save(obs, stop, foes, act)    a priest: Pain Suppression on his tank; act: tank(guid), priests, me, known, press
 --   throne.calm(obs, stop, boss, act)    a warrior: Berserker Rage before his next roar is due
 --   throne.home(obs, stop, post, act)    no tank, his waves: back to our place from beyond where the tanks go
 --   throne.reach(obs, stop, foes, act)   a healer: to his side, when the tank he looks at is nearly out of reach
@@ -132,6 +134,16 @@ end
 -- place again and again to turn him from them (31 Dec 06:20:24). His breath reaches 45 yards (Spell.dbc 22539); how wide
 -- it is: raid/swap.lua, as for the drakes. Not when our place itself lies before him: that is for his tank to mend.
 local REACH, WIDE, CLEAR = 45, 50, 60
+local function place(stop, he)
+  local b = stop.bones
+  return b and b.leave and stop.off_bones and (he.max_health or 0) > 0 and he.health / he.max_health <= b.leave and stop.off_bones or stop.wait
+end
+function M.clear(stop, foes, orders)
+  if not stop.off_bones or not orders or not orders.behind then return end
+  for _, u in ipairs(foes) do
+    if u.entry == stop.boss and not u.dead and place(stop, u) == stop.off_bones and (orders.behind.x - stop.wait.x) ^ 2 + (orders.behind.y - stop.wait.y) ^ 2 < 1 then orders.behind = stop.off_bones end
+  end
+end
 function M.aside(obs, stop, foes, act)
   local he
   for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
@@ -141,7 +153,8 @@ function M.aside(obs, stop, foes, act)
   memory.astray = nil
   if not he or not he.x or not he.target or not act.tank(he.target) or obs.dead or obs.ghost then memory.before_him_now = nil return false end
   local off, far = breath.off(obs, he, obs.x, obs.y), math.sqrt((he.x - obs.x) ^ 2 + (he.y - obs.y) ^ 2)
-  local ours = breath.off(obs, he, stop.wait.x, stop.wait.y)
+  local back = place(stop, he)
+  local ours = breath.off(obs, he, back.x, back.y)
   if not off or not ours then return false end
   if ours < CLEAR or off > CLEAR or far > REACH + 5 then memory.before_him_now = nil return false end
   if off < WIDE and far < REACH and not memory.before_him_now then
@@ -149,7 +162,7 @@ function M.aside(obs, stop, foes, act)
     wb.log(string.format("BEFORE HIM: %.0f degrees off, %.0f yards: to our place at his back", off, far))
   end
   if not memory.before_him_now then return false end
-  act.go(obs, stop.wait)
+  act.go(obs, back)
   return true
 end
 
@@ -223,6 +236,37 @@ function M.bones(obs, stop, boss, act)
   if s.risen then return false end
   if not s.said then s.said = true wb.log("BONES: he is nearly at a fifth, I wait where his fallen rise") end
   if not act.near(obs, b, 4) then act.go(obs, b) elseif obs.moving then act.stand(obs) end
+  return true
+end
+
+-- Four priests know it and in three tries nobody pressed it once. It takes two fifths off for eight seconds (Spell.dbc
+-- 33206). For the warriors' call, under which his tank takes three tenths more, and for a breath with a blow behind it:
+-- 6,084 and 2,330 within two seconds (31 Dec 08:09:43), more than a tank has who is not nearly whole. One at a time, the
+-- priests in turn half a second apart; when it is ready again the client knows, or three minutes.
+local CALL, SAVE, WAIT = 23397, "Pain Suppression", 720
+function M.save(obs, stop, foes, act)
+  if obs.class ~= 5 or obs.dead or obs.ghost then return false end
+  local he, his
+  for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
+  if not he or not he.target or not act.tank(he.target) then memory.his_need = nil return false end
+  for _, a in ipairs(breath.allies(obs)) do if a.guid == he.target and not a.dead then his = a end end
+  if not his or (his.max_health or 0) <= 0 then memory.his_need = nil return false end
+  local on, called = false, false
+  for _, a in ipairs(wb.auras(his.guid) or {}) do
+    local f = wb.spell(a.spell)
+    on = on or f and (f.name == SAVE or f.name == "Shield Wall")
+    called = called or a.spell == CALL
+  end
+  local part = his.health / his.max_health
+  if on or not (called or part < 0.5 or part < 0.75 and he.casting_spell == stop.breath) then memory.his_need = nil return false end
+  local since = type(memory.his_need) == "number" and memory.his_need <= obs.tick and memory.his_need or obs.tick
+  memory.his_need = since
+  local id, last, turn = act.known(SAVE), memory.suppressed, 1
+  if not id or last and obs.tick >= last and obs.tick - last < WAIT then return false end
+  for i, name in ipairs(act.priests) do if name == act.me then turn = i end end
+  if obs.tick - since < (turn - 1) * 2 or not act.press(obs, SAVE, his.guid) then return false end
+  memory.suppressed = obs.tick
+  wb.log(string.format("SAVE: Pain Suppression on his tank at %.0f%%%s", part * 100, called and ", called" or ""))
   return true
 end
 
