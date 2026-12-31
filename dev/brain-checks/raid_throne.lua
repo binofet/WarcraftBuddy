@@ -41,6 +41,18 @@ far = { { guid = "nef", entry = 11583, x = -7500, y = -1200, z = 520 } }
 me.tick = 300
 throne.lead(me, row, { { guid = "a" } }, act)
 expect(memory.anchor == row.stand and memory.behind == row.wait and heard("himself is here"), "he comes: to his place")
+-- Forty-two have fallen: he comes next, and those without a cloak go before he is seen.
+memory.throne, memory.anchor, memory.behind, far, said = nil, nil, nil, {}, {}
+act.kills = 7
+throne.lead(me, row, {}, act)
+act.kills = 48
+expect(not throne.lead(me, row, { { guid = "a" } }, act) and memory.behind == row.waves.wait, "forty-one of this try: all fight on")
+act.kills = 49
+expect(not throne.lead(me, row, { { guid = "a" } }, act) and memory.behind == row.aside and memory.anchor == row.waves.stand, "the forty-second: behind the throne, the tanks stay")
+far = { { guid = "nef", entry = 11583, x = -7500, y = -1200, z = 478 } }
+throne.lead(me, row, { { guid = "a" } }, act)
+expect(memory.anchor == row.stand and memory.behind == row.wait, "and when he is there, his place as before")
+act.kills = nil
 -- All lost, he sits there again.
 far = {}
 memory.throne, memory.call = nil, { boss = 11583, chosen = 1000 }
@@ -80,6 +92,22 @@ memory, cloak, went = {}, true, nil
 expect(not throne.hide(you, row, act) and went == nil, "who wears the cloak stays")
 far = {}
 expect(not throne.hide(you, row, act) and memory.landing == nil, "he is gone: the next landing is a new one")
+
+-- On the leader's word, before he is seen.
+memory, cloak, went = {}, false, nil
+act.behind = row.waves.wait
+expect(not throne.hide(you, row, act), "his waves still come: nobody hides")
+act.behind = { x = -7592.5, y = -1264.5, z = 481.2 }
+you.x, you.y, you.moving = -7560, -1208, false
+expect(throne.hide(you, row, act) and went == row.aside, "the leader's word: behind the throne from the doors")
+cloak = true
+expect(not throne.hide(you, row, act), "a tank with a cloak ends what is left")
+cloak = false
+you.x, you.y = row.aside.x, row.aside.y
+local mended = false
+act.mend = function() mended = true end
+expect(throne.hide(you, row, act) and mended, "a healer goes on healing from there")
+act.mend, act.behind = nil, nil
 
 -- The call on the priests.
 memory = {}

@@ -3,15 +3,18 @@
 --   throne.of(stops)             his row (data.lua, `waves`), or nil
 --   throne.lead(obs, stop, foes, act)   the leader, once he is spoken to: where all stand now; true while there is
 --                                nobody to fight and it is waited for
---   throne.hide(obs, stop, act)  who wears no cloak: behind the throne from when he is first seen until his landing's
---                                flame is out; true while there
+--   throne.hide(obs, stop, act)  who wears no cloak: behind the throne from the leader's word, or from when he is first
+--                                seen, until his landing's flame is out; true while there
 --   throne.hush(obs, known)      a priest he has called: no direct heal is pressed while that is on
 --
--- act: go, stand, near, say; lead: set_phase; hide: cloaked() -> is the cloak worn
+-- act: go, stand, near, say; lead: set_phase, kills = how many we have killed; hide: cloaked() -> is the cloak worn,
+--      behind = where the leader wants all but the tanks, mend() -> a healer's part, for a healer
 -- His landing's flame (Spell.dbc 22992) lasts eleven seconds and goes from place to place by leaps of 25 yards; whoever
 -- wears no Onyxia Scale Cloak takes 20,000 of it (22993). The guides know one place it does not reach: behind his
--- throne. So the waves are fought beside the throne, and those without a cloak have six steps to go, not seventy, and
--- nobody needs to count the fallen. NOT YET TRIED: the first landing shows whether that place holds.
+-- throne. To go when he is seen is too late: he can be struck, and so is shown to us, only as he lands, the raid was at
+-- the doors 37 to 81 yards from the place, and the flame took all 32 without a cloak in seven seconds (31 Dec 06:03:34).
+-- He came fourteen seconds after the leader had counted the 42nd of the fallen (06:03:14), the number the guides give:
+-- at that one they go, and the tanks, who wear cloaks, end what is left. Whether the place holds is NOT YET SEEN.
 local M = {}
 local FLAME, LASTS = 22992, 44                -- ticks: eleven seconds (SpellDuration.dbc)
 local CALLED = 23401                          -- Corrupted Healing: direct heals harm whom they are laid on
@@ -32,10 +35,15 @@ function M.lead(obs, stop, foes, act)
   local he = seen(obs, stop.boss)
   local t = memory.throne
   if type(t) ~= "table" or t.of ~= c.chosen then
-    t = { of = c.chosen, quiet = obs.tick } memory.throne = t
+    t = { of = c.chosen, quiet = obs.tick, from = act.kills or 0 } memory.throne = t
     act.say(obs, stop.name .. ": his waves are met beside the throne")
   end
-  local at = he and stop or stop.waves
+  local fallen = (act.kills or 0) - t.from
+  if not t.last and fallen >= (stop.waves.all or math.huge) then
+    t.last = { stand = stop.waves.stand, wait = stop.aside }
+    act.say(obs, string.format("%s: %d have fallen, he comes next: who has no cloak goes behind the throne", stop.name, fallen))
+  end
+  local at = he and stop or t.last or stop.waves
   if t.at ~= at then
     t.at = at
     memory.anchor, memory.behind, memory.changed, memory.stepped = at.stand, at.wait, true, nil
@@ -61,7 +69,11 @@ end
 function M.hide(obs, stop, act)
   if not stop or not stop.aside or obs.dead or obs.ghost then return false end
   local he = seen(obs, stop.boss)
-  if not he then memory.landing = nil return false end
+  if not he then
+    memory.landing = nil
+    if not act.behind or not act.near(act.behind, stop.aside, 1) or act.cloaked() then return false end
+    return M.sit(obs, stop, act)
+  end
   local l = memory.landing
   if type(l) ~= "table" or l.guid ~= he.guid or obs.tick < l.since then
     l = { guid = he.guid, since = obs.tick, burns = nil } memory.landing = l
@@ -84,7 +96,17 @@ function M.hide(obs, stop, act)
     return false
   end
   if act.cloaked() then return false end
-  if not act.near(obs, stop.aside, 1.5) then act.go(obs, stop.aside) elseif obs.moving then act.stand(obs) end
+  return M.sit(obs, stop, act)
+end
+
+-- There a healer goes on healing whom it sees, and does not walk after the others.
+function M.sit(obs, stop, act)
+  if not act.near(obs, stop.aside, 1.5) then act.go(obs, stop.aside) return true end
+  if obs.moving then act.stand(obs) return true end
+  if act.mend then
+    memory.seeking, memory.mending = nil, nil
+    act.mend()
+  end
   return true
 end
 

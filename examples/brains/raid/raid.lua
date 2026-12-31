@@ -4396,7 +4396,7 @@ local function lead_inside(obs, foes)
   end
   local seat = memory.begun and not obs.dead and not obs.ghost and here.stops[memory.stop or 0]
   if seat and seat.waves and not (memory.run.down and memory.run.down[seat.boss]) and
-     include("raid/throne").lead(obs, seat, foes, { go = go, stand = stand, near = near, say = say, set_phase = set_phase }) then return end
+     include("raid/throne").lead(obs, seat, foes, { go = go, stand = stand, near = near, say = say, set_phase = set_phase, kills = memory.run.kills or 0 }) then return end
   if #foes > 0 and not fetching then return lead_fight(obs, foes) end
   -- Hakkar takes the mind of his tank: for some seconds he is no foe of the leader's, the fight was
   -- called over and begun anew, and who was out for a son came back (24 Dec 12:19). Fifteen
@@ -6841,7 +6841,9 @@ function decide(obs)
   end
   if seat then
     include("raid/throne").hush(obs, camp.known)
-    if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, cloaked = function()
+    local heard = not leading and memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders
+    if include("raid/throne").hide(obs, seat, { go = go, stand = stand, near = near, say = say, behind = heard and heard.map == obs.map and heard.behind or nil,
+         mend = role == "healer" and function() mend(obs, memory.orders) end or nil, cloaked = function()
          for _, item in ipairs(camp.holdings(obs)) do if item.worn and item.entry == here.cloak then return true end end
          return false
        end }) then return gate("throne") end
