@@ -6798,10 +6798,8 @@ function decide(obs)
     if include("raid/healthstone").run(obs, { role = role, warlocks = warlocks, first = place_in(data.members, me) or 1, group = group, tell = wb.tell }) then return gate("healthstone") end
   end
   if watched(obs) then return gate("watched") end
-  if boss_on and (is_boss(boss_on.entry) or {}).shy then
-    local pen = include("raid/pen")
-    pen.sand(obs, { holdings = function() return camp.holdings(obs) end })
-    if pen.shy(obs, boss_on, is_boss(boss_on.entry), { go = go, stand = stand, near = near }) then return end
+  if boss_on and (is_boss(boss_on.entry) or {}).sand then
+    include("raid/pen").sand(obs, { holdings = function() return camp.holdings(obs) end })
   end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end

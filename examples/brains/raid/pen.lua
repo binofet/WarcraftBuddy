@@ -1,12 +1,9 @@
--- One who is let out of a pen by a lever, and whose breath strikes all he sees.
+-- One who is let out of a pen by a lever, and whose affliction only sand takes off.
 --
 --   pen.pull(obs, stop, act)     the leader, once all are in their places: to the lever, and pull it; true while at it
---   pen.shy(obs, boss, stop, act)  everyone he does not look at, each tick: out of his sight while he draws a breath
 --   pen.sand(obs, act)           Hourglass Sand on oneself when the bronze affliction is on one
 --
 -- act: go, stand, near, say, holdings() -> what is carried
--- Chromaggus: his breaths take two seconds to draw (Spell.dbc, 23308 to 23316, 23187, 23189) and are not a cone but
--- all he has in sight; the guides have everybody but his tank step behind a wall for each. Two of the five a copy.
 local M = {}
 local BRONZE, SAND = 23170, 19183      -- stuns by turns for ten minutes, and only the sand takes it off (Spell.dbc, no dispel type)
 
@@ -44,25 +41,6 @@ function M.pull(obs, stop, act)
   l.used = obs.tick
   act.say(obs, string.format("%s: %s pulled, %.1f yards", stop.name, lever.name or "lever", lever.distance or 0))
   wb.use_object(lever.guid)
-  return true
-end
-
-function M.shy(obs, boss, stop, act)
-  local h = stop and stop.shy
-  if not h or not boss or obs.dead or obs.ghost then
-    if memory.shying then memory.shying = nil end
-    return false
-  end
-  local drawing = h.spells[boss.casting_spell or 0]
-  if not drawing or boss.target == obs.guid then
-    if memory.shying then memory.shying = nil act.stand(obs) end
-    return false
-  end
-  if not memory.shying then
-    memory.shying = obs.tick
-    wb.log(string.format("BREATH %d drawn: behind the wall, %.0f yards", boss.casting_spell, math.sqrt((obs.x - h.x) ^ 2 + (obs.y - h.y) ^ 2)))
-  end
-  if not act.near(obs, h, 2) then act.go(obs, h) else act.stand(obs) end
   return true
 end
 
