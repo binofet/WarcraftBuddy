@@ -422,6 +422,11 @@ M.instances = {
       -- sight, and one step of seven yards puts a pillar between, wherever within five yards he stops (`wb sights` over
       -- the floor by single yards, 30 Dec). Not yet tried.
       { boss = 14020, name = "Chromaggus", careful = true, near_us = 45, shot = true, x = -7464.0, y = -1052.0, z = 476.7,
+        -- Three more Wyrmguards stand before the room's door (public spawn list). Met as any pack on the way they had our
+        -- first tank dead three seconds after they were on it (30 Dec 22:50:26). Held 21, 23 and 42 yards apart in the hall
+        -- outside, 28 to 49 from where they stand, the raid 26 to 34 from each; ground and sight by `wb route`, `wb sights`.
+        guards = { entry = 12460, first = true, at = { { x = -7420.0, y = -1030.0, z = 477.2 }, { x = -7402.0, y = -1044.0, z = 477.2 }, { x = -7426.0, y = -1010.0, z = 477.2 } },
+          back = { x = -7400.0, y = -1010.0, z = 477.2 } },
         lies = { x = -7515.3, y = -1029.6, z = 476.7 }, lever = { entry = 179148, x = -7510.0, y = -1092.0, z = 476.6 },
         before = { x = -7470.0, y = -1044.0, z = 476.8 }, stand = { x = -7470.0, y = -1044.0, z = 476.8 },
         wait = { x = -7464.0, y = -1052.0, z = 476.7 }, aside = { x = -7464.0, y = -1052.0, z = 476.7 },
