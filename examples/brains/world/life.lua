@@ -2625,14 +2625,29 @@ local function fishes(obs, s)
   return true
 end
 
+-- Something begun that a pause would put off: a walk, a trip, a ride, an errand, a leave, a company.
+local function begun(obs, s)
+  local function trip(t) return type(t) == "table" and t.trip ~= nil end
+  return obs.moving or s.leave or s.ride or s.landed or s.retreat or s.hobby == "learn" or company.on() or trip(memory.quest) or
+         trip(memory.class_trip) or trip(memory.mount) or type(memory.errands) == "table" and (memory.errands.job or memory.errands.far)
+end
+
+-- In a capital, when the errands there are done: ten minutes in town, once an hour (city.lua).
+local function in_city(obs, s, begin)
+  local city = include("world/city")
+  if city.on() and (company.on() or s.leave) then city.leave(obs) return false end
+  if not city.step(obs, walk, { free = begin and not begun(obs, s), worked = s.doing == "errand" }) then return false end
+  if s.xp_at then s.xp_at = s.xp_at + 1 end              -- no part of the forty minutes without experience (ride_away)
+  return true
+end
+M.in_city = in_city        -- for dev/brain-checks/city.lua
+
 -- In a town with docks (docks.lua: Booty Bay), when all there is to do in it is done: ten minutes with a line in the water,
 -- then on, and none for fifty. Nobody comes for it, and nothing begun is put off: no walk, trip, ride, order or company.
 local function by_docks(obs, s, begin)
   local docks = include("world/docks")
   if begin and not docks.on() then
-    local function trip(t) return type(t) == "table" and t.trip ~= nil end
-    if obs.moving or s.leave or s.ride or s.landed or s.retreat or s.hobby == "learn" or company.on() or trip(memory.quest) or
-       trip(memory.class_trip) or trip(memory.mount) or type(memory.errands) == "table" and (memory.errands.job or memory.errands.far) then return false end
+    if begun(obs, s) then return false end
   elseif not docks.on() then return false
   elseif company.on() then docks.leave(obs) return false end
   return docks.step(obs, { keep = errands.repair_estimate(obs), safe = no_grave(obs) })
@@ -2773,6 +2788,7 @@ local function live(obs, side)
   -- A line in the water is seen to first: the bite is gone in seconds.
   if s.hobby and not obs.in_combat and include("fishing").busy(obs) and (learns(obs, s) or fishes(obs, s)) then return "fish" end
   if by_docks(obs, s) then return "fish" end
+  if in_city(obs, s) then return "town" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if rest_off(obs, s) then return "rest" end
@@ -2799,6 +2815,7 @@ local function live(obs, side)
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if learns(obs, s) then return "fish" end
   if by_docks(obs, s, true) then return "fish" end
+  if in_city(obs, s, true) then return "town" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
@@ -3103,7 +3120,7 @@ function M.decide(obs, side)
   n[doing] = (n[doing] or 0) + 1
   -- Idle: neither moving, fighting, casting nor resting for over two seconds;
   -- at a merchant or a corpse, where answers take a moment, for over five.
-  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "fish" then
+  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "fish" or doing == "town" then
     s.still = 0
   else
     s.still = (s.still or 0) + 1

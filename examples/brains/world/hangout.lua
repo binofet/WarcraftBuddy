@@ -5,6 +5,7 @@
 --   hangout.step(obs)          -- every tick there is nothing better to do; true when it used the tick
 --   hangout.leave()            -- optional: drops what it was at (a match, a pull)
 --   hangout.step(obs, { inn = { x =, y =, z = } })   -- inside that inn only: its chairs, its fire, its bar; no walks (tavern.lua)
+--                              (within = yards, in it: nothing further off than that from its middle)
 --   hangout.company(obs)       -- how many of ours sit with us, and until when the first of them stays
 --
 -- As a policy of its own: world/offduty.lua.
@@ -171,7 +172,7 @@ end
 local function places(obs, s, base)
   local by = {}
   local function add(p) by[p.kind] = by[p.kind] or {} table.insert(by[p.kind], p) end
-  local function near(p) return flat(p, base) <= (base.inn and TOWN or P.range) and math.abs(p.z - base.z) <= 25 end
+  local function near(p) return flat(p, base) <= (base.within or base.inn and TOWN or P.range) and math.abs(p.z - base.z) <= 25 end
   for _, g in ipairs(wb.objects and wb.objects(P.range + flat(obs, base)) or {}) do
     if near(g) then
       if g.type == 7 then
@@ -659,12 +660,12 @@ end
 local function step(obs, o)
   local s = state(obs)
   local inn = o and o.inn
-  if s.base and (s.base.inn or false) ~= (inn and true or false) or inn and s.base and flat(s.base, inn) > TOWN then
+  if s.base and (s.base.inn or false) ~= (inn and true or false) or inn and s.base and (flat(s.base, inn) > TOWN or s.base.within ~= inn.within) then
     M.leave()
     s.base = nil
   end
   if inn and not s.base then
-    s.base = { map = obs.map, x = inn.x, y = inn.y, z = inn.z, fit = true, inn = true }
+    s.base = { map = obs.map, x = inn.x, y = inn.y, z = inn.z, fit = true, inn = true, within = inn.within }
     s.job, s.at, s.bad, s.rest, s.road = nil, nil, nil, nil, nil
   end
   local tick = obs.tick
