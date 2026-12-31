@@ -51,6 +51,18 @@ void Looter::expire(uint64_t now_ms) {
 }
 
 uint64_t Looter::open(uint64_t guid, uint64_t now_ms) {
+  Writer w(8);
+  w.u64(guid);
+  return begin(guid, op::CMSG_LOOT, w, now_ms);
+}
+
+uint64_t Looter::open_item(uint64_t guid, uint8_t bag, uint8_t slot, uint64_t now_ms) {
+  Writer w(2);
+  w.u8(bag).u8(slot);
+  return begin(guid, op::CMSG_OPEN_ITEM, w, now_ms);
+}
+
+uint64_t Looter::begin(uint64_t guid, uint32_t opcode, ByteView body, uint64_t now_ms) {
   expire(now_ms);
   // The game has one loot window. Opening another closes the first.
   if (LootAttempt* old = active()) {
@@ -65,9 +77,7 @@ uint64_t Looter::open(uint64_t guid, uint64_t now_ms) {
   a.id = next_id_++;
   a.guid = guid;
   a.started_ms = now_ms;
-  Writer w(8);
-  w.u64(guid);
-  if (send_(op::CMSG_LOOT, w)) {
+  if (send_(opcode, body)) {
     a.stage = LootAttempt::Stage::opening;
   } else {
     a.note = "no connection";

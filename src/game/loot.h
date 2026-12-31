@@ -49,6 +49,9 @@ class Looter {
   explicit Looter(Send send) : send_(std::move(send)) {}
 
   uint64_t open(uint64_t guid, uint64_t now_ms);
+  // A box or a bag of things in our own bags. The server names it by its place, and answers with the same window.
+  // One that is still locked it refuses without a word here: that attempt ends as unknown.
+  uint64_t open_item(uint64_t guid, uint8_t bag, uint8_t slot, uint64_t now_ms);
   // An object is being opened by other means (a cast, a click): the server
   // will show its contents unasked within `within_ms`. Take them when it does.
   uint64_t expect(uint64_t guid, uint64_t now_ms, uint64_t within_ms);
@@ -61,6 +64,7 @@ class Looter {
   const LootAttempt* last() const { return attempts_.empty() ? nullptr : &attempts_.back(); }
 
  private:
+  uint64_t begin(uint64_t guid, uint32_t opcode, ByteView body, uint64_t now_ms);
   LootAttempt* active();
   void finish(LootAttempt& attempt, LootAttempt::Stage stage, uint64_t now_ms);
   void release_if_empty(LootAttempt& attempt, uint64_t now_ms);

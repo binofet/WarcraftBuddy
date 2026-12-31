@@ -302,6 +302,7 @@ class Character : public ActionSink {
   void names_tick();
   std::string spell_label(uint32_t id) const;
   std::string unit_label(const Entity& e);
+  uint64_t open_loot(uint64_t guid);   // A body, a chest, or a box in our own bags.
   std::string loots_text();
   std::string inventory_text();
   std::string bank_text();
