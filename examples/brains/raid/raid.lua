@@ -599,10 +599,12 @@ end
 local function assign(obs, foes)
   local holds, load = {}, {}
   local free = {}
+  local turned = here.sheep and include("raid/prophet").turned(obs) or {}      -- one who is turned against us holds nobody
+  local guids = next(turned) and grouped() or {}
   for _, name in ipairs(data.tanks) do
     local h = memory.heard[name]
     local up = name == me and not (obs.dead or obs.ghost) or h and obs.time - h.time < FRESH and not h.dead and not h.ghost and h.map == obs.map
-    if up then free[#free + 1] = name load[name] = 0 end
+    if up and not turned[guids[name] or 0] then free[#free + 1] = name load[name] = 0 end
   end
   if #free == 0 then memory.holds = holds return end
   local list = {}
@@ -671,6 +673,9 @@ end
 
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
+  -- Images of him beside him: the true one, and none of them.
+  local true_one = include("raid/prophet").pick(foes, is_boss)
+  if true_one then return true_one end
   local master, let
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
@@ -940,7 +945,7 @@ function ruins.step(obs, foes, holds)
     end
   end
   for _, u in ipairs(foes) do
-    local s = is_boss(u.entry)
+    local s = is_boss(u.entry) or data.mana[u.entry]
     if s and s.ruins and not u.dead then
       if s.ruins == "crystals" then
         if obs.in_combat then memory.his_fight, memory.thrown_out = u.guid, nil
@@ -2469,11 +2474,13 @@ local function break_cast(obs, foes)
     local cast = u.casting_spell or 0
     if cast == 0 then cast = wb.channeling and wb.channeling(u.guid) or 0 end      -- channelled: not among the casts
     local s = cast ~= 0 and wb.spell(cast)
-    if s and data.broken[s.name or ""] then
+    if s and (data.broken[s.name or ""] or here.broken and here.broken[s.name or ""]) then
       local c = memory.breaking
       if not c or c.guid ~= u.guid or obs.tick < c.seen or obs.tick - c.seen > 2 then c = { guid = u.guid, at = obs.tick } memory.breaking = c end
       c.seen = obs.tick
-      if obs.tick - c.at >= math.min(break_turn(obs, u) * 2, 6) then
+      -- One that is over in a second leaves no half seconds for turns: a tick each.
+      local short = (s.cast_time or 0) > 0 and s.cast_time <= 1
+      if obs.tick - c.at >= math.min(break_turn(obs, u) * (short and 1 or 2), 6) then
         for _, w in ipairs(ways) do
           if u.distance <= w[2] and camp.known(w[1]) and (wb.cooldown(camp.known(w[1])) or 0) == 0 then
             if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
@@ -2995,6 +3002,11 @@ end
 local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
+  if here.sheep and obs.class == 8 then
+    local mages = { obs.guid }
+    for _, m in ipairs(allies.list(obs, 60)) do if m.class == 8 and not m.dead then mages[#mages + 1] = m.guid end end
+    if include("raid/prophet").hold(obs, { known = camp.known, press = camp.press, aura = camp.aura, mages = mages, say = function(text) say(obs, text) end }) then return true end
+  end
   if clear_off(obs, foes) then return true end
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
@@ -3011,6 +3023,11 @@ local function fight(obs, foes, orders)
     end
   end
   if ruins.step(obs, foes, orders.holds) then return true end
+  if obs.class == 9 and orders.phase == "fight" then
+    for _, u in ipairs(foes) do
+      if data.mana[u.entry] and not u.dead and include("raid/prophet").drain(obs, u, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end }) then return true end
+    end
+  end
   -- What we alone can see is ours (Jin'do's shades): nobody else can strike it.
   if role ~= "healer" and not (memory.orders and memory.orders.holds and next(memory.orders.holds) and role == "tank") then
     local shade
