@@ -569,6 +569,9 @@ M.instances = {
   -- and the client's own spell data. First rules, for a first look on 31 Dec 2026: nobody has fought here yet.
   temple = {
     name = "Temple of Ahn'Qiraj", map = 531, aura = {},
+    -- The door's box begins a hand's breadth before its gate, and the client counts one as in two yards deeper only, behind
+    -- it: Tibdan's ghost stood there for good (31 Dec 2026, 14:59). Until the client is mended nobody comes in on foot.
+    closed = true,
     apart = true,      -- packs of four Sentinels twenty yards from one another, and three Eradicators on their rounds
     sheep = true,      -- True Fulfillment (785) takes one of ours for 20 s, with three times the damage: a mage holds it
     broken = { ["Arcane Explosion"] = true },      -- Skeram's (26192): a second's cast, about 430 to all within 30 yards

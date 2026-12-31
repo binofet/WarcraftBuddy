@@ -3438,6 +3438,8 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   local seen_far, stuck = {}, nil
   for _, h in ipairs(present(obs)) do
     if not with[h.name] then   -- sits out: nothing to wait for
+    elseif h.map ~= obs.map and here.closed and h.ghost then      -- nobody gets in there on foot: not waited for, said once
+      if memory.closed_out ~= h.name then memory.closed_out = h.name say(obs, "CLOSED OUT: " .. h.name .. " cannot walk in: we go on without") end
     elseif h.map ~= obs.map then far[#far + 1] = h.name
     elseif h.dead or h.ghost then   -- one out of the healers' reach is raised when we get there
       -- But no boss is begun while somebody lies dead anywhere here: two healers
