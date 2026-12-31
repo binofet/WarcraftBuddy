@@ -1591,7 +1591,9 @@ local function shed(obs)
     if item.worn and (item.durability or 0) > 0 then whole[item.entry] = true end
   end
   for _, item in ipairs(camp.holdings(obs)) do
-    if not item.worn and whole[item.entry] and (item.max_durability or 0) > 0 and item.durability == 0 then
+    -- Nor a hunter's second bow: it is mended and serves again (raid/second_bow.lua; ten thrown away, 31 Dec).
+    local bow = obs.class == 3 and include("raid/second_bow").is(item)
+    if not bow and not item.worn and whole[item.entry] and (item.max_durability or 0) > 0 and item.durability == 0 then
       wb.log(string.format("RAID %.1f throws away a broken %s, wears a whole one", obs.time, item.name or item.entry))
       wb.destroy(item.guid)
       return true

@@ -1,6 +1,7 @@
 -- A hunter whose bow is broken goes on with another from its bags.
 --
 --   second_bow.take(obs)     true in the tick another is put on
+--   second_bow.is(item)      is it a bow, a crossbow or a gun: a hunter keeps the second one
 --
 -- Nefarian's call on the hunters (23436) breaks the ranged weapon they hold, 141 and 338 seconds after he landed. Four
 -- fell from about 11,000 damage a minute each to about 1,500 for the rest of the fight, some 170,000 together, and he was
@@ -14,6 +15,8 @@ local function kind(item)
   local f = wb.item(item.entry)
   return f and f.class == 2 and SHOT[BOWS[f.subclass] or 0], f
 end
+
+function M.is(item) return kind(item) and true or false end
 
 function M.take(obs)
   if obs.class ~= 3 or obs.dead or obs.ghost or obs.tick % 2 ~= 0 then return false end
