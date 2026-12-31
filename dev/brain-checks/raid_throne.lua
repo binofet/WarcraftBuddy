@@ -124,7 +124,21 @@ tank.x, tank.y = -7567, -1249
 you.x, you.y = -7580, -1250
 expect(not throne.aside(you, row, { he }, act), "he looks at our place itself: his tank turns him, nobody runs")
 he.target = "mage"
-expect(not throne.aside(you, row, { he }, act), "at one who is no tank: not this rule's")
+expect(not throne.aside(you, row, { he }, act), "at one who is no tank, and no tank lives: not this rule's")
+do
+  local mage = { guid = "mage", hostile = false, x = -7580, y = -1240, z = 477, is_player = true, dead = false, health = 5000, max_health = 6000, distance = 5 }
+  act.tanks = function() return true end
+  local function at(x, y, tick) local new = {} for k, v in pairs(you) do new[k] = v end you = new you.x, you.y, you.tick, you.units, went = x, y, tick, { he, tank, mage }, nil end
+  at(-7582, -1242, 4000)
+  expect(throne.aside(you, row, { he }, act) and went and require_breath.off(you, he, went.x, went.y) > 60, "beside the one he looks at: out to his side", went and require_breath.off(you, he, went.x, went.y))
+  at(went.x, went.y, 4001)
+  expect(not throne.aside(you, row, { he }, act) and not went, "there: it goes on")
+  at(-7582, -1242, 4002)
+  local mine = you.guid
+  you.guid, he.target = "6a1", "6a1"
+  expect(throne.aside(you, row, { he }, act) and went == row.stand, "he looks at me: I lead him to the tanks")
+  act.tanks, memory.astray, you.guid = nil, nil, mine
+end
 
 -- Back from the doors.
 memory, went = {}, nil
