@@ -151,7 +151,11 @@ end
 -- Watch rode for Dolanaar and would have stood in Auberdine (Muradin's trial
 -- of worked_out with every boat proven, 25 Dec).
 local LINE = { [0] = -8000, [1] = 8300 }
+-- Map 530: the draenei's isles, Quel'Thalas and Outland, by the empty gaps in the spawn data (resident.lua, land). From
+-- Outland the pier on Azuremyst was a way off for whoever asks for a map and no place.
+local function isle(y) return y < -9289 and 1 or y < -2771 and 2 or 3 end
 function M.other_land(dock, p)
+  if dock.map == 530 and p.map == 530 and dock.y and p.y then return isle(dock.y) ~= isle(p.y) end
   local line = dock.map == p.map and LINE[dock.map]
   return line ~= nil and line ~= false and p.x ~= nil and (dock.x < line) ~= (p.x < line)
 end

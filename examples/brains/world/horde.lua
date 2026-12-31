@@ -88,6 +88,7 @@ local side = {
 
 -- Our own characters, who share a purse by post (errands.lua): money any of
 -- them earned, mailed to one too poor to mend its gear.
+local azeroth = side.hubs
 include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
@@ -142,6 +143,7 @@ function decide(obs)
   -- Our own call says run: flee first (as resident.lua).
   if memory.rally and memory.rally.run and not obs.dead and not obs.ghost and life.flee(obs, side) then return end
   if answering then return end
+  side.hubs = include("outland").hubs(obs) or azeroth
   life.decide(obs, side)
 end
 
@@ -163,6 +165,7 @@ function on_input(text)
     if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
   elseif company.input(text, memory.shown) then    -- "stay_out 45": no new company for 45 min (company.lua)
   elseif include("trades").input(text) then        -- "trade tailoring", "prize 63742": as residents have it
+  elseif include("outland").input(text) then       -- "outland on", "outland off"
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off"
   elseif life.input(text) then                     -- "seen towns last on", "seen towns last off"
   elseif text == "why" then

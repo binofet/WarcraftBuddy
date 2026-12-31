@@ -158,7 +158,7 @@ local modules = {
   "world/dungeon_takers", "world/ending", "world/errands", "world/far_lessons", "world/gather", "world/genes",
   "world/glance", "world/graveyards", "world/guarded", "world/hangout", "world/hangout_places", "world/healers",
   "world/horde", "world/journey", "world/jump", "world/lessons_away", "world/life", "world/lifts",
-  "world/lineage", "world/mine", "world/mount", "world/neutral_guards", "world/offduty", "world/over_sea",
+  "world/lineage", "world/mine", "world/mount", "world/neutral_guards", "world/offduty", "world/outland", "world/over_sea",
   "world/party", "world/pit", "world/pit_fight", "world/prize", "world/prize_list", "world/prizes",
   "world/pvp", "world/quest", "world/quest_places", "world/quest_places/alliance_0", "world/quest_places/alliance_1", "world/quest_places/alliance_530",
   "world/quest_places/alliance_571", "world/quest_places/horde_0", "world/quest_places/horde_1", "world/quest_places/horde_530", "world/quest_places/horde_571", "world/quest_starters",

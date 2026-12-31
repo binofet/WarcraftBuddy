@@ -159,7 +159,7 @@ local function free(obs)
     for _, k in ipairs({ ... }) do t = type(t) == "table" and t[k] or nil end
     return t
   end
-  if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() then return false end
+  if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() or include("outland").on() then return false end
   if of("quest", "trip") or of("mount", "trip") or of("errands", "far") or of("errands", "job", "trip") or of("trades", "job", "far") then return false end
   if of("travel", "sail") or of("travel", "tunnel") or of("jump", "ride") or travel.island(obs) or travel.homing(obs) then return false end
   if of("errands", "broken") or of("errands", "ragged") then return false end       -- the mender first
@@ -226,6 +226,8 @@ local function outcomes(key, level)
   end
   return killed, paid, me
 end
+
+M.free = free              -- outland.lua begins no journey either from the middle of something
 
 function M.choose(obs, side)
   local s, us = store(), travel.side(obs)
