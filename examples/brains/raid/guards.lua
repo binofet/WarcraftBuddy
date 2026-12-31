@@ -5,6 +5,8 @@
 --   guards.of(stops, anchor)     the row's `guards` whose first place is the leader's place now, or nil
 --   guards.post(g, rank)         where one stands: the second and third tank at theirs, all others at `back`
 --   guards.spot(g, foes, holds, tanks, guid)   the place of the one with this guid
+--   guards.tank(g, obs, foes, holds, tanks, act)   a tank whose own one looks at another: from its place, a taunt
+--   guards.renew(g, obs, tank, act)   while they are fetched a healer lays what heals over time on one of the three
 local M = {}
 
 function M.of(stops, anchor)
@@ -40,6 +42,48 @@ function M.spot(g, foes, holds, tanks, guid)
     end
   end
   return g.at[spots[guid] or 0]
+end
+
+-- All three stayed on the one who woke them and he was dead two seconds after they reached him, stunned, before the
+-- second tank's first taunt, 3.2 seconds after their first blow (30 Dec 21:21): each takes its own as it comes, from
+-- its own place. A taunt reaches 30 yards. And behind its shield's wall from the moment its own is there.
+local WALL = { "Shield Wall", "Divine Protection", "Barkskin" }
+local TAUNT = { "Taunt", "Growl", "Hand of Reckoning" }
+function M.tank(g, obs, foes, holds, tanks, act)
+  local mine, n
+  for _, u in ipairs(foes) do
+    if u.entry == g.entry and not u.dead then
+      n = (n or 0) + 1
+      if holds and holds[u.guid] == act.me then mine = u end
+    end
+  end
+  if not mine then return false end
+  if mine.target == obs.guid then
+    local w = memory.guard_wall
+    if n > 1 and mine.distance < 12 and not (w and obs.tick >= w and obs.tick - w < 400) then
+      for _, name in ipairs(WALL) do
+        if act.known(name) and act.press(obs, name) then memory.guard_wall = obs.tick wb.log("APART: behind " .. name) break end
+      end
+    end
+    return false
+  end
+  local spot = M.spot(g, foes, holds, tanks, mine.guid)
+  if not spot then return false end
+  if mine.distance <= 29 then
+    for _, name in ipairs(TAUNT) do
+      if act.known(name) and act.press(obs, name, mine.guid) then wb.log(string.format("APART: %s at mine, %.0f yards off", name, mine.distance)) break end
+    end
+  end
+  if mine.distance < 8 then return false end
+  if not act.near(obs, spot, 3) then act.go(obs, spot) else act.stand(obs) end
+  return true
+end
+
+local OVER_TIME = { [5] = "Renew", [11] = "Rejuvenation" }
+function M.renew(g, obs, tank, act)
+  local name = OVER_TIME[obs.class]
+  if not name or not tank or tank.dead or (tank.distance or 99) > 38 or not act.known(name) or act.aura(tank.guid, name) then return false end
+  return act.press(obs, name, tank.guid) and true or false
 end
 
 return M
