@@ -303,7 +303,10 @@ function M.rain(obs, stop, foes, act)
     if most < HEAP then return false end
   end
   local id = act.known(name)
-  if not id or obs.power < obs.max_power * 0.2 then return false end
+  if not id then return false end
+  -- Whatever mana is left goes into this: at 20% five mages stood with their wands in hand (31 Dec 11:00:21). The server
+  -- says when it is too little.
+  for _, p in ipairs(obs.presses or {}) do if p.spell == id and p.stage == "failed" and (p.age or 9) < 3 then return false end end
   if obs.casting_spell or act.channeling and act.channeling() then return true end
   if s.at and obs.tick >= s.at and obs.tick - s.at < 6 then return true end
   if obs.moving then act.stand(obs) return true end
