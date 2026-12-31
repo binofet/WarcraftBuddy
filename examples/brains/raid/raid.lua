@@ -4696,6 +4696,10 @@ local function lead_inside(obs, foes)
     -- were lost (26 Dec 22:09:28). No farther from where the pull began than it was chosen within.
     local f = memory.pull_from
     local afar = not at and u and #foes == 0 and type(f) == "table" and f.guid == u.guid and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 > f.reach ^ 2
+    -- Nor is it he who leads when we bring it to a place far back: 97 yards of tunnel, called off at 45, and it was
+    -- fought at the mouth of the hall (Temple of Ahn'Qiraj, 31 Dec 2026, 15:55:15).
+    local home = memory.anchor
+    if afar and home and field.gap(obs, home) < field.gap(f, home) - 20 then afar = false end
     if afar then say(obs, string.format("%s leads us off: over %.0f yards from where the pull began", u.name or "it", f.reach)) end
     if afar or not hidden and (not u or u.dead) or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
       if u then
