@@ -590,7 +590,10 @@ M.instances = {
     -- (31 Dec 2026, 15:41:46). Fought in the tunnel we come by, twenty yards wide between its walls: who is thrown there
     -- stays in it. Those of the hall's far side at its near end, with all behind us dead.
     open = { { x = -8400.0, y = 1990.0, wide = 80, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
-             { x = -8335.0, y = 1885.0, wide = 45, anchor = { x = -8436.0, y = 2012.5, z = 17.5 } } },
+             { x = -8335.0, y = 1885.0, wide = 45, anchor = { x = -8436.0, y = 2012.5, z = 17.5 } },
+             -- The last ones, on the way down to Sartura: fought where they stood, one of us was thrown on into her room, and
+             -- she and her guards were in it after 39 seconds (31 Dec 2026, 16:05:20). Back in the hall, over ninety yards from her room.
+             { x = -8352.0, y = 1815.0, wide = 60, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
