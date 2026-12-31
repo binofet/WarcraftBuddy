@@ -992,9 +992,17 @@ function ruins.step(obs, foes, holds)
   return false
 end
 
+function living_tank(obs)
+  local have = grouped()
+  return function(name)
+    if name == me then return not (obs.dead or obs.ghost) and obs.guid or nil end
+    local u = have[name] and allies.find(obs, have[name])
+    return u and not u.dead and not u.ghost and have[name] or nil
+  end
+end
 local function hold(obs, foes, holds, tanks)
   local three = include("raid/guards").of(here.stops, leading and memory.anchor or memory.orders and memory.orders.anchor)
-  if three and include("raid/guards").tank(three, obs, foes, holds, data.tanks, { me = me, go = go, stand = stand, near = near, known = camp.known, press = camp.press }) then return true end
+  if three and include("raid/guards").tank(three, obs, foes, holds, data.tanks, { me = me, living = living_tank(obs), go = go, stand = stand, near = near, known = camp.known, press = camp.press }) then return true end
   if ruins.step(obs, foes, holds) then return true end
   if cloud(obs, foes) then return true end
   if hold_aside(obs, foes, holds) then return true end
@@ -1116,7 +1124,7 @@ local function hold(obs, foes, holds, tanks)
   end
   -- Several who stamp: he who looks at me is led to his own place, away from the others' and from all of us.
   local apart = data.stamps[mine.entry or 0] and mine.target == obs.guid and include("raid/guards").of(here.stops, post)
-  local spot = apart and include("raid/guards").spot(apart, foes, holds, data.tanks, mine.guid)
+  local spot = apart and include("raid/guards").spot(apart, foes, include("raid/guards").deal(apart.entry, foes, holds, data.tanks, living_tank(obs)), data.tanks, mine.guid)
   if spot and (not near(obs, spot, 6) or memory.to_spot and not near(obs, spot, 2.5)) then
     if not memory.to_spot then memory.to_spot = true wb.log(string.format("APART: I lead mine to %.0f %.0f", spot.x, spot.y)) end
     return go(obs, spot) or true
@@ -1999,6 +2007,9 @@ local function clear_off(obs, foes)
   if not from then
     local n, close, mine = 0, nil, false
     local held = memory.orders and memory.orders.holds or memory.holds or {}
+    for _, u in ipairs(role == "tank" and foes or {}) do
+      if data.stamps[u.entry or 0] and not u.dead then held = include("raid/guards").deal(u.entry, foes, held, data.tanks, living_tank(obs)) break end
+    end
     for _, u in ipairs(foes) do
       if data.stamps[u.entry or 0] and not u.dead and u.x then
         n = n + 1

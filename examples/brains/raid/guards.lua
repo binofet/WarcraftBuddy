@@ -49,14 +49,35 @@ end
 -- its own place. A taunt reaches 30 yards. And behind its shield's wall from the moment its own is there.
 local WALL = { "Shield Wall", "Divine Protection", "Barkskin" }
 local TAUNT = { "Taunt", "Growl", "Hand of Reckoning" }
-function M.tank(g, obs, foes, holds, tanks, act)
-  local mine, n
-  for _, u in ipairs(foes) do
-    if u.entry == g.entry and not u.dead then
-      n = (n or 0) + 1
-      if holds and holds[u.guid] == act.me then mine = u end
+-- Whose each is, reckoned by every tank for itself from what all of them see: his at whom he looks, one to each; then
+-- his to whom the leader gave him; then the first tank who lives and has none. By the leader's word alone two tanks
+-- called back each other's, and with the leader dead one of the three was nobody's for a hundred seconds, with four
+-- tanks alive (30 Dec 21:41:43 to 21:43:22). `living(name)`: his guid if he lives, else nil.
+function M.deal(entry, foes, holds, tanks, living)
+  local list, of, has, by_guid = {}, {}, {}, {}
+  for _, u in ipairs(foes) do if u.entry == entry and not u.dead then list[#list + 1] = u end end
+  table.sort(list, function(a, b) return a.guid < b.guid end)
+  for _, name in ipairs(tanks) do local guid = living(name) if guid then by_guid[guid] = name end end
+  for _, u in ipairs(list) do
+    local name = u.target and by_guid[u.target]
+    if name and not has[name] then of[u.guid], has[name] = name, true end
+  end
+  for _, u in ipairs(list) do
+    local name = not of[u.guid] and holds and holds[u.guid]
+    if name and not has[name] and living(name) then of[u.guid], has[name] = name, true end
+  end
+  for _, u in ipairs(list) do
+    for _, name in ipairs(of[u.guid] and {} or tanks) do
+      if not has[name] and living(name) then of[u.guid], has[name] = name, true break end
     end
   end
+  return of, #list
+end
+
+function M.tank(g, obs, foes, holds, tanks, act)
+  local mine
+  local of, n = M.deal(g.entry, foes, holds, tanks, act.living)
+  for _, u in ipairs(foes) do if of[u.guid] == act.me then mine = u end end
   if not mine then return false end
   if mine.target == obs.guid then
     local w = memory.guard_wall
@@ -67,7 +88,7 @@ function M.tank(g, obs, foes, holds, tanks, act)
     end
     return false
   end
-  local spot = M.spot(g, foes, holds, tanks, mine.guid)
+  local spot = M.spot(g, foes, of, tanks, mine.guid)
   if not spot then return false end
   if mine.distance <= 29 then
     for _, name in ipairs(TAUNT) do
