@@ -866,7 +866,7 @@ end
 -- Dunnus's trip, watched with Thrall: map 530 to 0 in two seconds (13:22).
 local ORB = { entry = 184502, map = 530, x = 10032, y = -7000, z = 61 }
 local function outgrown(obs, side)
-  if obs.map ~= ORB.map then return false end
+  if obs.map ~= ORB.map or include("outland").there(obs) then return false end      -- (from Outland nobody walks to it)
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level <= hub.to then return false end
   end
@@ -2750,6 +2750,7 @@ local function live(obs, side)
   -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
   -- aboard, errands weighed the zeppelin's own vending machines).
+  if include("outland").on() and wb.riding and wb.riding() and include("outland").step(obs, walk) then return "travel" end      -- its ship, no stray one
   if not memory.life.ride and include("ride").stray(obs) then return "travel" end
   if (memory.life.ride and not rags or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
   -- Just off a ride: to the nearest town of our level before anything else
@@ -2803,6 +2804,8 @@ local function live(obs, side)
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   if sit_out(obs, s) then return "rest" end
+  -- Of 58 and more, to Hellfire (outland.lua): fed, mended and well, for it is a long way on foot.
+  if not rags and include("outland").step(obs, walk) then return "travel" end
   if rags and errands.step(obs, quest.keep(obs), 100) then return "errand" end
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours

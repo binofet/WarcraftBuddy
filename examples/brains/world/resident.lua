@@ -124,7 +124,7 @@ end
 -- map had us stand still for the shift.
 -- So is a five called together from the board (company.lua), from the call to its end.
 local function on_trip()
-  return include("company").on() or type(memory.mount) == "table" and type(memory.mount.trip) == "table"
+  return include("company").on() or include("outland").on() or type(memory.mount) == "table" and type(memory.mount.trip) == "table"
 end
 
 local INNKEEPER = 0x10000
@@ -378,6 +378,13 @@ local function town(obs)
       s.inn_checked = nil
       if k.resident.home == i.entry then s.home_done = true end
     end
+  end
+  -- Come to Outland to stay (outland.lua): the town is chosen anew over here, by the quests for our level.
+  if include("outland").settled(obs) and s.inn then
+    wb.log(string.format("resident: %s left for Outland: a home here", s.inn.name))
+    s.inn, s.home_done, s.home_kept, s.bound, s.arrived, s.barren, s.stretch = nil, nil, nil, nil, nil, nil, nil
+    keep_inn(nil)
+    if rally then rally.about = nil end
   end
   -- Once a level, and once more for each new rule.
   if s.inn and obs.level and s.inn_level ~= obs.level then
@@ -1577,6 +1584,7 @@ function on_input(text)
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
   if far_lessons.input(text) then return end
+  if include("outland").input(text) then return end                            -- "outland on", "outland off"
   if glance.input(text) then return end                                        -- "glance now", "glance 20", "glance off"
   if include("brawl_ground").input(text) then return end                 -- "brawl <map> <x> <y> <z> ...", "brawl off"
   if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
