@@ -417,6 +417,16 @@ M.instances = {
         before = { x = -7391.0, y = -943.0, z = 465.5 }, stand = { x = -7391.0, y = -943.0, z = 465.5 },
         flank = { x = -7390.0, y = -944.5, z = 465.5 }, wait = { x = -7424.0, y = -936.0, z = 465.5 },
         aside = { x = -7436.0, y = -924.0, z = 465.5 } },
+      -- Chromaggus is shut in a pen at the room's north-west corner (public spawn list); a lever at its south-west one lets
+      -- him out (public object list, 179148). Held beside the room's own door: twelve yards from him all have him in
+      -- sight, and one step of seven yards puts a pillar between, wherever within five yards he stops (`wb sights` over
+      -- the floor by single yards, 30 Dec). Not yet tried.
+      { boss = 14020, name = "Chromaggus", careful = true, near_us = 45, shot = true, x = -7464.0, y = -1052.0, z = 476.7,
+        lies = { x = -7515.3, y = -1029.6, z = 476.7 }, lever = { entry = 179148, x = -7510.0, y = -1092.0, z = 476.6 },
+        before = { x = -7470.0, y = -1044.0, z = 476.8 }, stand = { x = -7470.0, y = -1044.0, z = 476.8 },
+        wait = { x = -7464.0, y = -1052.0, z = 476.7 }, aside = { x = -7464.0, y = -1052.0, z = 476.7 },
+        shy = { x = -7459.5, y = -1047.0, z = 476.7, spells = { [23308] = true, [23309] = true, [23310] = true, [23312] = true, [23313] = true,
+          [23314] = true, [23315] = true, [23316] = true, [23187] = true, [23189] = true } } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from

@@ -1767,7 +1767,7 @@ do
   buffs.lacking = function() return 0 end
   local b, at
   for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 11981 then b, at = s, i end end
-  expect(b and at == #D.instances.bwl.stops and b.lies, "Flamegor is the stop after Ebonroc", at)
+  expect(b and D.instances.bwl.stops[at - 1].boss == 14601 and b.lies, "Flamegor is the stop after Ebonroc", at)
   members = {}
   for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
   rawset(wb, "approach", function(guid) fetched = fetched or guid == "flamegor" return true end)
@@ -1793,6 +1793,66 @@ do
   rawset(wb, "approach", approach) rawset(wb, "foes", foes)
   buffs.lacking = lacking
   members = {}
+end
+-- Chromaggus: all at the corner first, then the leader alone to the lever, and to him where he lies if he does not come.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking, approach, foes, use = buffs.lacking, wb.approach, rawget(wb, "foes"), rawget(wb, "use_object")
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 14020 then b, at = s, i end end
+  expect(b and at == #D.instances.bwl.stops and D.instances.bwl.stops[at - 1].boss == 11981, "Chromaggus is the stop after Flamegor", at)
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local place, pulled, early, after = { x = b.x, y = b.y }, nil, false, nil
+  local function far(p) return math.sqrt((p.x - place.x) ^ 2 + (p.y - place.y) ^ 2) end
+  rawset(wb, "approach", function(guid) if guid == "chrom" then after = after or pulled and "to him" or "too soon" end return true end)
+  rawset(wb, "use_object", function(guid) if guid == "lever" then early = early or memory.staging pulled = pulled or memory.now_tick or true end return true end)
+  rawset(wb, "foes", function() return { { guid = "chrom", entry = 14020, name = "Chromaggus", x = b.lies.x, y = b.lies.y, z = b.lies.z, health = 400000, max_health = 400000, hostile = true, distance = far(b.lies) } } end)
+  local ok, why = pcall(function()
+    for tick = 1, 700 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 476 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+      did = {}
+      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 476.7, objects = { { guid = "lever", entry = 179148, name = "Lever", distance = far(b.lever), x = b.lever.x, y = b.lever.y, z = 476.6 } } }))
+      local m = done("move")
+      if m and type(m[1]) == "number" then
+        local d = far({ x = m[1], y = m[2] })
+        if d > 0 then local s = math.min(1, 1.75 / d) place = { x = place.x + (m[1] - place.x) * s, y = place.y + (m[2] - place.y) * s } end
+      end
+      if after then break end
+    end
+  end)
+  expect(ok, "Chromaggus next: the leader's rules hold", why)
+  expect(pulled and not early, "the lever once all are in their places", tostring(pulled) .. " " .. tostring(early) .. " " .. tostring(memory.phase) .. string.format(" at %.0f %.0f", place.x, place.y))
+  expect(after == "to him", "he does not come of himself: gone to", tostring(after))
+  rawset(wb, "approach", approach) rawset(wb, "foes", foes) rawset(wb, "use_object", use)
+  buffs.lacking = lacking
+  members = {}
+
+  local pen = include("raid/pen")
+  local went
+  local act = { go = function(_, p) went = p end, stand = function() went = "stand" end, near = function(o, p, y) return (o.x - p.x) ^ 2 + (o.y - p.y) ^ 2 < y * y end }
+  local me, him = { guid = "me", tick = 1, x = b.wait.x, y = b.wait.y }, { guid = "c", target = "m1", casting_spell = 23310 }
+  expect(math.sqrt((b.wait.x - b.shy.x) ^ 2 + (b.wait.y - b.shy.y) ^ 2) < 2 * 7 - 2, "the wall is nearer than two seconds' run")
+  expect(pen.shy(me, him, b, act) and went == b.shy, "a breath is drawn: behind the wall")
+  him.casting_spell = 0
+  expect(not pen.shy(me, him, b, act) and went == "stand", "it is over: back")
+  him.casting_spell, him.target, went = 23310, "me", nil
+  expect(not pen.shy(me, him, b, act) and not went, "whom he looks at stays")
+  local auras, item, used = wb.auras, rawget(wb, "use_item"), nil
+  rawset(wb, "auras", function() return { { spell = 23170, harmful = true } } end)
+  rawset(wb, "use_item", function(guid) used = guid return true end)
+  me.in_combat = true
+  local bag = { holdings = function() return { { guid = "sand", entry = 19183 } } end }
+  expect(pen.sand(me, bag) and used == "sand", "the bronze affliction: the sand")
+  used = nil
+  expect(not pen.sand(me, bag) and not used, "one at a time")
+  rawset(wb, "auras", auras) rawset(wb, "use_item", item)
+  memory.sanded, memory.shying = nil, nil
 end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
 do
