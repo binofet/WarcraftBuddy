@@ -240,6 +240,22 @@ do
   you.class = 11
   at("t3", 120, 0.23)
   expect(not throne.bones(you, row, he, a) and not went, "and the bear stays with him")
+  -- The first has his wall up before they rise; the second is nowhere near.
+  you.class, kind.t3, memory, pressed, on = 1, 1, {}, {}, false
+  you.x, you.y = row.bones.x, row.bones.y
+  at("t3", 200, 0.22)
+  expect(throne.bones(you, row, he, a) and #pressed == 0, "at 22 in a hundred he only waits there", pressed[1])
+  at("t3", 201, 0.205)
+  expect(throne.bones(you, row, he, a) and pressed[1] == "Shield Wall", "just before a fifth: his wall", pressed[1])
+  memory = {}
+  at("t4", 201, 0.205)
+  expect(not throne.bones(you, row, he, a) and not went and #pressed == 1, "the second stays away")
+  wb.cooldown = function() return 90 end
+  a.known = function() return 871 end
+  memory = {}
+  at("t3", 201, 0.22)
+  expect(not throne.bones(you, row, he, a) and not went, "whose wall is not ready does not go there at all")
+  wb.cooldown = nil
   breath.allies = was
   rawset(wb, "auras", auras) rawset(wb, "spell", spell)
   -- Berserker Rage before the next roar is due.
@@ -254,6 +270,40 @@ do
   you.tick = 304
   expect(throne.calm(you, row, he, a) and #pressed == 2, "25 after: before the next", #pressed)
   he.health, he.max_health, he.target, you.guid, you.class = hp, distance, target, guid, class
+end
+
+-- The rain falls on the place before they rise, then on the thickest heap.
+do
+  local keep = { he.health, he.max_health, you.class, you.x, you.y, you.units, you.power, you.max_power, you.moving }
+  local fell, stood
+  local a = { known = function(n) return n == "Blizzard" and 10187 or nil end, stand = function() stood = true end, cast_at = function(_, x, y) fell = { x, y } return true end }
+  local function run(tick, part, bones)
+    fell, stood = nil, nil
+    you.tick, he.health, he.max_health = tick, part * 1000, 1000
+    local l = { he }
+    for _, u in ipairs(bones or {}) do l[#l + 1] = u end
+    return throne.rain(you, row, l, a)
+  end
+  local function bone(x, y) return { guid = "b" .. x, entry = row.bones.entry, x = x, y = y, dead = false, distance = 20 } end
+  memory, you.class, you.x, you.y, you.power, you.max_power, you.moving = {}, 8, row.bones.x, row.bones.y - 20, 100, 100, false
+  expect(not run(100, 0.25) and not fell, "at a quarter: no rain yet")
+  you.moving = true
+  expect(run(101, 0.21) and stood and not fell, "just before a fifth: it stands")
+  you.moving = false
+  expect(run(102, 0.21) and fell and fell[1] == row.bones.x and fell[2] == row.bones.y, "and rains on the place")
+  local heap = {}
+  for i = 1, 6 do heap[i] = bone(-7560 + i, -1250) end
+  heap[7] = bone(-7590, -1230)
+  expect(run(110, 0.2, heap) and fell and fell[2] == -1250, "they are up: on the thickest heap")
+  expect(not run(120, 0.2, { heap[1], heap[7] }), "few and apart: as ever, one at a time")
+  expect(not run(130, 0.19) and not fell, "all dead: no more rain")
+  memory, you.y = {}, row.bones.y - 34
+  expect(run(140, 0.21) and fell and math.abs(fell[2] - (you.y + 29.5)) < 0.01, "four yards too far: as near as it reaches", fell and fell[2])
+  memory, you.power = {}, 15
+  expect(not run(150, 0.21), "hardly any mana: no")
+  memory, you.power, you.class = {}, 100, 5
+  expect(not run(160, 0.21), "a priest has no rain")
+  he.health, he.max_health, you.class, you.x, you.y, you.units, you.power, you.max_power, you.moving = keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7], keep[8], keep[9]
 end
 
 -- Near a fifth of his health all but the tanks go elsewhere; not before.

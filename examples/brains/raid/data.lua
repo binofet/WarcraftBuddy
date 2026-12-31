@@ -454,7 +454,7 @@ M.instances = {
         -- seconds before, `leave` twenty-five. Not from the start: as all walked over there his first breath struck 23 of
         -- us, for five and two in the tries before, and his tank was dead 39 seconds after he landed (08:42:25).
         off_bones = { x = -7562.0, y = -1268.6, z = 476.9 },
-        bones = { entry = 14605, at = 0.24, leave = 0.30, x = -7575.0, y = -1240.0, z = 477.0 },
+        bones = { entry = 14605, at = 0.24, leave = 0.30, rain = 0.213, wall = 0.208, x = -7575.0, y = -1240.0, z = 477.0 },
         aside = { x = -7592.5, y = -1264.5, z = 481.2 } },
     },
   },

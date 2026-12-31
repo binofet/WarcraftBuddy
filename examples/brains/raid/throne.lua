@@ -201,14 +201,24 @@ function M.astray(obs, stop, he, act)
 end
 
 -- Two stay with him: the one he looks at and the first other who lives. Of the rest only the warriors gather his fallen,
--- one after the other, each behind his Shield Wall. Forty and more turned to one tank swing at once, 230 a blow: three
--- without a wall were dead within three seconds of their shout (31 Dec 10:05:39), two the try before. But all in one heap
--- they lost 150,000 in ten seconds. The next shouts when the first one's six seconds (Spell.dbc 1161) are over.
+-- one after the other, each behind his Shield Wall. Fifty who rise go for whoever stands nearest and swing at once, 230 a
+-- blow: one without a wall was dead a second after they rose, three within three seconds of their shout (31 Dec 10:26:21,
+-- 10:05:39). In one heap they lost 115,000 in five seconds, spread out 35,000. So the first has his wall up before
+-- they rise (`wall`: he loses 0.25 to 0.4 in a hundred a second there, the wall stands twelve), and the next stays away
+-- until the first one's six seconds (Spell.dbc 1161) are over.
 local SHOUT, WALL, SHOUTS = "Challenging Shout", "Shield Wall", 24
+local function walled(guid)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f and f.name == WALL then return true end
+  end
+  return false
+end
 function M.bones(obs, stop, boss, act)
   local b = stop.bones
   if not b or obs.dead or obs.ghost or boss.target == obs.guid or (boss.max_health or 0) <= 0 then return false end
-  if boss.health / boss.max_health > b.at then memory.bones = nil return false end
+  local part = boss.health / boss.max_health
+  if part > b.at then memory.bones = nil return false end
   if obs.class ~= 1 then return false end
   local class = { [obs.guid] = 1 }
   for _, m in ipairs(breath.allies(obs)) do class[m.guid or 0] = m.class end
@@ -222,38 +232,90 @@ function M.bones(obs, stop, boss, act)
   if turn == 0 then return false end
   local s = type(memory.bones) == "table" and memory.bones or { since = obs.tick }
   memory.bones = s
-  local up, close = 0, 0
+  local id = act.known(WALL)
+  local ready = id and (wb.cooldown and type(id) == "number" and wb.cooldown(id) or 0) <= 0
+  local on = walled(obs.guid)
+  local up, close, nearest = 0, 0, nil
   for _, u in ipairs(obs.units or {}) do
     if u.entry == b.entry and not u.dead then
       up = up + 1
+      if not nearest or u.distance < nearest.distance then nearest = u end
       if u.distance < 10 and u.target ~= obs.guid then close = close + 1 end      -- ten yards: the shout's own (Spell.dbc 1161)
     end
   end
   if up > 0 then
     s.risen = s.risen or obs.tick
-    if s.shouted and not s.stood then
+    if s.shouted then
+      if s.stood then return false end
       s.stood = true
-      if act.known("Last Stand") and act.press(obs, "Last Stand") then return true end
+      return act.known("Last Stand") and act.press(obs, "Last Stand") or false
     end
-    if close >= 3 and not s.shouted and obs.tick - s.risen >= (turn - 1) * SHOUTS and act.known(SHOUT) then
-      local wall = false
-      for _, a in ipairs(wb.auras(obs.guid) or {}) do
-        local f = wb.spell(a.spell)
-        wall = wall or f and f.name == WALL
-      end
-      if not wall then return act.known(WALL) and act.press(obs, WALL) or false end
-      if act.press(obs, SHOUT) then
-        s.shouted = true
-        wb.log(string.format("BONES: %s behind my wall, %d of them by me at others", SHOUT, close))
-        return true
-      end
+    if obs.tick - s.risen < (turn - 1) * SHOUTS or not act.known(SHOUT) or not on and not ready then return false end
+    if close < 3 then
+      if turn == 1 or up < 5 or not nearest.x then return false end
+      act.go(obs, nearest)
+      return true
+    end
+    if not on then return act.press(obs, WALL) or false end
+    if act.press(obs, SHOUT) then
+      s.shouted = true
+      wb.log(string.format("BONES: %s behind my wall, %d of them by me at others", SHOUT, close))
+      return true
     end
     return false      -- they are up: whom I hold is the leader's word
   end
-  if s.risen then return false end
+  if s.risen or turn > 1 or not on and not ready then return false end
   if not s.said then s.said = true wb.log("BONES: he is nearly at a fifth, I wait where his fallen rise") end
+  if part <= b.wall and not on and act.near(obs, b, 8) and act.press(obs, WALL) then
+    wb.log("BONES: my wall is up before they rise")
+    return true
+  end
   if not act.near(obs, b, 4) then act.go(obs, b) elseif obs.moving then act.stand(obs) end
   return true
+end
+
+-- Thirteen of us rain 20,000 a second on them in one heap, and they have about 290,000 in all (31 Dec 09:39:45). Their rain began
+-- five seconds after they rose, or not for twenty (10:26:20: the common rule waits until most are on a tank). So it falls
+-- on the place before they rise (`rain`: three to five seconds before), and then wherever most of them stand.
+local RAIN = { [3] = "Volley", [8] = "Blizzard", [9] = "Rain of Fire" }
+local FAR, HEAP = 29.5, 5      -- 30 yards: the three spells' own (Spell.dbc 27618, 19474); a heap: raid.lua's crowd
+function M.rain(obs, stop, foes, act)
+  local b, name = stop.bones, RAIN[obs.class or 0]
+  if not b or not b.rain or not name or obs.dead or obs.ghost or not act.cast_at then return false end
+  local he, bones = nil, {}
+  for _, u in ipairs(foes) do
+    if u.entry == stop.boss and not u.dead then he = u elseif u.entry == b.entry and not u.dead and u.x then bones[#bones + 1] = u end
+  end
+  if not he or (he.max_health or 0) <= 0 or he.health / he.max_health > b.rain then memory.rain = nil return false end
+  local s = type(memory.rain) == "table" and memory.rain or {}
+  memory.rain = s
+  if #bones > 0 then s.risen = true end
+  local at, most = nil, 0
+  if #bones == 0 then
+    if s.risen then return false end
+    at = b
+  else
+    for _, u in ipairs(bones) do
+      local n = 0
+      for _, v in ipairs(bones) do if (u.x - v.x) ^ 2 + (u.y - v.y) ^ 2 < 64 then n = n + 1 end end
+      if n > most then at, most = u, n end
+    end
+    if most < HEAP then return false end
+  end
+  local id = act.known(name)
+  if not id or obs.power < obs.max_power * 0.2 then return false end
+  if obs.casting_spell or act.channeling and act.channeling() then return true end
+  if s.at and obs.tick >= s.at and obs.tick - s.at < 6 then return true end
+  if obs.moving then act.stand(obs) return true end
+  local d = math.sqrt((at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2)
+  if d > FAR + 8 then return false end
+  local k = d > FAR and FAR / d or 1
+  s.at = obs.tick
+  if not s.said then
+    s.said = true
+    wb.log(string.format("RAIN: %s where they rise, %s", name, #bones == 0 and "before they do" or #bones .. " are up"))
+  end
+  return act.cast_at(id, obs.x + (at.x - obs.x) * k, obs.y + (at.y - obs.y) * k, at.z) and true or false
 end
 
 -- Four priests know it and in three tries nobody pressed it once. It takes two fifths off for eight seconds (Spell.dbc
@@ -267,15 +329,23 @@ function M.save(obs, stop, foes, act)
   for _, u in ipairs(foes) do if u.entry == stop.boss and not u.dead then he = u end end
   if not he or not he.target or not act.tank(he.target) then memory.his_need = nil return false end
   for _, a in ipairs(breath.allies(obs)) do if a.guid == he.target and not a.dead then his = a end end
+  -- Whoever gathers his fallen behind his wall needs it more than his tank does.
+  local b, gathers = stop.bones, false
+  if b and b.wall and (he.max_health or 0) > 0 and he.health / he.max_health <= b.wall then
+    for _, a in ipairs(breath.allies(obs)) do
+      if not gathers and not a.dead and a.guid ~= he.target and act.tank(a.guid) and a.x and (a.max_health or 0) > 0 and a.health / a.max_health < 0.7 and
+         (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 < 225 and walled(a.guid) then his, gathers = a, true end
+    end
+  end
   if not his or (his.max_health or 0) <= 0 then memory.his_need = nil return false end
   local on, called = false, false
   for _, a in ipairs(wb.auras(his.guid) or {}) do
     local f = wb.spell(a.spell)
-    on = on or f and (f.name == SAVE or f.name == "Shield Wall")
+    on = on or f and (f.name == SAVE or f.name == WALL and not gathers)
     called = called or a.spell == CALL
   end
   local part = his.health / his.max_health
-  if on or not (called or part < 0.5 or part < 0.75 and he.casting_spell == stop.breath) then memory.his_need = nil return false end
+  if on or not (called or gathers or part < 0.5 or part < 0.75 and he.casting_spell == stop.breath) then memory.his_need = nil return false end
   local since = type(memory.his_need) == "number" and memory.his_need <= obs.tick and memory.his_need or obs.tick
   memory.his_need = since
   local id, last, turn = act.known(SAVE), memory.suppressed, 1
@@ -283,7 +353,7 @@ function M.save(obs, stop, foes, act)
   for i, name in ipairs(act.priests) do if name == act.me then turn = i end end
   if obs.tick - since < (turn - 1) * 2 or not act.press(obs, SAVE, his.guid) then return false end
   memory.suppressed = obs.tick
-  wb.log(string.format("SAVE: Pain Suppression on his tank at %.0f%%%s", part * 100, called and ", called" or ""))
+  wb.log(string.format("SAVE: Pain Suppression on %s at %.0f%%%s", gathers and "who gathers the bones" or "his tank", part * 100, called and ", called" or ""))
   return true
 end
 
