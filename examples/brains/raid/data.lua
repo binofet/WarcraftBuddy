@@ -583,12 +583,22 @@ M.instances = {
     outside = { map = 1, door = { x = -8230.4, y = 2005.3, z = 129.9 }, meet = { x = -8243.0, y = 1987.0, z = 129.1 } },
     -- One comes in at -8231 2011, seven yards from the way out: gathered 23 yards further in.
     arrive = { x = -8222.0, y = 2032.0, z = 130.2 }, exit = { x = -8231.3, y = 2003.6, z = 129.9 },
+    -- Set down here instead once Skeram is dead and the way down is walked: in the tunnel, before the hall of the Guardians.
+    arrive_too = { x = -8574.0, y = 2010.7, z = 36.6 },
+    -- The hall of the Vekniss Guardians. Their Impale (26025) throws all within ten yards: tanks and blades came down fifty
+    -- to ninety yards off, on every side, among the next packs; six more joined in 75 seconds and 39 were dead in 90
+    -- (31 Dec 2026, 15:41:46). Fought in the tunnel we come by, twenty yards wide between its walls: who is thrown there
+    -- stays in it. Those of the hall's far side at its near end, with all behind us dead.
+    open = { { x = -8400.0, y = 1990.0, wide = 80, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
+             { x = -8335.0, y = 1885.0, wide = 45, anchor = { x = -8436.0, y = 2012.5, z = 17.5 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
       { boss = 15263, name = "The Prophet Skeram", still = true, images = true, clear = 75, own = 20, x = -8340.5, y = 2083.0, z = 125.8 },
       -- With three guards, dead before her (the least health first); she and they spin (data.spinners) and go for whom they like.
-      { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8 },
+      { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8,
+        -- Three Guardians stand in the hall north of the way: first, or whoever is thrown there wakes them.
+        via = { x = -8412.0, y = 2032.0, z = 10.3, always = true, name = "the hall north of the way" } },
       -- NOT BUILT: his worms, dead within twenty seconds or they rage; those of us he carries into the side caves.
       { boss = 15510, name = "Fankriss the Unyielding", x = -8085.4, y = 1196.7, z = -92.0 },
     },
