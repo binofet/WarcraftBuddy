@@ -16,5 +16,6 @@ assert(bow.take(at(8)) and on[2] == "i2@17", "refused: the next")
 assert(not bow.take(at(10)) and #on == 2 and said[#said]:find("no other"), "none left: said, once")
 local n = #said
 bow.take(at(12)) assert(#said == n, "once")
+assert(bow.is(has(1)) and bow.is(has(3)) and not bow.is({ entry = 5 }), "a gun and a bow are kept, a cloak is none")
 bags = { has(6, true, 75), has(1, false, 0) }
 assert(not bow.take(at(14)) and memory.second_bow == nil, "a whole one in hand: over")
