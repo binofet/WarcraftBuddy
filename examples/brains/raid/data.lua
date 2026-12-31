@@ -593,7 +593,8 @@ M.instances = {
              { x = -8335.0, y = 1885.0, wide = 45, anchor = { x = -8436.0, y = 2012.5, z = 17.5 } },
              -- The last ones, on the way down to Sartura: fought where they stood, one of us was thrown on into her room, and
              -- she and her guards were in it after 39 seconds (31 Dec 2026, 16:05:20). Back in the hall, over ninety yards from her room.
-             { x = -8352.0, y = 1815.0, wide = 60, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } } },
+             -- `hidden`: a tank who went up with the leader was thrown sixty yards into her room, and she came again (16:19:16).
+             { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
