@@ -1028,6 +1028,9 @@ local function hold(obs, foes, holds, tanks)
   else
     memory.home = nil
   end
+  local by = boss and stop.breath and { me = me, tanks = data.tanks, living = living_tank(obs), aura = camp.aura, known = camp.known, press = camp.press,
+    tank = function(name) return data.role[name] == "tank" end }
+  if by and role == "tank" then include("raid/swap").taunt(obs, boss, by) end
   if boss and holder and data.role[holder] == "tank" then
     -- One no taunt holds has chosen his tank himself: that one goes to the place.
     if holder == me or (stop.from or stop.before) and boss.target == obs.guid then
@@ -1044,7 +1047,18 @@ local function hold(obs, foes, holds, tanks)
       if spot and phase == "fight" and not stop.escort and not stop.rooted and not camp.aura(obs.guid, "Panic") then
         -- Six yards were too many: he stood at the far side of it, and half of
         -- those who shoot had him out of reach or behind the wall (02:59).
-        if not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
+        -- Before a breath it is a side that is kept, not a place: the one from which he looks away from us (raid/swap.lua).
+        local side, was, will = nil, nil, nil
+        if by and boss.target == obs.guid and near(obs, spot, 15) then side, was, will = include("raid/swap").side(obs, boss, by) end
+        if type(side) == "table" and boss.distance < 12 then
+          memory.back = nil
+          if obs.tick % 8 == 0 or not memory.to_side then wb.log(string.format("SIDE: %d of us before him, to %.0f %.0f: %d", was, side.x, side.y, will)) end
+          memory.to_side = true
+          go(obs, side)
+          return true
+        elseif memory.to_side then memory.to_side = nil stand(obs) end
+        if side == true then memory.back = nil
+        elseif not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
         if memory.back and near(obs, spot, stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
