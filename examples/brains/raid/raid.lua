@@ -1962,9 +1962,28 @@ local function clear_off(obs, foes)
       end
     end
   end
+  -- Several who stamp (data.stamps): out of their reach for all but the tanks who hold one of them, or whom one is at.
+  local keep_off = false
+  if not from then
+    local n, close, mine = 0, nil, false
+    local held = memory.orders and memory.orders.holds or memory.holds or {}
+    for _, u in ipairs(foes) do
+      if data.stamps[u.entry or 0] and not u.dead and u.x then
+        n = n + 1
+        if u.target == obs.guid or held[u.guid] == me then mine = true end
+        local d = (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2
+        if not close or d < close.d then close = { d = d, u = u, reach = data.stamps[u.entry] } end
+      end
+    end
+    if n > 1 and not mine then
+      if close.d < close.reach ^ 2 then from, yards = close.u, close.reach + 3
+      elseif role == "tank" or role == "damage" and MELEE[obs.class] then keep_off = true end      -- no blade goes in: it waits outside until one is left
+    end
+  end
   local c = memory.clearing_off
   if not from then
     if c then memory.clearing_off = nil stand(obs) end
+    if keep_off then if obs.moving then stand(obs) end return true end
     return false
   end
   if not c or obs.tick < c.tick or obs.tick - c.tick > 40 then
@@ -4590,7 +4609,7 @@ local function lead_inside(obs, foes)
     -- by walking up, at two, three and ten yards, he had his waker dead within four seconds, the wall
     -- up or not; at eleven one lived two and a half minutes (25 Dec 15:30 to 16:09). The shot tried
     -- before was from forty-two yards, and both reach thirty. Not awake after six seconds: walked up to.
-    if s and (s.escort or s.shot) and s.stand and u.distance <= 29 and u.distance > 6 and (not rawget(wb, "sight") or wb.sight(u.guid)) then
+    if (s and (s.escort or s.shot) and s.stand or data.shot_at[u.entry or 0]) and u.distance <= 29 and u.distance > 6 and (not rawget(wb, "sight") or wb.sight(u.guid)) then
       local w = memory.waking
       if type(w) ~= "table" or w.guid ~= u.guid or obs.tick < w.at or obs.tick - w.at > 600 then
         w = { guid = u.guid, at = obs.tick }
