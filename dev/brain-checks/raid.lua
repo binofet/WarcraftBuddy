@@ -2115,6 +2115,22 @@ do
     if m and type(m[1]) == "number" then to = m end
   end
   expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "a mage without a cloak goes behind the throne", to and (to[1] .. " " .. to[2]))
+  -- One of his waves still at the door it came from, at one of ours: a tank waits for it at our place.
+  start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }
+  memory.instance, to = "bwl", nil
+  local w = b.waves
+  local drake = { guid = "dr1", entry = 14263, name = "Bronze Drakonid", hostile = true, dead = false, health = 9000, max_health = 9000, x = -7530, y = -1145, z = 476, distance = 90, target = "m2", in_combat = true, unit_flags = 0x80000, level = 60, moving = false }
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 480 dr1 %.1f %.1f 480 %.1f %.1f 481 m1 - none 0", w.stand.x, w.stand.y, w.stand.x, w.stand.y, w.wait.x, w.wait.y))
+    decide(look(tick, 1, { map = 469, x = w.stand.x + 12, y = w.stand.y + 12, z = 479, units = { drake }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+    expect(not done("approach"), "a tank does not go up to the door at tick " .. tick)
+  end
+  expect(to and math.abs(to[1] - w.stand.x) < 8 and math.abs(to[2] - w.stand.y) < 8, "it comes back to our place", to and (to[1] .. " " .. to[2]))
   -- He has turned to a tank on our side of him, the leader alive: that one leads him round and does not wait for a taunt.
   start("Hoxdan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
   members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Maltok" } }

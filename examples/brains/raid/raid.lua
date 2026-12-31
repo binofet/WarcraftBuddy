@@ -1135,8 +1135,13 @@ local function hold(obs, foes, holds, tanks)
   local post = leading and memory.anchor or memory.orders and memory.orders.anchor or obs
   -- And one that is on its way to a tank is let come: at the wasps of the Ruins two tanks
   -- went thirty yards ahead of us, two packs more joined there, and all died (24 Dec 15:32).
+  -- Nor is a tank to go up to the door they come from: at Nefarian's waves three of them and two healers stood there,
+  -- a hundred yards from us, held all of the bronze ones and died, and ten came at us at once (31 Dec 06:34:43 to 06:35:22).
+  local seat = include("raid/throne").of(here.stops)
+  local waves = seat and field.gap(post, seat.waves.stand) < 1
   local function strays(u)
     if u.distance <= 6 or field.gap(u, post) <= 18 then return false end
+    if waves then return true end
     return big and small_one(u.entry) or u.moving and tanks[u.target] and field.gap(obs, post) < 25 or false
   end
   local function worth(u) return (small_one(u.entry) and 0 or 2) + (u.target ~= obs.guid and 1 or 0) end
@@ -1153,7 +1158,7 @@ local function hold(obs, foes, holds, tanks)
   end
   mine = mine or find(foes, memory.orders and memory.orders.target) or foes[1]
   if not mine then return false end
-  if strays(mine) and mine.moving and tanks[mine.target] then
+  if strays(mine) and (waves or mine.moving and tanks[mine.target]) then
     if not near(obs, post, 6) then go(obs, post) elseif obs.moving then stand(obs) end
     return true
   end
