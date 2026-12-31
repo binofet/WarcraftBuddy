@@ -99,7 +99,7 @@ local function start()
   memory.woke, memory.inside, memory.phase = "used", true, "walk"
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 90, down = {},
                  fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } } }
-  memory.stop = 10
+  memory.stop = 12
 end
 
 -- 1. Away from the hall: to the place before it.
@@ -115,7 +115,7 @@ units = { mob(8901, "Anvilrage Reservist", 1326, -394), mob(9956, "Shadowforge F
 moves = {}
 for tick = 21, 60 do decide(lead(tick, 1305, -322)) end
 expect(said_n("the Lyceum: in, for 2 Shadowforge Torch") == 1, "at the door, full: in, for two torches", table.concat(said, " | "))
-expect(said_n("refilling") == 0 and memory.stop == 10, "the refill rule yields to the encounter", tostring(memory.stop))
+expect(said_n("refilling") == 0 and memory.stop == 12, "the refill rule yields to the encounter", tostring(memory.stop))
 last = moves[#moves]
 expect(last and math.abs(last.x - 1382.6) < 1, "toward the Flame Keeper, past the Reservist", last and (last.x .. " " .. last.y) or "no move")
 
@@ -135,7 +135,7 @@ for tick = 131, 140 do decide(lead(tick, 1430, -507)) end
 DOOR_N.ready = false
 for tick = 141, 150 do decide(lead(tick, 1400, -520)) end
 expect(said_n("Shadowforge Brazier lit") == 2 and said_n("the way on is open") == 1, "both braziers lit, the doors open", table.concat(said, " | "))
-expect(memory.stop == 10 and memory.run.enc.lyceum.phase == "done", "and Magmus is still the stop", tostring(memory.stop))
+expect(memory.stop == 12 and memory.run.enc.lyceum.phase == "done", "and Magmus is still the stop", tostring(memory.stop))
 
 -- 5. A brazier that will not light: Magmus and the Emperor are left.
 start()
@@ -143,7 +143,7 @@ BR1.ready, BR2.ready, DOOR_N.ready = true, true, true
 memory.run.enc = { lyceum = { phase = "uses", i = 1, killed = {}, at = 1 } }
 units = {}
 for tick = 2, 200 do decide(lead(tick, 1331, -507)) end
-expect(memory.stop == 12 and said_n("stays unlit") == 1, "a brazier that stays unlit: Magmus and the Emperor left", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+expect(memory.stop == 14 and said_n("stays unlit") == 1, "a brazier that stays unlit: Magmus and the Emperor left", tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 -- 6. Whoever holds the torch uses it on a brazier near (camp.carry).
 fresh("Rook") skill = 0

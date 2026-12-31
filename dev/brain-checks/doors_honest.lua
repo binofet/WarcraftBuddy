@@ -71,10 +71,10 @@ local function scene(entry, name, held)
   wb.items = function() return held and { { entry = held, count = 1, guid = "4000000000000ABC" } } or {} end
   memory.woke, memory.inside, memory.phase = "used", true, "walk"
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 60, down = {} }
-  memory.stop = 9
+  memory.stop = 11
   local door = { guid = "F110000000000D00", entry = entry, name = name, type = 0, ready = true, x = 1311.5, y = -343.1, z = -92 }
   door.flags = DOOR_FLAGS
-  memory.door = { guid = door.guid, entry = entry, name = name, x = door.x, y = door.y, z = door.z, at = 1, tried = {}, stop = 9 }
+  memory.door = { guid = door.guid, entry = entry, name = name, x = door.x, y = door.y, z = door.z, at = 1, tried = {}, stop = 11 }
   for tick = 1, 40 do
     local o = at_door(tick + 100)
     o.x, o.y, o.z = 1312, -340, -92
@@ -90,7 +90,7 @@ end
 scene(170558, "The Lyceum")
 expect(#used == 0, "the Lyceum, keyless: never used", #used)
 expect(said_n("The Lyceum is locked (it wants item 11000 or Lockpicking 250)") == 1, "and it says what the lock wants", table.concat(said, " | "))
-expect(memory.stop == 10 and said_n("door stays shut: The Lyceum") == 1, "the stop behind it is left", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+expect(memory.stop == 12 and said_n("door stays shut: The Lyceum") == 1, "the stop behind it is left", tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 -- 2. The Bar Door, without the Grim Guzzler Key: the same.
 scene(170571, "Bar Door")
