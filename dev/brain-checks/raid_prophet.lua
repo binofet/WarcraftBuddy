@@ -12,6 +12,16 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local prophet, data, ruins = include("raid/prophet"), include("raid/data"), include("raid/ruins")
 local temple = data.instances.temple
 expect(temple and temple.map == 531 and temple.stops[1].images and temple.sheep and temple.broken["Arcane Explosion"], "the Temple has a row, he is its first stop")
+-- The Guardians' hall: a pack in it is fought in the tunnel before it, near enough to its place for the pull (100 yards).
+do
+  local list = {}
+  for _, f in ipairs(ruins.open(temple, { z = 3 })) do
+    for _, p in ipairs({ { -8395.5, 1942.8 }, { -8397.2, 2058.1 }, { -8344.9, 1919.0 }, { -8357.0, 1822.8 } }) do
+      list[#list + 1] = (p[1] - f.x) ^ 2 + (p[2] - f.y) ^ 2 < f.wide ^ 2 and "1" or "0"
+    end
+  end
+  expect(table.concat(list) == "11000010", "each pack of the hall has its place, the last ones none", table.concat(list))
+end
 local function row_of(e) for _, s in ipairs(temple.stops) do if s.boss == e then return s end end end
 local function him(guid, hp, max) return { guid = guid, entry = 15263, health = hp, max_health = max or 466375 } end
 

@@ -220,6 +220,7 @@ local function by_way(obs, stop)
   if not v or v.stop ~= stop.name or obs.tick < v.tick then v = { stop = stop.name, tick = obs.tick } memory.via = v end
   if not v.done and (obs.x - stop.via.x) ^ 2 + (obs.y - stop.via.y) ^ 2 < 14 ^ 2 then v.done = true end
   if v.done then return stop end
+  if stop.via.always then return stop.via end      -- by that place whatever the map says: what stands there comes first
   if v.by == nil or obs.tick - v.asked > 80 then
     local way, why = wb.path(stop.x, stop.y, stop.z)
     if way or not (why and string.find(why, "planning")) then
