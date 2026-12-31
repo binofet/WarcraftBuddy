@@ -93,6 +93,8 @@ class Character : public ActionSink {
   const World& world() const { return world_; }
   World& world() { return world_; }
   bool failed() const { return failed_; }
+  // What plays it. Before the login too: the restart script hands the policy over first.
+  bool set_brain(const std::string& spec, std::string* error);
 
  private:
   // Session lifecycle.
@@ -139,7 +141,6 @@ class Character : public ActionSink {
   std::string combat_text(size_t count, size_t skip = 0);
   bool on_melee_packet(uint16_t opcode, ByteView body);
   bool attack(uint64_t guid);
-  bool set_brain(const std::string& spec, std::string* error);
   void brain_tick();
   std::string brain_text();
 

@@ -17,7 +17,7 @@
 -- so ask it every tick while the time is free. Ten minutes at a time (M.SPELL), then none for fifty (M.PAUSE).
 -- Not to be asked where one is no guest: in a dungeon, a battleground, on the enemy's ground.
 -- For a place known beforehand (world/docks.lua): spot ({ x, y, z, map, face, key }: straight to it, nothing is looked for),
--- calm (true: the town's own guards keep the peace, so a player of the other side near by does not end it; a blow does).
+-- calm (true: the town's own guards keep the peace, so nobody of the other side near by ends it; a blow does).
 --
 -- The fishermen, who are switched on, and that is kept over a restart:
 --
@@ -569,11 +569,12 @@ local function line(obs, s)
   return false
 end
 
--- calm: players are not counted. In a neutral town every one of the other side is "hostile" (31 Dec: 55 of each side in
--- Booty Bay), and nobody there would ever have fished.
+-- calm: nobody is counted, a blow ends it. In a neutral town every one of the other side is "hostile" (31 Dec: 55 of each
+-- side in Booty Bay), and so are their pets, which are no players: a warlock's hound by the teacher sent them off again.
 local function enemy(obs, calm)
+  if calm then return nil end
   for _, u in ipairs(obs.units or {}) do
-    if not (calm and u.is_player) and u.hostile == true and not u.dead and (u.distance or 99) <= CLEAR and (u.is_player or (u.level or 0) < 0 or (u.level or 0) > (obs.level or 1) - 10) then return u end
+    if u.hostile == true and not u.dead and (u.distance or 99) <= CLEAR and (u.is_player or (u.level or 0) < 0 or (u.level or 0) > (obs.level or 1) - 10) then return u end
   end
 end
 

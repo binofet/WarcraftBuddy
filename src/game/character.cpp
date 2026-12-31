@@ -2143,6 +2143,9 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
 // Brain
 
 bool Character::set_brain(const std::string& spec, std::string* error) {
+  // A policy keeps the data it is given here for as long as it runs, a reload too. One handed over before the first login
+  // had none, for good: after the restart of 31 Dec 2026 about a thousand read an empty spellbook.
+  if (!spells_) spells_ = spell_data(config_.dbc_dir);
   talent_view_.free_points = [this] { return free_talent_points(); };
   talent_view_.wipe_cost = [this]() -> int64_t {
     if (!wipe_guid_ || std::chrono::steady_clock::now() - wipe_at_ > std::chrono::seconds(60)) return -1;
