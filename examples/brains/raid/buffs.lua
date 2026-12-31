@@ -39,6 +39,7 @@ local USES = {
   [8] = { 17020, "Arcane Powder" }, [11] = { 17026, "Wild Thornroot" },
 }
 local FEW = 10
+local DARK = "Prayer of Shadow Protection"
 
 local function class_of(m) return m.class or 0 end
 local function has(guid, ...)
@@ -58,7 +59,13 @@ end
 local function wanted(obs, m)
   local g = GROUP[obs.class]
   if g then
-    if g.mana and BLOWS[class_of(m)] or has(m.guid, g[1], g[2]) then return nil end
+    if g.mana and BLOWS[class_of(m)] then return nil end
+    if has(m.guid, g[1], g[2]) then
+      -- Where they breathe shadow, that prayer as well: 60 against it (Spell.dbc 27683). His breath was the last blow of
+      -- most who died in ten tries at Nefarian, one priest knew the prayer, and nothing asked for it (31 Dec).
+      if obs.class == 5 and memory.dark and camp.known(DARK) and not has(m.guid, DARK) and select(2, M.low(obs)) ~= 0 then return DARK end
+      return nil
+    end
     -- Without the reagent left the single one, which needs none: both priests of a half had no
     -- Sacred Candle, five stood without Fortitude and the raid waited seven minutes (25 Dec 03:20).
     local _, left = M.low(obs)

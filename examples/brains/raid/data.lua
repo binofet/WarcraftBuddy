@@ -285,6 +285,7 @@ M.instances = {
     -- Worn in here by whoever carries one, and nowhere else (cloak.lua): Shadow Flame's burn, 1,750 a second
     -- for ten, killed the tank in all three tries at Firemaw (27 Dec).
     cloak = 15138,
+    dark = true,      -- Shadow Flame is shadow: the priests' prayer against it
     -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
     aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
     -- No way in on foot yet: nobody outside is sent anywhere. The place where one
