@@ -2893,6 +2893,13 @@ function pet_fight(e)
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
     return
   end
+  -- Not now, says the policy (memory.pet_stays, the tick it was last said): five demons went ahead of all tanks at two
+  -- of three guards and led both into the raid (30 Dec 21:30:28).
+  local stays = memory.pet_stays
+  if type(stays) == "number" and obs.tick >= stays and obs.tick - stays < 8 then
+    if memory.pet_on then M.pet_back(obs) end
+    return
+  end
   if in_raid() then
     memory.pet_fought = obs.tick
     local t = memory.pet_tanked
