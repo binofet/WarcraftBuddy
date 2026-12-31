@@ -1,5 +1,5 @@
 -- The Prophet Skeram (raid/prophet.lua): the true one among his images, a sheep of whom he takes from us, and who
--- fills with our mana before him. Not a record of play: nobody has fought here yet.
+-- fills with our mana before him. The numbers are those of the first try, 31 Dec 2026.
 local bad, inc = 0, {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua") or loadfile(BRAINS .. "/raid/" .. n .. ".lua") or loadfile(BRAINS .. "/dungeon/" .. n .. ".lua"))() end
@@ -18,15 +18,18 @@ local function him(guid, hp, max) return { guid = guid, entry = 15263, health = 
 expect(prophet.pick({ { guid = "s", entry = 15264, health = 1, max_health = 1 } }, row_of) == nil, "Sentinels alone: nothing of ours")
 expect(prophet.pick({ him("true", 466375) }, row_of) == nil and memory.prophet.guid == "true", "alone: remembered, the kill order as ever")
 local a, b, c = him("img1", 345000), him("true", 345000), him("img2", 345000)
-expect(prophet.pick({ a, b, c }, row_of) == b, "three of him: he from before")
+expect(prophet.pick({ c, b, a }, row_of) == a, "three of him: an image, not he")
+memory.target = "img2"
+expect(prophet.pick({ a, b, c }, row_of) == c, "the one under way until it is dead")
+memory.target = "true"
+expect(prophet.pick({ him("late", 9000, 93275), b, him("early", 9000, 46637) }, row_of).guid == "early", "those of the first time before those of the second")
+memory.target = nil
 expect(prophet.pick({ a, c }, row_of) == nil and memory.prophet.guid == "true", "two images, he out of sight: not named, not forgotten")
 expect(prophet.pick({ a }, row_of) == nil and memory.prophet.guid == "true", "an image alone, hurt: not taken for him")
 prophet.pick({ him("again", 466375) }, row_of)
 expect(memory.prophet.guid == "again", "whole and alone: another try")
 memory.prophet = nil
-expect(prophet.pick({ him("x", 20000, 60000), him("y", 150000) }, row_of).guid == "y", "never seen alone: the one with most health in all")
-memory.prophet = nil
-expect(prophet.pick({ him("x", 20000), him("y", 150000) }, row_of) == nil, "and none where they are alike")
+expect(prophet.pick({ him("x", 20000, 60000), him("y", 150000) }, row_of) == nil, "never seen alone: the kill order as ever")
 
 -- A sheep.
 memory = {}

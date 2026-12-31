@@ -8,8 +8,8 @@
 --   prophet.drain(obs, him, act)      a warlock's part at one whose mana must not fill up (data.mana)
 --
 -- act: known(name), press(obs, name, guid), aura(guid, name), mages = the living ones' guids, say(text)
--- From the guides: at three quarters, a half and a quarter of his health he makes two images; who was struck before
--- stays the true one, and his people's sheep holds whom he took, whom nothing can dispel. Not a record of play yet.
+-- From the guides, and so it was: at three quarters, a half and a quarter of his health he makes two images; who was
+-- struck before stays the true one, and a sheep holds whom he took, whom nothing can dispel.
 local M = {}
 
 -- He is who stood alone under that name before there were three.
@@ -39,13 +39,21 @@ function M.pick(foes, row_of)
     for _, u in ipairs(list) do t[#t + 1] = string.format("%s%s %d/%d at %.0f %.0f %.0f", u == him and "HE " or "", u.guid, u.health or 0, u.max_health or 0, u.x or 0, u.y or 0, u.z or 0) end
     wb.log("PROPHET: " .. #list .. " of him: " .. table.concat(t, "; "))
   end
-  if him then return him end
-  -- Not known, or out of our sight: his images have less health in all (the guides).
-  local most, alike
-  for _, u in ipairs(list) do
-    if not most or u.max_health > most.max_health then most, alike = u, false elseif u.max_health == most.max_health then alike = true end
+  -- His images do not go away: struck alone he was at 25% after fifty-two seconds, seven of him stood there, and in
+  -- seventeen seconds more all forty were dead (31 Dec 2026, 15:20:46). They have a tenth, a fifth and a half of his
+  -- health in all, and his own share of it: those of the first time first, and he when none is left.
+  if him then
+    local one
+    for _, u in ipairs(list) do
+      if u ~= him then
+        if u.guid == memory.target then return u end
+        if not one or u.max_health < one.max_health or u.max_health == one.max_health and u.guid < one.guid then one = u end
+      end
+    end
+    return one
   end
-  return not memory.prophet and not alike and most or nil
+  -- He is not known, or out of our sight: the kill order as ever, the least health in all first, so an image.
+  return nil
 end
 
 function M.turned(obs)
