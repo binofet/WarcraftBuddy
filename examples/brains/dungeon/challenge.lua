@@ -11,7 +11,16 @@ local M = {}
 local REACH = 4     -- yards: the server answers a word within five
 local LONG = 360    -- ticks to reach him, and for a menu to be gone through: a `talk` stop's patience (party.lua)
 local QUIET = 480   -- ticks with nobody coming before he is asked again: as for a boss after his waves (comes.lua)
-local ROUNDS = 2    -- so often asked for nothing; a wipe is not nothing, he holds his place again after it
+local ROUNDS = 2    -- so often asked for nothing; a fight that came of it is not nothing, whoever lost it
+local LATE = 1920   -- ticks we wait for one who is not here: eight minutes, as for one out of reach on the way (party.lua)
+
+-- One of ours who is not at hand, by the party's frames: also one still outside, who tells us so and is waited for
+-- nowhere else. The clock does not stop for him once the word is given. (Found by Uther, reading.)
+local function away(obs)
+  for _, m in ipairs(obs.party or {}) do
+    if m.online ~= false and (m.dead or m.in_view == false or (m.distance or 99) > 30) then return m.name or "?" end
+  end
+end
 
 local function fresh(stop, run, rounds)
   return { name = stop.name, challenge = "ask", rounds = rounds or 0, wipes = tonumber(run.wipes) or 0, walk = 0, hellos = 0 }
@@ -36,7 +45,8 @@ function M.step(obs, stop, run, use)
   if not ours then t = fresh(stop, run) memory.chore = t end
   if (tonumber(run.wipes) or 0) > (tonumber(t.wipes) or 0) then t = fresh(stop, run) memory.chore = t end
   local function fail(why) use.say(obs, string.format("cannot do %s: %s", stop.name, why)) return false end
-  local function hold()
+  local function hold(why)
+    use.busy(why)
     use.phase(obs, "ready")
     if obs.moving then wb.stop() end
     use.upkeep(obs)
@@ -48,17 +58,26 @@ function M.step(obs, stop, run, use)
     -- Not asked for two seconds: a fight, or the rest after it. The quiet begins anew.
     if type(t.last) ~= "number" or type(t.since) ~= "number" or obs.tick < t.last or obs.tick - t.last > 8 then t.since = obs.tick end
     t.last = obs.tick
-    if obs.tick - t.since < QUIET then return hold() end
-    if (tonumber(t.rounds) or 0) + 1 >= ROUNDS then return fail("nobody has come for two minutes, and the door is shut") end
+    if obs.tick - t.since < QUIET then return hold("for the next to come") end
+    -- Somebody came, and one of us lived to raise the rest: no wipe in the count, and no word for nothing. (Uther.)
+    local empty = (tonumber(run.pulls) or 0) == t.pulls and (tonumber(t.rounds) or 0) + 1 or 0
+    if empty >= ROUNDS then return fail("nobody has come for two minutes, and the door is shut") end
     use.say(obs, stop.name .. ": nobody has come for two minutes, asked again")
-    t = fresh(stop, run, (tonumber(t.rounds) or 0) + 1)
+    t = fresh(stop, run, empty)
     memory.chore = t
   end
 
   local him
   for _, u in ipairs(obs.units or {}) do if u.entry == stop.challenge and not u.dead and not u.hostile then him = u end end
   -- Everyone full, and by us: no rest once the clock runs.
-  if not t.hello and (use.unready(obs, 30, nil, true) or use.consume(obs, true)) then return hold() end
+  if not t.hello and (use.unready(obs, 30, nil, true) or use.consume(obs, true)) then return hold("until all are full") end
+  local who = not t.hello and away(obs)
+  if who then
+    t.late = (tonumber(t.late) or 0) + 1
+    if t.late == 1 then use.say(obs, string.format("%s: not without %s", stop.name, who)) end
+    if t.late <= LATE then return hold("for " .. who) end
+    if t.late == LATE + 1 then use.say(obs, string.format("%s: %s has not come in eight minutes, begun all the same", stop.name, who)) end
+  end
   t.walk = t.walk + 1
   if t.walk > LONG then return fail(him and "he does not answer" or "he is not here") end
   if not him then
@@ -88,8 +107,8 @@ function M.step(obs, stop, run, use)
     return true
   end
   if t.picked then
-    t.challenge, t.said, t.since, t.last = "hold", obs.tick, obs.tick, obs.tick
-    return hold()
+    t.challenge, t.said, t.since, t.last, t.pulls = "hold", obs.tick, obs.tick, obs.tick, tonumber(run.pulls) or 0
+    return hold("for the first to come")
   end
   if t.hellos >= 3 then return fail("he has nothing to say to us") end
   t.hellos = t.hellos + 1

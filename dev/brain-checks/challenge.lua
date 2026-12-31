@@ -54,6 +54,8 @@ local function scene(opt)
   for tick = 1, opt.ticks or 400 do
     w.tick = tick
     if w.sent and tick >= w.sent.due then w.sent.stage, w.dialog = "done", w.sent.menu or w.dialog end
+    for _, f in ipairs(opt.came or {}) do if f == tick then memory.run.pulls = memory.run.pulls + 1 end end   -- one of them came, and it is over
+    local gone = opt.gone and tick < opt.gone
     if opt.wipe == tick then memory.run.wipes = 1 end
     local t = tick + 4000
     local o = { tick = t, time = t / 4, guid = "0000000000000342", map = 230, x = w.x, y = w.y, z = w.z, facing = 0,
@@ -69,14 +71,14 @@ local function scene(opt)
                      distance = 20, ready = not (opt.opens and w.begun and tick - w.begun >= opt.opens) }
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
       local c = ({ 5, 8, 3, 4 })[i]
-      o.party[i] = { name = n, guid = string.format("%016X", 0x500 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+      o.party[i] = { name = n, guid = string.format("%016X", 0x500 + i), unit = 100 + i, in_view = not (gone and i == 3), online = true, distance = gone and i == 3 and 0 or 3,
                      x = o.x - 3, y = o.y, z = o.z, health = 3000, max_health = 3000, power = i == 1 and opt.dry and tick < opt.dry and 900 or 3000,
                      max_power = 3000, power_type = c == 4 and 3 or 0, level = 58, dead = false }
       memory.now = o.time
-      on_message(n, string.format("hi 230 %s 0 0 0 1 0 0 - 0", n == "Ragmir" and "healer" or "dps"))
+      on_message(n, string.format("hi %d %s 0 0 0 %d 0 0 - 0", gone and i == 3 and 0 or 230, n == "Ragmir" and "healer" or "dps", gone and i == 3 and 0 or 1))
     end
     decide(o)
-    if opt.dry and tick == opt.dry - 1 then w.early = w.hello end
+    if opt.dry and tick == opt.dry - 1 or opt.gone and tick == opt.gone - 1 then w.early = w.hello end
     if memory.stop ~= at and not opt.on then return tick, at end
   end
   return nil, at
@@ -97,6 +99,14 @@ done = scene({ ticks = 1300 })
 expect(done and w.hello == 2 and told("nobody has come for two minutes, and the door is shut"), "nobody comes: asked once more, then on without", w.hello .. " " .. all())
 scene({ ticks = 300, wipe = 150 })
 expect(w.hello == 2 and #w.picks == 4, "after a wipe he is challenged again", w.hello .. " " .. all())
+-- They came each time, and one of us lived to raise the rest: no wipe counted, and still not "nobody came". (Uther's.)
+done = scene({ ticks = 1900, came = { 200, 800, 1400 } })
+expect(not done and w.hello >= 3 and not told("and the door is shut") and not told("PLACE US"), "they came each time: challenged again, never left", w.hello .. " " .. all())
+-- A damage dealer still outside, who says so himself, is waited for. (Uther's.)
+scene({ opens = 100, gone = 200 })
+expect(w.early == 0 and #w.picks == 2 and told("not without Ragsyn"), "one still outside: not a word before he is here", tostring(w.early) .. " " .. all())
+scene({ ticks = 2400, gone = 9999 })
+expect(#w.picks == 2 and told("has not come in eight minutes") and not told("PLACE US"), "he never comes: begun after eight minutes, and nobody asks to be placed", all())
 done = scene({ dumb = true })
 expect(done and w.hello == 3 and told("he has nothing to say to us"), "no menu: three hellos, then on without", w.hello .. " " .. all())
 done = scene({ absent = true })
