@@ -1985,7 +1985,7 @@ do
   buffs.lacking = function() return 0 end
   local b, at
   for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 14020 then b, at = s, i end end
-  expect(b and at == #D.instances.bwl.stops and D.instances.bwl.stops[at - 1].boss == 11981, "Chromaggus is the stop after Flamegor", at)
+  expect(b and D.instances.bwl.stops[at - 1].boss == 11981, "Chromaggus is the stop after Flamegor", at)
   members = {}
   for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
   local place, pulled, early, after = { x = b.x, y = b.y }, nil, false, nil
@@ -2042,6 +2042,80 @@ do
   expect(not pen.sand(me, bag) and not used, "one at a time")
   rawset(wb, "auras", auras) rawset(wb, "use_item", item)
   memory.sanded = nil
+end
+-- Nefarian: spoken to on his throne, his waves met beside it, a gap between two is no end of the fight, and he himself is
+-- taken out before the throne while who has no cloak is behind it.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking = buffs.lacking
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 11583 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local place, chosen, asked, gap, met, his, struck = { x = b.x, y = b.y }, false, false, nil, nil, nil, false
+  local function gone(p) return math.sqrt((p.x - place.x) ^ 2 + (p.y - place.y) ^ 2) end
+  local vic = { guid = "vic", entry = 10162, name = "Lord Victor Nefarius", x = -7588, y = -1261, z = 482, health = 9000, max_health = 9000, hostile = false, dead = false, distance = 9, level = 63, unit_flags = 0 }
+  local red = foe(7, "0000000000000001", 9000, 14264)
+  red.in_combat = true
+  local nef = foe(8, "0000000000000001", 2000000, 11583)
+  nef.name, nef.in_combat = "Nefarian", true
+  rawset(wb, "approach", function(guid) if guid == "vic" then place = { x = -7585, y = -1259 } end return true end)
+  rawset(wb, "quest_hello", function(guid) asked = asked or guid == "vic" return true, 1 end)
+  rawset(wb, "dialog", function() return asked and { npc = "vic", closed = chosen, options = { { index = 0, text = "Please do." } } } or nil end)
+  rawset(wb, "gossip_select", function() chosen = true return true, 2 end)
+  rawset(wb, "foes", function() return {} end)
+  include("answered").to = function() return asked and "yes" or "none" end
+  local fight = include("combat").fight
+  include("combat").fight = function(_, u) struck = struck or u and u.guid == "vic" return true end
+  local ok, why = pcall(function()
+    for tick = 1, 1100 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 480 100 100 0 0 g%d 90", b.waves.wait.x, b.waves.wait.y, i)) end
+      did = {}
+      vic.hostile, vic.in_combat, vic.target, vic.distance = chosen, chosen, chosen and "g2" or nil, gone(vic)
+      vic.unit_flags = chosen and 0x80000 or 0
+      local units = { vic }
+      if tick > 400 and tick < 500 or tick > 560 and tick < 800 then red.x, red.y, red.z, red.distance = place.x + 3, place.y, 480, 3 units[2] = red end
+      if tick > 700 then nef.x, nef.y, nef.z, nef.distance = place.x + 6, place.y, 478, 6 units[#units + 1] = nef end
+      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 480, units = units, in_combat = #units > 1 }))
+      if tick == 380 then met = memory.anchor == b.waves.stand and memory.behind == b.waves.wait and gone(b.waves.stand) < 4 end
+      if tick == 540 then gap = memory.phase end
+      if tick == 760 then his = memory.anchor == b.stand and memory.behind == b.wait end
+      local m = done("move")
+      if m and type(m[1]) == "number" then
+        local d = gone({ x = m[1], y = m[2] })
+        if d > 0 then local s = math.min(1, 1.75 / d) place = { x = place.x + (m[1] - place.x) * s, y = place.y + (m[2] - place.y) * s } end
+      end
+    end
+  end)
+  expect(ok, "Nefarian: the leader's rules hold", why)
+  expect(chosen, "he is spoken to")
+  expect(met, "his waves are met beside the throne", tostring(memory.phase) .. string.format(" at %.0f %.0f", place.x, place.y))
+  expect(gap == "fight", "between two waves the fight goes on", tostring(gap))
+  expect(his, "he comes: out before the throne", tostring(memory.anchor and memory.anchor.x))
+  expect(not struck, "nobody strikes at him on the throne")
+  include("combat").fight = fight
+
+  -- A mage of ours without a cloak: behind the throne when he comes.
+  start("Maltok", 8, { "Frostbolt" })
+  members = { { guid = "m1", name = "Maldan" } }
+  memory.instance = "bwl"
+  local to
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    did = {}
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f 480 %s %.1f %.1f 480 %.1f %.1f 481 m1 maldan=%s none 0", b.stand.x, b.stand.y, nef.guid, b.stand.x, b.stand.y, b.wait.x, b.wait.y, nef.guid))
+    nef.x, nef.y, nef.z, nef.target, nef.distance = -7540, -1230, 478, "m1", 50
+    decide(look(tick, 8, { map = 469, x = b.waves.wait.x, y = b.waves.wait.y, z = 481, units = { nef }, in_combat = true }))
+    local m = done("move")
+    if m and type(m[1]) == "number" then to = m end
+  end
+  expect(to and to[1] == b.aside.x and to[2] == b.aside.y, "a mage without a cloak goes behind the throne", to and (to[1] .. " " .. to[2]))
+  buffs.lacking = lacking
 end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
 do

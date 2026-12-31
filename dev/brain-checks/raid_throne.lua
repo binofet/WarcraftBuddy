@@ -1,0 +1,96 @@
+-- Nefarian: his waves are met beside his throne, who wears no cloak goes behind it when he comes, and a priest he has
+-- called presses no direct heal (raid/throne.lua). Not a record of play: he has not been fought yet.
+local bad, inc = 0, {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+memory, wb = {}, { log = function() end }
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local throne = include("raid/throne")
+local data = include("raid/data")
+local row, at
+for i, s in ipairs(data.instances.bwl.stops) do if s.boss == 11583 then row, at = s, i end end
+expect(row and at == #data.instances.bwl.stops, "he is the last stop", tostring(at))
+expect(throne.of(data.instances.bwl.stops) == row, "found by his waves")
+expect(not throne.of(data.instances.mc.stops), "nobody in the Molten Core has any")
+
+memory = {}
+local said, went, stood, phase = {}, nil, false, nil
+local act = { say = function(_, t) said[#said + 1] = t end, go = function(_, p) went = p end, stand = function() stood = true end,
+  near = function(o, p, d) return (o.x - p.x) ^ 2 + (o.y - p.y) ^ 2 < d ^ 2 end, set_phase = function(_, p) phase = p memory.phase = p end }
+local function heard(text) for _, t in ipairs(said) do if string.find(t, text, 1, true) then return true end end return false end
+local far, auras = {}, {}
+rawset(wb, "foes", function() return far end)
+rawset(wb, "auras", function(guid) return auras[guid] or {} end)
+local me = { guid = "me", tick = 100, x = row.x, y = row.y, z = row.z, units = {}, class = 1 }
+
+-- The leader.
+expect(not throne.lead(me, row, {}, act), "not spoken to yet: nothing of ours")
+memory.call = { boss = 11583, at = 90 }
+expect(not throne.lead(me, row, {}, act), "spoken to, his speech not over: the talk goes on")
+memory.call.chosen = 100
+expect(throne.lead(me, row, {}, act) and memory.anchor == row.waves.stand and memory.behind == row.waves.wait, "his waves: beside the throne")
+expect(went == row.waves.stand and phase == "pull", "the leader goes there, and all are told", tostring(phase))
+me.tick, me.x, me.y, memory.phase = 200, row.waves.stand.x, row.waves.stand.y, "fight"
+expect(not throne.lead(me, row, { { guid = "a" } }, act), "somebody to fight: the fight's own rules")
+phase = nil
+me.tick = 260
+expect(throne.lead(me, row, {}, act) and phase == nil, "a gap between two waves: the fight is not over", tostring(phase))
+far = { { guid = "nef", entry = 11583, x = -7500, y = -1200, z = 520 } }
+me.tick = 300
+throne.lead(me, row, { { guid = "a" } }, act)
+expect(memory.anchor == row.stand and memory.behind == row.wait and heard("himself is here"), "he comes: to his place")
+-- All lost, he sits there again.
+far = {}
+memory.throne, memory.call = nil, { boss = 11583, chosen = 1000 }
+me.tick = 1000 throne.lead(me, row, {}, act)
+me.units = { { guid = "vic", entry = 10162, hostile = false } }
+me.tick = 1400
+expect(throne.lead(me, row, {}, act), "not two minutes yet: waited for")
+me.tick = 1481
+expect(not throne.lead(me, row, {}, act) and memory.call == nil, "he can be spoken to again: once more")
+
+-- Everybody else.
+memory, said = {}, {}
+local cloak = false
+act.cloaked = function() return cloak end
+local you = { guid = "you", tick = 10, x = row.waves.wait.x, y = row.waves.wait.y, z = 481, units = {}, class = 5 }
+expect(not throne.hide(you, row, act), "his waves alone: nobody hides")
+far = { { guid = "nef", entry = 11583, x = -7500, y = -1200, z = 520, target = "0" } }
+went = nil
+expect(throne.hide(you, row, act) and went == row.aside, "he is seen in the air: behind the throne")
+you.x, you.y, you.moving, stood = row.aside.x, row.aside.y, true, false
+you.tick = 400
+expect(throne.hide(you, row, act) and stood, "there, for as long as he is aloft")
+far[1].z, far[1].target = 478, "67b"
+you.tick = 420
+expect(throne.hide(you, row, act), "he lands: the flame begins")
+auras.nef = { { spell = 22992 } }
+you.tick = 440
+expect(throne.hide(you, row, act) and heard("landing's flame"), "seen on him: it counts from there")
+auras.nef = {}
+you.tick = 480
+expect(throne.hide(you, row, act), "ten seconds: not out yet")
+you.tick = 486
+expect(not throne.hide(you, row, act) and heard("the flame is out"), "over eleven: out again")
+you.tick = 500
+expect(not throne.hide(you, row, act), "and not in again for the same one")
+memory, cloak, went = {}, true, nil
+expect(not throne.hide(you, row, act) and went == nil, "who wears the cloak stays")
+far = {}
+expect(not throne.hide(you, row, act) and memory.landing == nil, "he is gone: the next landing is a new one")
+
+-- The call on the priests.
+memory = {}
+local known = function(name) return ({ ["Flash Heal"] = 1, ["Greater Heal"] = 2, ["Renew"] = 3 })[name] end
+local cancelled = false
+rawset(wb, "cancel", function() cancelled = true end)
+expect(not throne.hush(you, known) and not memory.camp_at, "not called: every heal")
+auras.you = { { spell = 23401, harmful = true } }
+you.casting_spell = 2
+expect(throne.hush(you, known) and memory.camp_at[1] == you.tick and memory.camp_at[2] == you.tick and not memory.camp_at[3], "called: no direct heal, Renew is free")
+expect(cancelled, "the one begun is broken off")
+you.class = 11
+expect(not throne.hush(you, known), "a druid is not meant")
+if bad > 0 then error("failed: " .. bad) end
