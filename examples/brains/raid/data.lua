@@ -445,7 +445,12 @@ M.instances = {
       { boss = 11583, name = "Nefarian", talk = 10162, careful = true, keeps = true, breath = 22539, flame = 22682, fears = true, roar = 22686,
         x = -7552.0, y = -1237.3, z = 476.9,
         waves = { all = 42, stand = { x = -7576.0, y = -1253.5, z = 480.0 }, wait = { x = -7589.0, y = -1255.0, z = 481.2 } },
-        stand = { x = -7540.0, y = -1227.5, z = 477.4 }, wait = { x = -7573.0, y = -1250.5, z = 479.5 },
+        stand = { x = -7540.0, y = -1227.5, z = 477.4 }, wait = { x = -7562.0, y = -1268.6, z = 476.9 },
+        -- At a fifth of his health all who fell in his waves get up again as bones, and where they fell was where all of us
+        -- then stood (-7573 -1250): 49 rose in one second, 43 of them within twelve yards of here, two and three mages
+        -- were dead in as many seconds and his tanks after them (31 Dec 08:08:35 and 08:27:36). So all but the tanks stand
+        -- thirty yards from it, and the tanks he does not need wait on it. `at`: he lost 0.4% a second there, so ten seconds.
+        bones = { entry = 14605, at = 0.24, x = -7575.0, y = -1240.0, z = 477.0 },
         aside = { x = -7592.5, y = -1264.5, z = 481.2 } },
     },
   },

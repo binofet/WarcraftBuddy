@@ -120,8 +120,8 @@ you.x, you.y, you.z = -7536, -1230, 477                    -- beyond his tank
 expect(throne.aside(you, row, { he }, act) and went == row.wait, "a healer beyond his tank goes round to our place")
 you.x, you.y, went = row.wait.x, row.wait.y, nil
 expect(not throne.aside(you, row, { he }, act) and not went, "at his back: it stays")
-tank.x, tank.y = -7567, -1249
-you.x, you.y = -7580, -1250
+tank.x, tank.y = (he.x + row.wait.x) / 2, (he.y + row.wait.y) / 2
+you.x, you.y = row.wait.x - 3, row.wait.y - 3
 expect(not throne.aside(you, row, { he }, act), "he looks at our place itself: his tank turns him, nobody runs")
 he.target = "mage"
 expect(not throne.aside(you, row, { he }, act), "at one who is no tank, and no tank lives: not this rule's")
@@ -174,6 +174,51 @@ expect(not throne.under(you, he) and memory.near_his == nil, "under it again: on
 list.holder = "you"
 expect(not throne.under(you, he), "he looks at it: all it has")
 he.target = "67b"
+
+-- His fallen rise at a fifth: two tanks stay with him, the others wait where they rise, and shout by turns.
+do
+  local hp, distance, class = he.health, he.max_health, you.class
+  local guids = { one = "t1", two = "t2", three = "t3", four = "t4" }
+  local pressed = {}
+  local a = { go = act.go, stand = act.stand, near = act.near, tanks = { "one", "two", "three", "four" }, living = function(n) return guids[n] end,
+    known = function(n) return n == "Challenging Shout" or n == "Berserker Rage" end, press = function(_, n) pressed[#pressed + 1] = n return true end }
+  local guid, target = you.guid, he.target
+  local function at(who, tick, part, units) you.guid, you.tick, he.health, he.max_health, you.units, went = who, tick, part * 100, 100, units or { he }, nil end
+  he.target, memory = "t1", {}
+  you.x, you.y = -7550, -1250
+  at("t3", 100, 0.5)
+  expect(not throne.bones(you, row, he, a), "at half: not yet")
+  at("t3", 104, 0.23)
+  expect(throne.bones(you, row, he, a) and went == row.bones, "near a fifth: to where they rise")
+  at("t2", 104, 0.23)
+  expect(not throne.bones(you, row, he, a), "the next tank stays with him")
+  at("t1", 104, 0.23)
+  expect(not throne.bones(you, row, he, a), "and the one he looks at")
+  local up = { he }
+  for i = 1, 4 do up[#up + 1] = { guid = "b" .. i, entry = row.bones.entry, target = "mage", distance = 5, dead = false } end
+  memory = {}
+  at("t3", 120, 0.2, up)
+  expect(throne.bones(you, row, he, a) and pressed[1] == "Challenging Shout", "they are up: a shout", pressed[1])
+  at("t3", 121, 0.2, up)
+  expect(not throne.bones(you, row, he, a), "one, and then as the leader says")
+  memory, pressed = {}, {}
+  at("t4", 120, 0.2, up)
+  expect(not throne.bones(you, row, he, a) and #pressed == 0, "the second of them waits its turn")
+  at("t4", 128, 0.2, up)
+  expect(throne.bones(you, row, he, a) and #pressed == 1, "two seconds later: its shout")
+  -- Berserker Rage before the next roar is due.
+  memory, pressed, you.class = {}, {}, 1
+  he.casting_spell = nil
+  you.tick = 200
+  expect(not throne.calm(you, row, he, a), "no roar yet: nothing")
+  he.casting_spell, you.tick = row.roar, 204
+  expect(throne.calm(you, row, he, a), "he roars: at once")
+  he.casting_spell, you.tick = nil, 300
+  expect(not throne.calm(you, row, he, a), "24 seconds after: not yet")
+  you.tick = 304
+  expect(throne.calm(you, row, he, a) and #pressed == 2, "25 after: before the next", #pressed)
+  he.health, he.max_health, he.target, you.guid, you.class = hp, distance, target, guid, class
+end
 
 -- The call on the priests.
 memory = {}

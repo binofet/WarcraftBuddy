@@ -8,6 +8,10 @@
 --   throne.aside(obs, stop, foes, act)   no tank: out from before him, to our place at his back; act.tank(guid) -> is it one
 --                                he looks at me, and a tank lives (act.tanks()): I lead him to where the tanks hold him;
 --                                at another who is no tank: out to his side
+--   throne.bones(obs, stop, boss, act)   a tank he does not need: to where the fallen rise, before they do, and a shout
+--                                that turns them all to it; act: go, stand, near, tanks (names in order), living(name) -> guid,
+--                                known, press
+--   throne.calm(obs, stop, boss, act)    a warrior: Berserker Rage before his next roar is due
 --   throne.home(obs, stop, post, act)    no tank, his waves: back to our place from beyond where the tanks go
 --   throne.reach(obs, stop, foes, act)   a healer: to his side, when the tank he looks at is nearly out of reach
 --   throne.under(obs, boss)      a tank he does not look at: true while its threat is so near his tank's that it strikes no more
@@ -178,6 +182,63 @@ function M.astray(obs, stop, he, act)
   end
   act.go(obs, spot)
   return true
+end
+
+-- Two stay with him: the one he looks at and the first other who lives. One shout in two seconds, each tank in its turn.
+local SHOUTS = { "Challenging Shout", "Challenging Roar" }
+function M.bones(obs, stop, boss, act)
+  local b = stop.bones
+  if not b or obs.dead or obs.ghost or boss.target == obs.guid or (boss.max_health or 0) <= 0 then return false end
+  if boss.health / boss.max_health > b.at then memory.bones = nil return false end
+  local next_one, turn, n = nil, 0, 0
+  for _, name in ipairs(act.tanks) do
+    local guid = act.living(name)
+    if guid and guid ~= boss.target then
+      if not next_one then next_one = guid else n = n + 1 if guid == obs.guid then turn = n end end
+    end
+  end
+  if turn == 0 then return false end
+  local s = type(memory.bones) == "table" and memory.bones or { since = obs.tick }
+  memory.bones = s
+  local up, close = 0, 0
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == b.entry and not u.dead then
+      up = up + 1
+      if u.distance < 10 and u.target ~= obs.guid then close = close + 1 end      -- ten yards: the shout's own (Spell.dbc 1161)
+    end
+  end
+  if up > 0 then
+    s.risen = s.risen or obs.tick
+    if close >= 3 and not s.shouted and obs.tick - s.risen >= (turn - 1) * 8 then
+      for _, name in ipairs(SHOUTS) do
+        if act.known(name) and act.press(obs, name) then
+          s.shouted = true
+          wb.log(string.format("BONES: %s, %d of them by me at others", name, close))
+          return true
+        end
+      end
+    end
+    return false      -- they are up: whom I hold is the leader's word
+  end
+  if s.risen then return false end
+  if not s.said then s.said = true wb.log("BONES: he is nearly at a fifth, I wait where his fallen rise") end
+  if not act.near(obs, b, 4) then act.go(obs, b) elseif obs.moving then act.stand(obs) end
+  return true
+end
+
+-- Pressed as the roar began it came too late whenever another press held the second and a half they share: nobody had it on
+-- at 08:28:08, his tank ran in among us, and seven seconds later one breath killed eleven (31 Dec). From one roar to the
+-- next are 25 to 34 seconds (21 of them, in two tries); it lasts ten.
+local DUE = 25 * 4
+function M.calm(obs, stop, boss, act)
+  if not stop.roar or obs.class ~= 1 then return false end
+  local r = type(memory.his_roar) == "table" and memory.his_roar or {}
+  if r.of ~= boss.guid or r.at and obs.tick < r.at then r = { of = boss.guid } end
+  memory.his_roar = r
+  local now = boss.casting_spell == stop.roar
+  if now then r.at = obs.tick end
+  if not now and not (r.at and obs.tick - r.at >= DUE) then return false end
+  return act.known("Berserker Rage") and act.press(obs, "Berserker Rage") or false
 end
 
 -- The tanks go no farther from our place than eighteen yards (raid.lua, `strays`). Seven who deal damage went on to the
