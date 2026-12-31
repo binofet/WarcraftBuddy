@@ -966,9 +966,10 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     return done("move"), done("fight")
   end
   local out, struck = guards(3, -870)
-  expect(out and (out[1] - 1000) ^ 2 + (out[2] + 876) ^ 2 > 17 ^ 2, who .. " leaves the reach of three who stamp", out and out[1] .. " " .. out[2])
+  local one_is_his = who == "Vendan"      -- the second tank has one of the three to hold
+  expect(one_is_his or out and (out[1] - 1000) ^ 2 + (out[2] + 876) ^ 2 > 17 ^ 2, who .. " leaves the reach of three who stamp", out and out[1] .. " " .. out[2])
   out, struck = guards(3, -856)
-  expect(not out and not struck, who .. " stays outside it, no blade goes in", tostring(out) .. " " .. tostring(struck))
+  expect(one_is_his or not out and not struck, who .. " stays outside it, no blade goes in", tostring(out) .. " " .. tostring(struck))
   out = guards(1, -870)
   expect(not out or (out[1] - 1000) ^ 2 + (out[2] + 876) ^ 2 < 17 ^ 2, who .. " does not leave the last of them")
   expect(not guardian(5000, "m1"), who .. " fights a dying Guardian on until his mark shows")
@@ -1636,6 +1637,15 @@ do
     if m then expect(far({ x = m[1], y = m[2] }, want) < 8, who .. " waits at the right place while the three are fetched", m[1] .. " " .. m[2])
     else expect(false, who .. " waits at the right place while the three are fetched", "no move") end
   end
+  do
+    local function living(dead) return function(n) return n ~= dead and "g_" .. n or nil end end
+    local list = { { guid = "a", entry = g.entry, target = "g_hoxdan" }, { guid = "b", entry = g.entry, target = "g_maldan" }, { guid = "c", entry = g.entry, target = "g_maldan" } }
+    local of = guards.deal(g.entry, list, { a = "maldan", b = "vendan", c = "hoxdan" }, tanks, living())
+    expect(of.a == "hoxdan" and of.b == "maldan" and of.c == "vendan", "his at whom he looks; the one left over the next tank's", of.a .. " " .. of.b .. " " .. of.c)
+    list[2].target, list[3].target = "a hunter", "g_vendan"
+    of = guards.deal(g.entry, list, { b = "maldan" }, tanks, living("maldan"))
+    expect(of.b == "gardan" and of.c == "vendan", "his tank dead, the next who lives takes him", tostring(of.b))
+  end
   -- One of them at a demon of ours is a foe all the same, and no pet is sent among them.
   do
     follower("Vendan", 1, { "Taunt" })
@@ -1660,7 +1670,7 @@ do
   do
     memory.guard_spots, memory.guard_wall = nil, nil
     local pressed, went = {}, nil
-    local act = { me = "vendan", known = function(n) return n == "Taunt" or n == "Shield Wall" or n == "Renew" end, press = function(_, n, at) pressed[#pressed + 1] = n .. (at or "") return true end,
+    local act = { me = "vendan", living = function(n) return n == "vendan" and "me" or n end, known = function(n) return n == "Taunt" or n == "Shield Wall" or n == "Renew" end, press = function(_, n, at) pressed[#pressed + 1] = n .. (at or "") return true end,
       near = function(o, p, y) return far(o, p) < y end, go = function(_, p) went = p end, stand = function() went = "stand" end, aura = function() return nil end }
     local list = { { guid = "a", entry = g.entry, target = "m1", distance = 35 }, { guid = "b", entry = g.entry, target = "m1", distance = 25 } }
     local at = { guid = "me", tick = 10, class = 5, x = g.at[2].x, y = g.at[2].y }
