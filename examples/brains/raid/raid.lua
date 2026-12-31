@@ -6686,6 +6686,7 @@ function decide(obs)
   local role = data.role[me]
   memory.job = role and (role ~= "damage" and role or ({ [1] = "melee", [2] = "melee", [3] = "ranged", [4] = "melee" })[obs.class] or "caster") or nil
   memory.blessed = obs.map == here.map
+  memory.dark = memory.blessed and here.dark or nil
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
   if here.cloak or memory.flame then include("raid/cloak").watch(obs, boss_on, boss_on and is_boss(boss_on.entry)) end

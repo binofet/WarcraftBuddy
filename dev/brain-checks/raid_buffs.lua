@@ -188,4 +188,25 @@ do
   up, used = { 17548 }, {}
   expect(not buffs.shadow(at(800, 1, true)) and #used == 0, "one is on", used[1])
 end
+-- Where they breathe shadow, the priest who knows the prayer against it gives it, once, and only with a candle.
+do
+  local camp = include("dungeon/camp")
+  local names, up, pressed = { [1] = "Prayer of Fortitude", [2] = "Prayer of Shadow Protection" }, { 1 }, {}
+  wb.spell = function(id) return { name = names[id] } end
+  wb.auras = function() local l = {} for i, id in ipairs(up) do l[i] = { spell = id } end return l end
+  camp.known = function(n) return n == names[1] and 1 or n == names[2] and 2 or nil end
+  camp.press = function(_, n) pressed[#pressed + 1] = n return true end
+  include("raid/allies").list = function() return {} end
+  local function run(dark, candles, from)
+    memory, pressed = { dark = dark, blessed = false }, {}
+    bags = candles > 0 and { { entry = 17029, guid = "c", count = candles } } or {}
+    for tick = from, from + 8 do local o = look(tick, 5) o.items, o.power, o.max_power, o.power_type, o.level = bags, 100, 100, 0, 60 buffs.run(o) end
+    return pressed[1]
+  end
+  expect(run(nil, 5, 9000) == nil, "elsewhere: not", pressed[1])
+  expect(run(true, 5, 9100) == names[2], "there: given", pressed[1])
+  expect(run(true, 0, 9200) == nil, "without a candle: not asked for", pressed[1])
+  up = { 1, 2 }
+  expect(run(true, 5, 9300) == nil, "it is on", pressed[1])
+end
 assert(not bad, "raid_buffs failed")
