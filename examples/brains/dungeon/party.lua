@@ -7038,6 +7038,11 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
+  if not goal and stop.challenge and near(obs, stop, 20) then
+    if include("challenge").step(obs, stop, memory.run, { say = say, go = go, phase = set_phase, unready = unready, consume = camp.consume, upkeep = combat.upkeep }) then return end
+    memory.stop, memory.chore = memory.stop + 1, nil
+    return
+  end
   if not goal and stop.lure and near(obs, stop, 20) then
     if include("lure").step(obs, here, memory.stop, lure_use) then return end
     memory.stop, memory.chore = memory.stop + 1, nil

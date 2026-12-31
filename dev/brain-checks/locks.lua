@@ -142,15 +142,15 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 for tick = 1, 20 do decide(at_door(tick + 600)) end
 expect(said_has("taken up") == nil and memory.stop < 99, "a kept run past its last stop is not taken up", tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
--- 3c. Joel's warrior keeps tonight's run (stop 12; Bael'Gar, Angerforge,
+-- 3c. Joel's warrior keeps tonight's run (stop 15; Bael'Gar, Angerforge,
 -- Argelmach, Flamelash down). No instance id or clock tells a reset BRD from
 -- it, so the world does: one of those bosses alive means a new instance.
-local JOEL = function() return { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 12, n = 1, down = { 8983, 9016, 9033, 9156 } } } end
+local JOEL = function() return { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 15, n = 1, down = { 8983, 9016, 9033, 9156 } } } end
 fresh("Joel") kept = JOEL()
 memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 for tick = 1, 20 do decide(at_door(tick + 700)) end
-expect(memory.stop == 12, "taken up at stop 12", tostring(memory.stop))
+expect(memory.stop == 15, "taken up at stop 15", tostring(memory.stop))
 for tick = 21, 30 do
   local o = at_door(tick + 700)
   o.units[5] = { guid = "F13000000000232F", entry = 9016, name = "Bael'Gar", hostile = true, dead = false, is_player = false,
@@ -186,9 +186,9 @@ for tick = 1, 300 do
   o.map, o.time = 0, tick / 4
   decide(o)
 end
-expect(type(kept.dungeon) == "table" and kept.dungeon.stop == 12, "kept as out on a trip: a minute outside does not drop it", tostring(kept.dungeon))
+expect(type(kept.dungeon) == "table" and kept.dungeon.stop == 15, "kept as out on a trip: a minute outside does not drop it", tostring(kept.dungeon))
 for tick = 301, 330 do decide(at_door(tick + 1900)) end
-expect(memory.stop == 12 and said_has("taken up") ~= nil, "woke outside, kept as out on a trip: taken up at stop 12 on the way in",
+expect(memory.stop == 15 and said_has("taken up") ~= nil, "woke outside, kept as out on a trip: taken up at stop 15 on the way in",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 -- 4. The warrior's ghost above Blackrock Mountain's portal, the way down ending
