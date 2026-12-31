@@ -1606,6 +1606,37 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Ebonroc's mark: the next tank takes him; and his tank keeps the side from which he looks away from us.
+do
+  start("Vendan", 1, {})
+  local swap, allies = include("raid/swap"), include("allies")
+  local list, find, walkable = allies.list, allies.find, rawget(wb, "walkable")
+  local folk = { { guid = "m", name = "Maldan", x = 0, y = 5 }, { guid = "h", name = "Hoxdan", x = 1, y = 5 }, { guid = "a", name = "Maltok", x = 0, y = -30 }, { guid = "b", name = "Venbel", x = 4, y = -30 } }
+  allies.list = function() return folk end
+  allies.find = function(_, guid) for _, m in ipairs(folk) do if m.guid == guid then return m end end end
+  local marked, pressed = { m = true }, {}
+  local ids = { maldan = "m", vendan = "me", hoxdan = "h" }
+  local act = { me = "vendan", tanks = { "maldan", "vendan", "hoxdan" }, living = function(n) return ids[n] end, aura = function(g) return marked[g] end,
+    known = function(n) return n == "Taunt" end, press = function(_, n, g) pressed[#pressed + 1] = n .. g return true end, tank = function(n) return ids[n] ~= nil end }
+  local boss = { guid = "e", x = 0, y = 0, target = "m" }
+  local at = { guid = "me", tick = 10, x = 0, y = 4, z = 0 }
+  memory.swap = nil
+  swap.taunt(at, boss, act)
+  expect(pressed[1] == "Taunte", "his tank marked: the next takes him", tostring(pressed[1]))
+  at.tick = 11 swap.taunt(at, boss, act)
+  at.tick = 15 swap.taunt(at, boss, act)
+  expect(#pressed == 1, "once; a second later it is the third tank's turn", #pressed)
+  marked, memory.swap, pressed = {}, nil, {}
+  swap.taunt(at, boss, act)
+  expect(#pressed == 0, "no mark, no taunt")
+  rawset(wb, "walkable", nil)
+  expect(swap.side({ guid = "me", tick = 1, x = 0, y = 5, z = 0 }, boss, act) == true, "he looks away from us: it stays")
+  local to, was, will = swap.side({ guid = "me", tick = 1, x = 0, y = -5, z = 0 }, boss, act)
+  expect(type(to) == "table" and was == 2 and will == 0, "we are before him: to another side", tostring(was) .. " " .. tostring(will))
+  allies.list, allies.find = list, find
+  rawset(wb, "walkable", walkable)
+  memory.swap = nil
+end
 -- Three who stamp by Ebonroc's corner: each tank at its own place, all others behind, out of every stamp.
 do
   local guards = include("raid/guards")
