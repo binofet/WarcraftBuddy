@@ -431,7 +431,9 @@ M.instances = {
         -- No wall helps: all thirty-nine stood behind the pillar at the room's door, which `wb sights` calls blind to him,
         -- and his first breath struck all thirty-nine (30 Dec 23:34:03). So nobody leaves off for it. He had 38,413 of
         -- 1,831,958 left in that try. `hot`: Incinerate, 1,500 to 5,600 on each every minute. `sand`: raid/pen.lua.
-        hot = true, sand = true },
+        -- `weak`: raid/school.lua. `keeps`: no blow of his halves his holder's threat, as Broodlord's does.
+        hot = true, sand = true, keeps = true,
+        weak = { [22277] = "fire", [22278] = "frost", [22279] = "shadow", [22280] = "nature", [22281] = "arcane" } },
     },
   },
   -- The two for twenty. Places are the spawn points, what the bosses do is from

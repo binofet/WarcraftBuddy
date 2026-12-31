@@ -1852,17 +1852,41 @@ do
   local function druid(guid) return { guid = guid, class = 11, in_combat = true, tick = 1 } end
   expect(inn.run(druid("d0"), act) and to == "p2", "the first druid: the emptiest priest", tostring(to))
   expect(inn.run(druid("d2"), act) and to == "p3", "the second druid: the next", tostring(to))
-  given.p2, to = true, nil
-  expect(inn.run(druid("d0"), act) and to == "p3", "who has it already gets no second", tostring(to))
+  to, folk[3].power = nil, 5000
+  expect(not inn.run(druid("d2"), act) and not to, "one priest in need: the second druid keeps hers", tostring(to))
+  folk[3].power, given.p2, to = 1200, true, nil
+  expect(inn.run(druid("d2"), act) and to == "p3", "the first has given: the second gives to the next", tostring(to))
   given.p3, to = true, nil
   expect(not inn.run(druid("d0"), act) and not to, "the half full one and the mage: none", tostring(to))
-  given, inform = {}, true
+  given, inform, memory.innervated = {}, true, nil
   act.held = true
   expect(not inn.run(druid("d0"), act) and shaped == 0, "a bear who is struck stays a bear")
   act.held = nil
   expect(inn.run(druid("d0"), act) and shaped == 1 and not to, "out of the form first", tostring(to))
   expect(inn.run(druid("d0"), act) and to == "p2", "then the spell", tostring(to))
   allies.list = list
+end
+-- Chromaggus' one weak school: whoever has a spell of it casts that, another casts what it has.
+do
+  start("Maltok", 8, { "Frostbolt", "Fireball", "Arcane Missiles" })
+  local school, ruins = include("raid/school"), include("raid/ruins")
+  local row for _, s in ipairs(include("raid/data").instances.bwl.stops) do if s.boss == 14020 then row = s end end
+  local auras, spell = wb.auras, wb.spell
+  local on
+  rawset(wb, "auras", function() return { { spell = 1 }, on and { spell = on } } end)
+  wb.spell = function(id) return { id = id, school = id == "Frostbolt" and 16 or id == "Fireball" and 4 or 64 } end
+  local fits = ruins.schools.fits
+  ruins.schools.fits = function(id, s) return ({ Frostbolt = "frost", Fireball = "fire", ["Arcane Missiles"] = "arcane" })[id] == s end
+  local cast, said
+  local act = { known = function(n) return (n == "Frostbolt" or n == "Fireball" or n == "Arcane Missiles") and n or nil end, press = function(_, n) cast = n return true end, say = function(t) said = t end }
+  local function with(aura) on, cast = aura, nil return school.run({ class = 8, tick = 1, guid = "me" }, { guid = "him", distance = 12 }, row, act) end
+  expect(with(22277) and cast == "Fireball", "fire", tostring(cast))
+  expect(with(22278) and cast == "Frostbolt", "frost", tostring(cast))
+  expect(with(22281) and cast == "Arcane Missiles", "arcane", tostring(cast))
+  expect(not with(22280) and not cast and said, "nature: a mage has none, its own way", tostring(cast))
+  expect(not with(nil) and not cast, "no such aura seen: its own way", tostring(cast))
+  ruins.schools.fits, wb.spell = fits, spell
+  rawset(wb, "auras", auras)
 end
 -- Most of us hurt at once: a prayer for the group that has the most of it, each priest another; one hurt alone: no prayer.
 do
