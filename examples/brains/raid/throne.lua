@@ -200,17 +200,23 @@ function M.astray(obs, stop, he, act)
   return true
 end
 
--- Two stay with him: the one he looks at and the first other who lives. One shout in two seconds, each tank in its turn.
-local SHOUTS = { "Challenging Shout", "Challenging Roar" }
+-- Two stay with him: the one he looks at and the first other who lives. Of the rest only the warriors gather his fallen,
+-- one after the other, each behind his Shield Wall. Forty and more turned to one tank swing at once, 230 a blow: three
+-- without a wall were dead within three seconds of their shout (31 Dec 10:05:39), two the try before. But all in one heap
+-- they lost 150,000 in ten seconds. The next shouts when the first one's six seconds (Spell.dbc 1161) are over.
+local SHOUT, WALL, SHOUTS = "Challenging Shout", "Shield Wall", 24
 function M.bones(obs, stop, boss, act)
   local b = stop.bones
   if not b or obs.dead or obs.ghost or boss.target == obs.guid or (boss.max_health or 0) <= 0 then return false end
   if boss.health / boss.max_health > b.at then memory.bones = nil return false end
+  if obs.class ~= 1 then return false end
+  local class = { [obs.guid] = 1 }
+  for _, m in ipairs(breath.allies(obs)) do class[m.guid or 0] = m.class end
   local next_one, turn, n = nil, 0, 0
   for _, name in ipairs(act.tanks) do
     local guid = act.living(name)
     if guid and guid ~= boss.target then
-      if not next_one then next_one = guid else n = n + 1 if guid == obs.guid then turn = n end end
+      if not next_one then next_one = guid elseif class[guid] == 1 then n = n + 1 if guid == obs.guid then turn = n end end
     end
   end
   if turn == 0 then return false end
@@ -225,13 +231,21 @@ function M.bones(obs, stop, boss, act)
   end
   if up > 0 then
     s.risen = s.risen or obs.tick
-    if close >= 3 and not s.shouted and obs.tick - s.risen >= (turn - 1) * 8 then
-      for _, name in ipairs(SHOUTS) do
-        if act.known(name) and act.press(obs, name) then
-          s.shouted = true
-          wb.log(string.format("BONES: %s, %d of them by me at others", name, close))
-          return true
-        end
+    if s.shouted and not s.stood then
+      s.stood = true
+      if act.known("Last Stand") and act.press(obs, "Last Stand") then return true end
+    end
+    if close >= 3 and not s.shouted and obs.tick - s.risen >= (turn - 1) * SHOUTS and act.known(SHOUT) then
+      local wall = false
+      for _, a in ipairs(wb.auras(obs.guid) or {}) do
+        local f = wb.spell(a.spell)
+        wall = wall or f and f.name == WALL
+      end
+      if not wall then return act.known(WALL) and act.press(obs, WALL) or false end
+      if act.press(obs, SHOUT) then
+        s.shouted = true
+        wb.log(string.format("BONES: %s behind my wall, %d of them by me at others", SHOUT, close))
+        return true
       end
     end
     return false      -- they are up: whom I hold is the leader's word

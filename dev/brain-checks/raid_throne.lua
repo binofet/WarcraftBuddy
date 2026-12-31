@@ -184,17 +184,24 @@ list.holder = "you"
 expect(not throne.under(you, he), "he looks at it: all it has")
 he.target = "67b"
 
--- His fallen rise at a fifth: two tanks stay with him, the others wait where they rise, and shout by turns.
+local breath = include("raid/breath")
+-- His fallen rise at a fifth: two tanks stay with him, the other warriors wait where they rise, and shout by turns.
 do
   local hp, distance, class = he.health, he.max_health, you.class
   local guids = { one = "t1", two = "t2", three = "t3", four = "t4" }
   local pressed = {}
   local a = { go = act.go, stand = act.stand, near = act.near, tanks = { "one", "two", "three", "four" }, living = function(n) return guids[n] end,
-    known = function(n) return n == "Challenging Shout" or n == "Berserker Rage" end, press = function(_, n) pressed[#pressed + 1] = n return true end }
+    known = function(n) return n == "Challenging Shout" or n == "Berserker Rage" or n == "Shield Wall" or n == "Last Stand" end, press = function(_, n) pressed[#pressed + 1] = n return true end }
   local guid, target = you.guid, he.target
   local function at(who, tick, part, units) you.guid, you.tick, he.health, he.max_health, you.units, went = who, tick, part * 100, 100, units or { he }, nil end
   he.target, memory = "t1", {}
   you.x, you.y = -7550, -1250
+  you.class = 1
+  local was, auras, spell = breath.allies, rawget(wb, "auras"), rawget(wb, "spell")
+  local kind, on = { t1 = 1, t2 = 1, t3 = 1, t4 = 1 }, false
+  breath.allies = function() local l = {} for g, c in pairs(kind) do l[#l + 1] = { guid = g, class = c } end return l end
+  wb.auras = function() return on and { { spell = 871 } } or {} end
+  wb.spell = function() return { name = "Shield Wall" } end
   at("t3", 100, 0.5)
   expect(not throne.bones(you, row, he, a), "at half: not yet")
   at("t3", 104, 0.23)
@@ -207,14 +214,34 @@ do
   for i = 1, 4 do up[#up + 1] = { guid = "b" .. i, entry = row.bones.entry, target = "mage", distance = 5, dead = false } end
   memory = {}
   at("t3", 120, 0.2, up)
-  expect(throne.bones(you, row, he, a) and pressed[1] == "Challenging Shout", "they are up: a shout", pressed[1])
+  expect(throne.bones(you, row, he, a) and pressed[1] == "Shield Wall" and #pressed == 1, "they are up: his wall first", pressed[1])
+  on = true
   at("t3", 121, 0.2, up)
-  expect(not throne.bones(you, row, he, a), "one, and then as the leader says")
+  expect(throne.bones(you, row, he, a) and pressed[2] == "Challenging Shout", "behind it the shout", pressed[2])
+  at("t3", 122, 0.2, up)
+  expect(throne.bones(you, row, he, a) and pressed[3] == "Last Stand", "and Last Stand", pressed[3])
+  at("t3", 123, 0.2, up)
+  expect(not throne.bones(you, row, he, a) and #pressed == 3, "once, and then as the leader says")
+  memory, pressed, on, a.press = {}, {}, false, function() return false end
+  at("t3", 120, 0.2, up)
+  expect(not throne.bones(you, row, he, a) and not memory.bones.shouted, "no wall to be had: no shout")
+  a.press = function(_, n) pressed[#pressed + 1] = n return true end
+  on = true
   memory, pressed = {}, {}
   at("t4", 120, 0.2, up)
   expect(not throne.bones(you, row, he, a) and #pressed == 0, "the second of them waits its turn")
-  at("t4", 128, 0.2, up)
-  expect(throne.bones(you, row, he, a) and #pressed == 1, "two seconds later: its shout")
+  at("t4", 143, 0.2, up)
+  expect(not throne.bones(you, row, he, a) and #pressed == 0, "until the first one's shout is over")
+  at("t4", 144, 0.2, up)
+  expect(throne.bones(you, row, he, a) and pressed[1] == "Challenging Shout", "then its own")
+  memory, pressed, kind.t3 = {}, {}, 11
+  at("t4", 120, 0.2, up)
+  expect(throne.bones(you, row, he, a) and #pressed == 1, "a bear before it does not count")
+  you.class = 11
+  at("t3", 120, 0.23)
+  expect(not throne.bones(you, row, he, a) and not went, "and the bear stays with him")
+  breath.allies = was
+  rawset(wb, "auras", auras) rawset(wb, "spell", spell)
   -- Berserker Rage before the next roar is due.
   memory, pressed, you.class = {}, {}, 1
   he.casting_spell = nil
