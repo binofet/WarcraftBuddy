@@ -6802,6 +6802,12 @@ function decide(obs)
   if boss_on and (is_boss(boss_on.entry) or {}).sand then
     include("raid/pen").sand(obs, { holdings = function() return camp.holdings(obs) end })
   end
+  if boss_on and obs.class == 11 then
+    local held
+    for _, u in ipairs(foes) do if u.target == obs.guid then held = true end end
+    if include("raid/innervate").run(obs, { ready = function(name) local id = camp.known(name) return id and (wb.cooldown(id) or 0) <= 0 end,
+         press = camp.press, aura = camp.aura, shape = druid.shape, held = held }) then return gate("innervate") end
+  end
   -- Out of his sight till what he piles on us is gone, half of each trade at a time (raid/hide.lua).
   if role ~= "tank" and not leading and include("raid/hide").run(obs, boss_on, boss_on and is_boss(boss_on.entry), place_in(role == "healer" and data.healers or data.members, me) % 2 == 0, go, stand, say) then return end
   -- A druid who tanks is a bear from the pull's call on, not from its first press at a target.
