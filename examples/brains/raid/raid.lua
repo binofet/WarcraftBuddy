@@ -2118,6 +2118,12 @@ local function clear_off(obs, foes)
       elseif role == "tank" or role == "damage" and MELEE[obs.class] then keep_off = true end      -- no blade goes in: it waits outside until one is left
     end
   end
+  -- One who spins: away from it, whoever we are; only a tank it looks at stays (raid/spin.lua).
+  if not from then
+    local blade = role == "damage" and MELEE[obs.class]
+    from, yards = include("raid/spin").from(obs, foes, role == "tank")
+    if not from and blade and include("raid/spin").wait(obs, foes, memory.orders and memory.orders.target or memory.target) then keep_off = true end
+  end
   local c = memory.clearing_off
   if not from then
     if c then memory.clearing_off = nil stand(obs) end
