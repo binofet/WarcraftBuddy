@@ -111,6 +111,10 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
 M.burst = { [19695] = 24, [20478] = 30, [25698] = 30, [25699] = 30 }      -- 25699 is what lands of 25698 (a record of 25 Dec 12:39)
+-- Who spins, and how far their blades reach: ten yards by the client's spell data (26084, 26686), and a stride of two.
+-- The mark is on them for as long as they spin: fifteen seconds on Sartura, eight on her guards. A blow a second.
+M.spinners = { [15516] = 12, [15984] = 12 }
+M.spins = { [26083] = true, [26038] = true }
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
@@ -166,7 +170,8 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [82
 M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [14664] = true, [14666] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
-M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+-- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
+M.first = { [15247] = true, [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
   [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
@@ -582,8 +587,8 @@ M.instances = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
       { boss = 15263, name = "The Prophet Skeram", still = true, images = true, clear = 75, own = 20, x = -8340.5, y = 2083.0, z = 125.8 },
-      -- NOT BUILT: her spin and her three guards', which strike all about them and choose whom they like.
-      { boss = 15516, name = "Battleguard Sartura", x = -8302.5, y = 1657.7, z = -29.8 },
+      -- With three guards, dead before her (the least health first); she and they spin (data.spinners) and go for whom they like.
+      { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8 },
       -- NOT BUILT: his worms, dead within twenty seconds or they rage; those of us he carries into the side caves.
       { boss = 15510, name = "Fankriss the Unyielding", x = -8085.4, y = 1196.7, z = -92.0 },
     },
