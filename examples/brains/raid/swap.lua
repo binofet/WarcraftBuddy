@@ -1,7 +1,7 @@
 -- A drake whose mark on his tank heals him, and whose breath takes all before him.
 --
 --   swap.taunt(obs, boss, act)   every other tank, each tick: his tank marked, the next one takes him with a taunt
---   swap.side(obs, boss, act)    his tank: true where it stands well or no place is better, else a place to go to
+--   swap.side(obs, boss, act)    his tank: true where it stands well or no place is better, else the next step round him
 --
 -- act: me, tanks, living(name) -> guid, aura(guid, name), known(name), press(obs, name, guid), tank(name) -> is it one
 -- Shadow of Ebonroc (23340): eight seconds, and each blow at who has it heals him 25,000. One tank had him all along
@@ -58,20 +58,30 @@ function M.side(obs, boss, act)
   local now = math.atan2(obs.y - boss.y, obs.x - boss.x)
   local cur = ahead(obs, boss, act, now)
   if cur == 0 then return true end
-  local best, least, turn
-  for i = 0, 15 do
-    local dir = now + i * math.pi / 8
-    local x, y, z = boss.x + 5 * math.cos(dir), boss.y + 5 * math.sin(dir), obs.z
-    local ground = true
-    if rawget(wb, "walkable") then
-      local wx, wy, wz = wb.walkable(x, y, z, 4)
-      ground = wx and (wx - x) ^ 2 + (wy - y) ^ 2 < 1.5 ^ 2
-      if ground then x, y, z = wx, wy, wz end
+  -- Round him by small steps, and by no way on which more of us come before him than now: sent straight to a place five
+  -- yards off for the sake of two, the tank was led about his other side while he drew his breath, and all 43 of us
+  -- and our pets were struck by it (Flamegor, 30 Dec 22:16:53).
+  local best, least, most, turn
+  for way = -1, 1, 2 do
+    local first, worst = nil, 0
+    for i = 1, 15 do
+      local dir = now + way * i * math.pi / 8
+      local x, y, z = boss.x + 5 * math.cos(dir), boss.y + 5 * math.sin(dir), obs.z
+      if rawget(wb, "walkable") then
+        local wx, wy, wz = wb.walkable(x, y, z, 4)
+        if not wx or (wx - x) ^ 2 + (wy - y) ^ 2 >= 1.5 ^ 2 then break end      -- a wall: no way on round here
+        x, y, z = wx, wy, wz
+      end
+      first = first or { x = x, y = y, z = z }
+      local n = ahead(obs, boss, act, dir)
+      worst = math.max(worst, n)
+      if worst > cur then break end
+      if n < cur and (not least or n < least or n == least and (worst < most or worst == most and i < turn)) then
+        best, least, most, turn = first, n, worst, i
+      end
     end
-    local n, t = ground and ahead(obs, boss, act, dir), math.min(i, 16 - i)
-    if n and (not least or n < least or n == least and t < turn) then best, least, turn = { x = x, y = y, z = z }, n, t end
   end
-  if not best or least >= cur then return true end      -- none better: it stays, no walk past him
+  if not best then return true end      -- none better: it stays, no walk past him
   return best, cur, least
 end
 
