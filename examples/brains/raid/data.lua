@@ -403,7 +403,11 @@ M.instances = {
         before = { x = -7391.0, y = -943.0, z = 465.5 }, stand = { x = -7391.0, y = -943.0, z = 465.5 },
         flank = { x = -7390.0, y = -944.5, z = 465.5 }, wait = { x = -7424.0, y = -936.0, z = 465.5 },
         -- Until he is fetched we wait 45 yards from his turn; three Wyrmguards live beside the corner and come first.
-        turn = { x = -7414.0, y = -963.0 }, aside = { x = -7436.0, y = -924.0, z = 465.5 } },
+        turn = { x = -7414.0, y = -963.0 }, aside = { x = -7436.0, y = -924.0, z = 465.5 },
+        -- Each of the three at a place of its own, 18 to 36 yards from the next, and the raid 28 to 32 from all of them:
+        -- their stamp reaches 15 (`stamps`, above); 42 and more from Ebonroc's turn. The ground by `wb route`.
+        guards = { entry = 12460, at = { { x = -7436.0, y = -924.0, z = 465.5 }, { x = -7448.0, y = -938.0, z = 465.3 }, { x = -7430.0, y = -906.0, z = 465.3 } },
+          back = { x = -7460.0, y = -908.0, z = 465.5 } } },
       -- Flamegor stands still at the hall's upper end (public spawn list), 97 yards from Ebonroc's corner by `wb route`, and
       -- comes down the same last stretch (-7407 -968 to -7391 -943). So Ebonroc's places serve: we wait in the hall, and
       -- the leader goes up to where he `lies`, wakes him with a shot and is back at the corner before him. His rage is

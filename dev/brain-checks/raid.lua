@@ -1605,6 +1605,39 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Three who stamp by Ebonroc's corner: each tank at its own place, all others behind, out of every stamp.
+do
+  local guards = include("raid/guards")
+  local b
+  for _, s in ipairs(include("data").instances.bwl.stops) do if s.boss == 14601 then b = s end end
+  local g = b.guards
+  local far = function(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
+  local reach = include("data").stamps[g.entry]
+  expect(far(g.at[1], g.at[2]) > reach and far(g.at[1], g.at[3]) > reach and far(g.at[2], g.at[3]) > reach, "no stamp reaches two tanks")
+  local near_one, far_one = 999, 0
+  for _, p in ipairs(g.at) do near_one, far_one = math.min(near_one, far(p, g.back)), math.max(far_one, far(p, g.back)) end
+  expect(near_one > reach + 7 and far_one < 38, "the raid is out of all three, its healers in reach of each tank", near_one .. " " .. far_one)
+  memory.guard_spots = nil
+  local foes = { { guid = "a", entry = g.entry }, { guid = "b", entry = g.entry }, { guid = "c", entry = g.entry } }
+  local tanks = { "maldan", "vendan", "hoxdan", "gardan" }
+  expect(guards.spot(g, foes, { a = "hoxdan", b = "maldan", c = "gardan" }, tanks, "b") == g.at[1], "his place by the tank who has him")
+  expect(guards.spot(g, foes, {}, tanks, "a") == g.at[3] and guards.spot(g, foes, {}, tanks, "c") == g.at[2], "a fourth tank takes the place left over")
+  expect(guards.spot(g, foes, { b = "gardan" }, tanks, "b") == g.at[1], "another tank who takes him over goes to the same place")
+  for who, want in pairs({ Vendan = g.at[2], Hoxdan = g.at[3], Gardan = g.back, Maltok = g.back, Malmir = g.back, Ventok = g.back }) do
+    follower(who, ({ Maltok = 8, Malmir = 5, Ventok = 4 })[who] or 1, {})
+    did = {}
+    for tick = 1, 40 do      -- three seconds after coming in nobody does anything
+      memory.now = tick / 4
+      memory.instance = "bwl"
+      on_message("maldan", string.format("rs pull 469 -7416 -938 465 none %.1f %.1f 465 %.1f %.1f 465 m1", g.at[1].x, g.at[1].y, g.back.x, g.back.y))
+      decide(look(tick, ({ Maltok = 8, Malmir = 5, Ventok = 4 })[who] or 1, { map = 469, x = -7446, y = -915, z = 465 }))
+    end
+    local m = done("move")
+    if m then expect(far({ x = m[1], y = m[2] }, want) < 8, who .. " waits at the right place while the three are fetched", m[1] .. " " .. m[2])
+    else expect(false, who .. " waits at the right place while the three are fetched", "no move") end
+  end
+  memory.guard_spots = nil
+end
 -- Flamegor stands still at the hall's upper end: all wait in the hall, and the leader alone goes up and wakes him.
 do
   start("Maldan", 1, {})
