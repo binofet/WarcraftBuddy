@@ -91,6 +91,7 @@ function M.hide(obs, stop, act)
     act.say(obs, string.format("%s seen at height %.0f: %s", stop.name, he.z or 0, act.cloaked() and "my cloak is on, I stay" or "behind the throne"))
   end
   if l.over then return false end
+  if act.shadow then act.shadow() end      -- his flame and his breath are of shadow; one potion a fight, and this is it
   for _, a in ipairs(he.guid and wb.auras(he.guid) or {}) do
     if a.spell == FLAME then
       if not l.lit then act.say(obs, string.format("%s: the landing's flame, %.0f s after he was seen", stop.name, (obs.tick - l.since) / 4)) end
