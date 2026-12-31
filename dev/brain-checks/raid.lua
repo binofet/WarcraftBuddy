@@ -1636,6 +1636,26 @@ do
     if m then expect(far({ x = m[1], y = m[2] }, want) < 8, who .. " waits at the right place while the three are fetched", m[1] .. " " .. m[2])
     else expect(false, who .. " waits at the right place while the three are fetched", "no move") end
   end
+  -- One of them at a demon of ours is a foe all the same, and no pet is sent among them.
+  do
+    follower("Vendan", 1, { "Taunt" })
+    local foes, pressed = rawget(wb, "foes"), nil
+    local press = include("camp").press
+    include("camp").press = function(o, n, at) if n == "Taunt" then pressed = at end return true end
+    local list = {}
+    for i = 1, 3 do list[i] = { guid = "g" .. i, entry = g.entry, name = "Guard", x = -7440 + i, y = -930, z = 465, health = 200000, max_health = 216515, hostile = true, in_combat = true, target = i == 1 and "m1" or "demon" } end
+    rawset(wb, "foes", function() return list end)
+    for tick = 1, 40 do
+      memory.now, memory.instance = tick / 4, "bwl"
+      on_message("maldan", string.format("rs pull 469 -7430 -925 465 g1 %.1f %.1f 465 %.1f %.1f 465 m1 maldan=g1,vendan=g2,hoxdan=g3 none 0", g.at[1].x, g.at[1].y, g.back.x, g.back.y))
+      decide(look(tick, 1, { map = 469, x = g.at[2].x, y = g.at[2].y, z = 465, in_combat = tick > 14 }))
+    end
+    expect(pressed == "g2", "a guard at a demon is taunted by the tank it was given to", tostring(pressed) .. " " .. tostring(memory.orders and memory.orders.holds and memory.orders.holds.g2))
+    expect(memory.pet_stays == 40, "and no pet goes among them", tostring(memory.pet_stays))
+    include("camp").press = press
+    rawset(wb, "foes", foes)
+    memory.guard_spots = nil
+  end
   -- Each takes its own from its own place before it is there, and stands behind its wall once it is.
   do
     memory.guard_spots, memory.guard_wall = nil, nil
