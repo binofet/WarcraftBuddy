@@ -4765,6 +4765,29 @@ local function lead_inside(obs, foes)
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
   if tank.rest(obs) or not march and (shielded(obs) or camp.loot(obs) or buffs.run(obs)) then return end
+  -- Several who stamp before a boss' door: all behind first, then one is woken from the first place (raid/guards.lua).
+  local before = stop.guards and stop.guards.first and rawget(wb, "foes") and include("raid/guards").next(stop.guards, wb.foes(150) or {})
+  if before then
+    local g, all, here_now = stop.guards, 0, 0
+    for _, h in ipairs(present(obs, obs.map)) do
+      if not h.dead and not h.ghost and h.x then
+        all = all + 1
+        if (h.x - g.back.x) ^ 2 + (h.y - g.back.y) ^ 2 < 30 ^ 2 then here_now = here_now + 1 end
+      end
+    end
+    if not near(obs, g.back, 4) then set_phase(obs, "walk") return go(obs, g.back) end
+    if obs.moving then return stand(obs) end
+    set_phase(obs, "ready")
+    if here_now < all * 0.95 then
+      if obs.tick % 80 == 0 then say(obs, string.format("%d of %d here: then the %s before %s' door", here_now, all, before.name or "guards", stop.name)) end
+      return
+    end
+    say(obs, string.format("%d of %d here: one %s is woken, each of them goes to its own place", here_now, all, before.name or "guard"))
+    memory.pulling, memory.target, memory.pulled_boss, memory.staging, memory.since = before.guid, before.guid, nil, nil, obs.tick
+    memory.anchor, memory.behind = g.at[1], g.back
+    memory.pull_from = { guid = before.guid, x = obs.x, y = obs.y, reach = field.gap(obs, before) }
+    return set_phase(obs, "pull")
+  end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
   local small = m and m.small or {}                    -- back as fast as they fall: never fetched

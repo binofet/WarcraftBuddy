@@ -1794,6 +1794,50 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Three who stamp before Chromaggus' door: all at the hall's back first, then one is woken, and nobody goes to him before.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs, guards = include("raid/buffs"), include("raid/guards")
+  local lacking, approach, foes = buffs.lacking, wb.approach, rawget(wb, "foes")
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 14020 then b, at = s, i end end
+  local g = b.guards
+  local function far(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
+  local reach = D.stamps[g.entry]
+  for i = 1, 3 do
+    for j = i + 1, 3 do expect(far(g.at[i], g.at[j]) > reach, "no stamp reaches two tanks in the upper hall", i .. " " .. j) end
+    expect(far(g.at[i], g.back) > reach + 7 and far(g.at[i], g.back) < 38, "nor the raid, and heals reach", i)
+  end
+  expect(guards.of(D.instances.bwl.stops, g.at[1]) == g, "their places are known by the first one's")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local place, late, too_near = { x = -7409, y = -970 }, nil, 999
+  local list = { { -7450.6, -1035.8 }, { -7443.5, -1045.1 }, { -7437.0, -1053.6 } }
+  rawset(wb, "approach", function() return true end)
+  rawset(wb, "foes", function() local all = {} for i, p in ipairs(list) do local u = { guid = "w" .. i, entry = 12460, name = "Guard", x = p[1], y = p[2], z = 477, health = 216515, max_health = 216515, hostile = true } u.distance = far(u, place) all[i] = u end return all end)
+  local ok, why = pcall(function()
+    for tick = 1, 500 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      local there = tick > 200 and g.back or { x = -7409, y = -960 }
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 477 100 100 0 0 g%d 90", there.x, there.y, i)) end
+      did = {}
+      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 477 }))
+      if memory.phase == "pull" then late = tick break end
+      local m = done("move")
+      if m and type(m[1]) == "number" then local d = far({ x = m[1], y = m[2] }, place) if d > 0 then local s = math.min(1, 1.75 / d) place = { x = place.x + (m[1] - place.x) * s, y = place.y + (m[2] - place.y) * s } end end
+      for _, p in ipairs(list) do too_near = math.min(too_near, far({ x = p[1], y = p[2] }, place)) end
+    end
+  end)
+  expect(ok, "before the door: the leader's rules hold", why)
+  expect(late and late > 200 and memory.anchor == g.at[1] and memory.behind == g.back, "one is woken once all are here, the first tank's place for anchor", tostring(late) .. " " .. tostring(memory.phase))
+  expect(too_near > 45, "nobody was near them before", too_near)
+  rawset(wb, "approach", approach) rawset(wb, "foes", foes)
+  buffs.lacking = lacking
+  members = {}
+end
 -- Chromaggus: all at the corner first, then the leader alone to the lever, and to him where he lies if he does not come.
 do
   start("Maldan", 1, {})

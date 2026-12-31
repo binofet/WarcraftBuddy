@@ -16,6 +16,18 @@ function M.of(stops, anchor)
   end
 end
 
+-- The one of them nearest the first place who lives, or nil.
+function M.next(g, foes)
+  local best, least
+  for _, u in ipairs(foes) do
+    if u.entry == g.entry and not u.dead and u.x then
+      local d = (u.x - g.at[1].x) ^ 2 + (u.y - g.at[1].y) ^ 2
+      if d < 45 ^ 2 and (not least or d < least) then best, least = u, d end      -- 45: the reach of a pack's pull
+    end
+  end
+  return best
+end
+
 function M.post(g, rank) return rank and rank > 0 and g.at[rank] or g.back end
 
 -- By the tank who had him first, and kept when another takes him over: so no two are led to one place.
