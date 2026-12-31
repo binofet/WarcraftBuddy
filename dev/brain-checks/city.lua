@@ -23,7 +23,7 @@ local function world(more)
     kept = function() return {} end, items = function() return w.items end,
     services = function(f) return f == 0x10000 and { { entry = 6741, x = w.inn and w.inn.x or UC.x, y = w.inn and w.inn.y or UC.y, z = UC.z, distance = flat(w, UC) } } or {} end,
     objects = function() return w.objects end,
-    walkable = function(x, y, z) return x, y, z end, sight = function() return true end, outdoors = function() return false end, water = function() end,
+    walkable = function(x, y, z) if not w.blind then return x, y, z end end, sight = function() return true end, outdoors = function() return false end, water = function() end,
     path = function(x, y) return { points = {}, length = flat(w, { x = x, y = y }), partial = false } end,
     move_to = function(x, y) w.goal = { x = x, y = y } return true end, stop = function() w.goal = nil end, approach = function() end,
     sit = function() w.sat = true end, stand = function() w.sat = nil w.stood = true end,
@@ -130,6 +130,16 @@ do
   expect(not memory.company.at_table and w.stood and memory.tavern == nil, "up when the wait is over", log())
   five({ objects = chairs(13) })
   expect(w.far <= 15 and not string.find(log(), "at a place, chair", 1, true), "a chair further off than the meeting place is none", w.far .. " " .. log())
+  expect(memory.hangout.sits, "chairs, but none in the meeting place: on the floor", log())
+  -- The Undercity: neither chair nor fire. By the innkeeper or anywhere else in the meeting place, all sit.
+  five({}, 1600)
+  expect(w.sat and memory.hangout.sits and w.far <= 15, "an inn with no chair: on the floor, in the meeting place", log())
+  five({ blind = true }, 1600)
+  expect(w.sat and string.find(log(), "at a place, floor", 1, true), "no ground known about: on the floor where it stands", log())
+  w.stood, w.fight = nil, true
+  pass()
+  include("company").look(obs())
+  expect(w.stood, "up from the floor for a fight", log())
   five({ objects = chairs(4), inn = { x = UC.x + 80, y = UC.y } })
   expect(not memory.company.at_table, "no inn where they meet: they stand as before", log())
 end

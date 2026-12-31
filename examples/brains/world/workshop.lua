@@ -14,9 +14,11 @@
 -- memory.workshop holds only plain values.
 local M = {}
 
-local travel = include("travel")
+local ok, travel = pcall(include, "travel")                  -- by the full name from a policy outside world/ (stuff.lua)
+if not ok or type(travel) ~= "table" then travel = include("world/travel") end
 local protect = include("keep")
-local prize = include("prize")
+local found, prize = pcall(include, "prize")
+if not found or type(prize) ~= "table" then prize = include("world/prize") end
 
 -- The game's skill lines that make things. Primary ones take one of two places.
 M.CRAFTS = { [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [197] = "Tailoring", [202] = "Engineering",

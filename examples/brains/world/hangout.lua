@@ -5,7 +5,7 @@
 --   hangout.step(obs)          -- every tick there is nothing better to do; true when it used the tick
 --   hangout.leave()            -- optional: drops what it was at (a match, a pull)
 --   hangout.step(obs, { inn = { x =, y =, z = } })   -- inside that inn only: its chairs, its fire, its bar; no walks (tavern.lua)
---                              (within = yards, in it: nothing further off than that from its middle)
+--                              (within = yards, in it: nothing further off than that from its middle; with no chair there, on the floor)
 --   hangout.company(obs)       -- how many of ours sit with us, and until when the first of them stays
 --
 -- As a policy of its own: world/offduty.lua.
@@ -234,9 +234,22 @@ local function claim(obs, s, p)
   return slot(obs, s, p)
 end
 
-local function choose(obs, s, base)
+-- On the floor of the inn, for who waits where there is no chair: any free ground there, else where we stand.
+local function on_floor(obs, s, base)
+  for _ = 1, 8 do                                                    -- as often as for a place in the open
+    local a, r = roll(obs, s) * 2 * math.pi, math.sqrt(roll(obs, s)) * base.within
+    local x, y, z = wb.walkable(base.x + r * math.cos(a), base.y + r * math.sin(a), base.z, 2)
+    if x and flat({ x = x, y = y }, base) <= base.within and math.abs(z - base.z) <= 3 and not taken(obs, s, x, y, z, 1.3) and
+       not (wb.water and wb.water(x, y, z)) and wb.sight(x, y, z, base.x, base.y, math.max(base.z, z)) ~= false then
+      return { kind = "floor", x = x, y = y, z = z, face = math.atan2(base.y - y, base.x - x) }
+    end
+  end
+  return { kind = "floor", own = true, x = obs.x, y = obs.y, z = obs.z, face = math.atan2(base.y - obs.y, base.x - obs.x) }
+end
+
+local function pick(obs, s, base, by)
   claims(obs, s)
-  local by, sum = places(obs, s, base), 0
+  local sum = 0
   -- At an inn, first to where ours are already, whatever kind of place it is. (26 Dec, the first 24 visits: one table
   -- shared, for 106 seconds.)
   if base.inn and #s.others > 0 then
@@ -272,6 +285,14 @@ local function choose(obs, s, base)
     if best then return best end
   end
   return nil
+end
+
+-- The five who wait at an inn (company.lua: within) sit on the ground where it has no chair. The Undercity's has neither
+-- chair nor fire within 60 yd: of 80 waits of the Horde's that ended between 14:04 and 14:40 on 31 Dec, 77 were passed standing.
+local function choose(obs, s, base)
+  local by = places(obs, s, base)
+  base.bare = base.within and not by.chair or nil
+  return pick(obs, s, base, by) or base.bare and on_floor(obs, s, base) or nil
 end
 
 -- ---------------------------------------------------------- out of the starting places
@@ -419,13 +440,13 @@ local function settle(obs, s, job)
   local sight = job.kind == "sight"
   s.till = obs.time + between(obs, s, sight and P.walk.pause or P.stay)
   s.next = obs.time + between(obs, s, sight and { 3, 12 } or { 15, P.every[2] })
-  s.sits, s.danced, s.tries = nil, nil, 0
+  s.sits, s.sit_at, s.danced, s.tries = nil, nil, nil, 0
   if job.kind == "chair" then
     wb.use_object(job.guid)
     s.sits = true
   else
     wb.face(job.face or 0)
-    if roll(obs, s) < (P.sit[job.kind] or 0) then s.sit_at = obs.tick + 12 end
+    if roll(obs, s) < (P.sit[job.kind] or 0) or s.base and s.base.bare then s.sit_at = obs.tick + 12 end
   end
   wb.log(string.format("hangout: at a place, %s, for %d s", job.kind, s.till - obs.time))
 end
@@ -456,7 +477,7 @@ local function go(obs, s, job)
       return
     end
     claims(obs, s)
-    if taken(obs, s, job.x, job.y, job.z, job.kind == "chair" and 0.8 or 0.7, job.claimed or obs.time) then return drop(obs, s, job, "taken") end
+    if not job.own and taken(obs, s, job.x, job.y, job.z, job.kind == "chair" and 0.8 or 0.7, job.claimed or obs.time) then return drop(obs, s, job, "taken") end
     return settle(obs, s, job)
   end
   job.time = job.time or math.max(WAY, far * 4)                      -- a walk is two and a half yards a second
