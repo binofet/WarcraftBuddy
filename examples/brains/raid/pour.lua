@@ -62,4 +62,23 @@ function M.run(obs, act)
   return act.press(obs, PRAYER, g.at) and true or false
 end
 
+-- A shaman who does damage, while his lightning is the wrong school: a heal that goes on to two more of us.
+-- true when it began one.
+local CHAIN, LINK, JUMP = "Chain Heal", 551, 12.5      -- its least (Spell.dbc, 10623); yards it leaps (the game's own help)
+function M.chain(obs, act)
+  if obs.class ~= 7 or obs.dead or obs.ghost or not act.known(CHAIN) then return false end
+  local hurt = {}
+  for _, u in ipairs(allies.list(obs, 38)) do
+    local miss = (u.max_health or 0) - (u.health or 0)
+    if not u.dead and u.x and (u.max_health or 0) > 1 and miss >= LINK then hurt[#hurt + 1] = { guid = u.guid, x = u.x, y = u.y, miss = miss } end
+  end
+  table.sort(hurt, function(a, b) if a.miss ~= b.miss then return a.miss > b.miss end return a.guid < b.guid end)
+  for _, h in ipairs(hurt) do
+    local n = 0
+    for _, o in ipairs(hurt) do if (o.x - h.x) ^ 2 + (o.y - h.y) ^ 2 <= JUMP ^ 2 then n = n + 1 end end
+    if n >= 3 then return act.press(obs, CHAIN, h.guid) and true or false end
+  end
+  return false
+end
+
 return M

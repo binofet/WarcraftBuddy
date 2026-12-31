@@ -431,6 +431,37 @@ do
   expect(drunk == 1, "and drinks once against nine imps", drunk)
 end
 
+-- Before Chromaggus the potion is drunk on the word, not before; in the fight a healer keeps to mana.
+do
+  local drunk = 0
+  local items, use = wb.items, wb.use_item
+  local him = "f1300036c4000090"
+  local function raider(name, class, spells)
+    follower(name, class, spells)
+    drunk = 0
+    memory.instance = "bwl"
+    wb.items = function() return { { entry = 13457, guid = "i2", count = 5, slot = 24, bag = 255 } } end
+    wb.use_item = function(g) if g == "i2" then drunk = drunk + 1 end return true end
+  end
+  for _, c in ipairs({ { "Maltok", 8, { "Frostbolt" } }, { "Malmir", 5, { "Greater Heal" } } }) do
+    raider(c[1], c[2], c[3])
+    local function word(phase, tick, over)
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs %s 469 -7464 -1052 476 %s -7464 -1052 476 -7464 -1052 476 m1 maldan=%s", phase, phase == "ready" and "none" or him, him))
+      over = over or {}
+      over.map, over.x, over.y, over.z = 469, -7464, -1052, 476
+      decide(look(tick, c[2], over))
+    end
+    for tick = 1, 30 do word("ready", tick) end
+    expect(drunk == 0, c[1] .. ": none while they wait", drunk)
+    for tick = 31, 50 do word("pull", tick) end
+    expect(drunk == 1, c[1] .. ": one on the word", drunk)
+    for tick = 600, 620 do word("fight", tick, { in_combat = true, units = { foe(12, "m1", 900000, 14020) } }) end
+    expect(drunk == (c[2] == 5 and 1 or 2), c[1] .. ": and in the fight, two minutes on", drunk)
+  end
+  wb.items, wb.use_item = items, use
+end
+
 -- A visitor's own character: does damage by the leader's word, its gear is let be.
 follower("Visitor", 1, { "Mortal Strike" })
 fought = 0
@@ -1885,6 +1916,27 @@ do
   expect(with(22281) and cast == "Arcane Missiles", "arcane", tostring(cast))
   expect(not with(22280) and not cast and said, "nature: a mage has none, its own way", tostring(cast))
   expect(not with(nil) and not cast, "no such aura seen: its own way", tostring(cast))
+  act.known = function(n) return (n == "Frostbolt" or n == "Shoot") and n or nil end
+  act.ready = function() return false end
+  on, cast = 22280, nil
+  expect(school.run({ class = 8, tick = 8, guid = "me", power = 100, max_power = 900 }, { guid = "him", distance = 12 }, row, act) and cast == "Shoot", "not its school and little mana: the wand", tostring(cast))
+  do      -- a shaman mends three at once, but in his nature times he strikes
+    local allies = include("raid/allies")
+    local list, folk = allies.list, {}
+    for i = 1, 3 do folk[i] = { guid = "s" .. i, x = i, y = 0, health = 1000, max_health = 3000 } end
+    allies.list = function() return folk end
+    act.known = function(n) return n end
+    local s = { class = 7, tick = 1, guid = "me", power = 900, max_power = 900 }
+    on, cast = 22277, nil
+    expect(school.run(s, { guid = "him", distance = 12 }, row, act) and cast == "Chain Heal", "three hurt: a heal that leaps", tostring(cast))
+    folk[3].health, cast = 3000, nil
+    school.run(s, { guid = "him", distance = 12 }, row, act)
+    expect(cast ~= "Chain Heal", "two hurt: not", tostring(cast))
+    folk[3].health, on, cast, memory.school_at = 1000, 22280, nil, nil
+    school.run(s, { guid = "him", distance = 12 }, row, act)
+    expect(cast ~= "Chain Heal", "nature: he strikes", tostring(cast))
+    allies.list = list
+  end
   ruins.schools.fits, wb.spell = fits, spell
   rawset(wb, "auras", auras)
 end
