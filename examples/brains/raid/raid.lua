@@ -1622,6 +1622,9 @@ local function dress(obs)
   end
   return false
 end
+local function boss_hot(foes)
+  for _, u in ipairs(foes) do if (is_boss(u.entry) or {}).hot then return true end end
+end
 local function drink_fire(obs, foes)
   if memory.drank_fire and obs.tick >= memory.drank_fire and obs.tick - memory.drank_fire < 490 then return false end
   local hot = 0
@@ -1629,7 +1632,22 @@ local function drink_fire(obs, foes)
     local s = is_boss(u.entry)
     if s and (s.fire or s.hot) then hot = MANY elseif data.fireproof[u.entry] then hot = hot + 1 end
   end
-  if role == "tank" and hot >= MANY and #foes == 1 then return false end   -- its one potion is stoneshield (raid/buffs.lua)
+  -- It keeps off 1,950 and more for two minutes and works again after two (Spell.dbc, 17543). Drunk at the door and
+  -- while they waited, all of ours were gone with nothing kept off: at Chromaggus' fifth fight six of us had one
+  -- left (31 Dec 00:25:38). So before a boss it is drunk on the word, before any blow: a second is then due as the
+  -- first runs out. In the fight not by a healer, whose one potion is for mana.
+  if not obs.in_combat then
+    local o = memory.orders
+    local word, whom = memory.phase, memory.target
+    if not leading then
+      local fresh = o and obs.time >= o.time and obs.time - o.time <= FRESH
+      word, whom = fresh and o.phase, fresh and o.target
+    end
+    local s = word == "pull" and type(whom) == "string" and is_boss(tonumber(string.sub(whom, 7, 10), 16) or 0)
+    if leading or not s or not s.hot then return false end
+    hot = MANY
+  elseif role == "healer" and boss_hot(foes) then return false end
+  if role == "tank" and hot >= MANY and #foes == 1 and obs.in_combat then return false end   -- its one potion is stoneshield (raid/buffs.lua)
   if hot < MANY or obs.casting_spell or camp.aura(obs.guid, "Fire Protection") then return false end
   for _, item in ipairs(camp.holdings(obs)) do
     if item.entry == data.fire_potion then
@@ -3299,7 +3317,8 @@ local function fight(obs, foes, orders)
     end
   end
   if s and s.weak and orders.phase == "fight" and
-     include("raid/school").run(obs, target, s, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end }) then return true end
+     include("raid/school").run(obs, target, s, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end,
+       ready = function(name) local id = camp.known(name) return id and (wb.cooldown(id) or 0) <= 0 end }) then return true end
   if s and s.yields then
     if obs.attacking then wb.stop_attack() end
     stand(obs)
@@ -4515,7 +4534,7 @@ local function lead_inside(obs, foes)
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
       -- Told "pull" we begin from where we are: gathered first at a place a room on, the healers stayed
       -- behind with four dead, and twenty-three fell (27 Dec 02:54). Once begun, the dead are gone back for.
-      return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or not memory.called and homeward(obs)
+      return buffs.run(obs, not here.dry_door) or camp.consume(obs, true) or combat.upkeep(obs) or not memory.called and homeward(obs)
     end
     memory.begun, memory.called = true, nil
     say(obs, string.format("beginning with %d, %.0f%% lack a buff", inside, buffs.lacking(obs) * 100))
@@ -6287,7 +6306,7 @@ local function follow(obs, foes)
   if o.phase == "ready" and obs.class == 9 and include("raid/stone").run(obs, function(t) wb.tell(data.leader, t) end) then return end
   if o.phase == "ready" or o.phase == "door" then
     obs.in_combat = false
-    local done = buffs.run(obs, o.phase == "door")
+    local done = buffs.run(obs, o.phase == "door" and not here.dry_door)
     obs.in_combat = flagged
     if done then return end
   end

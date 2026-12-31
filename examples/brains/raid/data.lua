@@ -279,6 +279,7 @@ M.instances = {
   },
   bwl = {
     name = "Blackwing Lair", map = 469,
+    dry_door = true,      -- no fire potion at its door: it lasts two minutes and nobody burns by then
     -- Worn in here by whoever carries one, and nowhere else (cloak.lua): Shadow Flame's burn, 1,750 a second
     -- for ten, killed the tank in all three tries at Firemaw (27 Dec).
     cloak = 15138,

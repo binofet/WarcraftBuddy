@@ -3,7 +3,7 @@
 --   school.of(row, auras)                 the school his auras name (`weak` in his row of raid/data.lua), or nil
 --   school.run(obs, him, row, act)        true when it pressed one
 --
--- act: known(name), press(obs, name, guid), say(text)
+-- act: known(name), ready(name), press(obs, name, guid), say(text)
 -- Chromaggus' Elemental Shield takes 75% off every school and puts 1,100% on one (Spell.dbc, 22277 to 22281). In four
 -- tries the same Frostbolts struck him for 245 to 340 at most times and for 3,000 to 4,200 in his frost ones, and
 -- nobody looked which it was (30 and 31 Dec, 2% to 20% of him left).
@@ -24,6 +24,15 @@ function M.run(obs, him, row, act)
     local have
     for _, name in ipairs(mine or {}) do have = have or act.known(name) and name end
     if s.of.casts[obs.class or 0] then act.say(string.format("WEAK to %s: I cast %s", school or "nothing I can read", have or "what I have")) end
+  end
+  if school ~= "nature" and include("raid/pour").chain(obs, act) then return true end
+  if not mine and school and (obs.class == 8 or obs.class == 9) then
+    -- Not his school: what is left of our mana is for the times that are, once more is gone than left. Five warlocks
+    -- had put 25 to 32 Shadow Bolts into him at some 210 each, and wanded from half way on.
+    if (obs.power or 0) >= (obs.max_power or 0) / 2 or not act.known("Shoot") then return false end
+    if act.ready("Evocation") and not obs.moving and act.press(obs, "Evocation") then return true end
+    if not obs.casting_spell and obs.tick % 8 == 0 then act.press(obs, "Shoot", him.guid) end
+    return true
   end
   if not mine or obs.moving or not him.distance or him.distance > 30 then return false end
   if type(memory.school_at) ~= "table" then memory.school_at = {} end
