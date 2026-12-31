@@ -1853,6 +1853,9 @@ do
   local place, pulled, early, after = { x = b.x, y = b.y }, nil, false, nil
   local function far(p) return math.sqrt((p.x - place.x) ^ 2 + (p.y - place.y) ^ 2) end
   rawset(wb, "approach", function(guid) if guid == "chrom" then after = after or pulled and "to him" or "too soon" end return true end)
+  local objects, opens, inside = rawget(wb, "objects"), true, false
+  rawset(wb, "objects", function() return { { guid = "lever", entry = 179148, name = "Lever", distance = far(b.lever), x = b.lever.x, y = b.lever.y, z = 476.6, type = 0, ready = true },
+    { guid = "gate", entry = 179116, name = "Portcullis", distance = 30, x = -7506, y = -1043, z = 480, type = 0, ready = not (pulled and opens) } } end)
   rawset(wb, "use_object", function(guid) if guid == "lever" then early = early or memory.staging pulled = pulled or memory.now_tick or true end return true end)
   rawset(wb, "foes", function() return { { guid = "chrom", entry = 14020, name = "Chromaggus", x = b.lies.x, y = b.lies.y, z = b.lies.z, health = 400000, max_health = 400000, hostile = true, distance = far(b.lies) } } end)
   local ok, why = pcall(function()
@@ -1861,7 +1864,7 @@ do
       if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
       for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 476 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
       did = {}
-      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 476.7, objects = { { guid = "lever", entry = 179148, name = "Lever", distance = far(b.lever), x = b.lever.x, y = b.lever.y, z = 476.6 } } }))
+      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 476.7 }))
       local m = done("move")
       if m and type(m[1]) == "number" then
         local d = far({ x = m[1], y = m[2] })
@@ -1873,11 +1876,23 @@ do
   expect(ok, "Chromaggus next: the leader's rules hold", why)
   expect(pulled and not early, "the lever once all are in their places", tostring(pulled) .. " " .. tostring(early) .. " " .. tostring(memory.phase) .. string.format(" at %.0f %.0f", place.x, place.y))
   expect(after == "to him", "he does not come of himself: gone to", tostring(after))
-  rawset(wb, "approach", approach) rawset(wb, "foes", foes) rawset(wb, "use_object", use)
+  local pen = include("raid/pen")
+  do      -- the gate that stays shut is a wall
+    local gone
+    local act = { go = function() gone = true end, stand = function() end, near = function() return true end, say = function() end }
+    opens, pulled, memory.lever, memory.since_pen = false, nil, nil, 1
+    local o = { tick = 1, x = b.lever.x, y = b.lever.y }
+    expect(pen.pull(o, b, act) and pulled, "the lever")
+    o.tick = 400
+    expect(pen.pull(o, b, act) and not gone, "his gate shut all the same: nobody goes to him")
+    opens = true
+    expect(not pen.pull(o, b, act), "open: to him")
+    memory.lever = nil
+  end
+  rawset(wb, "approach", approach) rawset(wb, "foes", foes) rawset(wb, "use_object", use) rawset(wb, "objects", objects)
   buffs.lacking = lacking
   members = {}
 
-  local pen = include("raid/pen")
   local went
   local act = { go = function(_, p) went = p end, stand = function() went = "stand" end, near = function(o, p, y) return (o.x - p.x) ^ 2 + (o.y - p.y) ^ 2 < y * y end }
   local me, him = { guid = "me", tick = 1, x = b.wait.x, y = b.wait.y }, { guid = "c", target = "m1", casting_spell = 23310 }
