@@ -280,6 +280,18 @@ local function through(obs, door, back)
     if obs.moving then wb.stop() end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  -- The walking map ends short of this door: a ghost stood 8.1 yards from its middle, a yard and a half before the client
+  -- counts it as in, and the raid waited (Temple of Ahn'Qiraj, 31 Dec 2026, 14:59). The last of it is a plain step.
+  local dx, dy = door.x - obs.x, door.y - obs.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  local w = type(memory.at_door) == "table" and memory.at_door or {}
+  if obs.ghost and d > 3 and d < 12 and w.x and math.abs(obs.x - w.x) + math.abs(obs.y - w.y) < 0.2 then w.n = w.n + 1 else w = { x = obs.x, y = obs.y, n = 0 } end
+  memory.at_door = w
+  if w.n >= 8 and rawget(wb, "step") then
+    local ok, why = wb.step(obs.x + dx / d * 3, obs.y + dy / d * 3, obs.z)
+    if w.n % 40 == 8 then wb.log(string.format("DOOR: the way ends %.1f yards from it, a plain step: %s %s", d, tostring(ok), tostring(why or ""))) end
+    return true
+  end
   if near(obs, door, 3) then memory.in_door = (memory.in_door or 0) + 1 else memory.in_door = 0 end
   if memory.in_door > 20 then memory.step_back = obs.tick end
   local out = memory.step_back and obs.tick >= memory.step_back and obs.tick - memory.step_back < 20
