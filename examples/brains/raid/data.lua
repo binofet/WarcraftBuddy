@@ -98,6 +98,14 @@ M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Ji
 -- for twenty and doubles what its bearer does, and he is a race.
 -- Plague (22997, an Anubisath Guardian's): forty seconds, and all about its bearer suffer.
 M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true }
+-- No bosses, but each stamps (War Stomp 24375: 15 yards about him by the client's spell data, 15.1 the farthest
+-- blow of a record) and stuns whom it strikes: three Death Talon Wyrmguards stamped in the same moment, eight
+-- seconds in, 1,155 to 2,311 a blow, and eleven of ours beside them were dead or stunned; the wipe of 30 Dec 21:00.
+-- While two or more of a kind live, only the tanks who hold them stand within so many yards (15 and a stride of two).
+M.stamps = { [12460] = 17 }
+-- Woken with a shot from where we stand, though no boss: walked up to, those three did not stir until the leader
+-- was six yards from them, and he was dead two seconds later, 45 yards from the raid (the same pull).
+M.shot_at = { [12460] = true }
 M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he would bring it along
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):

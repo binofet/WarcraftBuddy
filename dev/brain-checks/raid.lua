@@ -953,6 +953,24 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
     local m = done("move")
     return m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 22 ^ 2
   end
+  -- Several Wyrmguards stamp together: a blade leaves their reach and stays out; with one left it fights.
+  local function guards(n, y)
+    at = at + 60
+    auras, did, memory.clearing_off, memory.going = {}, {}, nil, nil
+    for tick = at, at + 3 do
+      memory.now = tick / 4 order("fight", boss)
+      local units = {}
+      for i = 1, n do units[i] = foe(i, "m1", 200000, 12460) units[i].x, units[i].y, units[i].distance = 1000, -876, math.abs(y + 876) end
+      decide(look(tick, class, { in_combat = true, x = 1000, y = y, units = units }))
+    end
+    return done("move"), done("fight")
+  end
+  local out, struck = guards(3, -870)
+  expect(out and (out[1] - 1000) ^ 2 + (out[2] + 876) ^ 2 > 17 ^ 2, who .. " leaves the reach of three who stamp", out and out[1] .. " " .. out[2])
+  out, struck = guards(3, -856)
+  expect(not out and not struck, who .. " stays outside it, no blade goes in", tostring(out) .. " " .. tostring(struck))
+  out = guards(1, -870)
+  expect(not out or (out[1] - 1000) ^ 2 + (out[2] + 876) ^ 2 < 17 ^ 2, who .. " does not leave the last of them")
   expect(not guardian(5000, "m1"), who .. " fights a dying Guardian on until his mark shows")
   expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
   expect(not guardian(40000, "m1"), who .. " stays while he is well")
