@@ -4463,7 +4463,7 @@ local function lead_inside(obs, foes)
     end
     -- One who walks a round is met where he is, not at a fixed place. Over sixty yards off he is
     -- not among those shown (whole_sight): twice the leader ran the other way, to the stop, as he came by (27 Dec 03:44, 03:46).
-    if not u and not memory.staging and stop.passer and stop.passer == stop.boss and rawget(wb, "foes") then
+    if not u and not memory.staging and (stop.passer and stop.passer == stop.boss or stop.lies) and rawget(wb, "foes") then
       for _, v in ipairs(wb.foes(150) or {}) do
         if v.entry == stop.boss and not v.dead then
           u = v
@@ -4477,7 +4477,7 @@ local function lead_inside(obs, foes)
     if u then memory.pull_seen = obs.tick end
     if u and at then memory.pulled_boss = u.guid end
     local hidden = not u and stop.before and memory.pulling == memory.pulled_boss and obs.tick >= (memory.pull_seen or 0) and obs.tick - (memory.pull_seen or 0) < 160
-    if hidden and not memory.staging then return go(obs, stop) end
+    if hidden and not memory.staging then return go(obs, stop.lies or stop) end
     -- One that walks a beat is not followed to its own: two Mad Servants, 30 yards off as the pull
     -- began, went back up their ramp, the leader 80 yards after them into the whole pack, and twenty
     -- were lost (26 Dec 22:09:28). No farther from where the pull began than it was chosen within.
@@ -5281,7 +5281,8 @@ local function lead_inside(obs, foes)
   -- Out on his round. One who only passes here (Firemaw, 200 s a round) is waited for until he comes:
   -- "no Firemaw at its place, going on" ended the route on 27 Dec at 20:59 and at 21:26.
   -- Not without end: two rounds without a sight of him walking, and he is looked for (raid/fallen.lua).
-  if near(obs, stop, 9) and (stop.passer == stop.boss and include("raid/fallen").walks(obs, stop, function(s) say(obs, s) end) or stop.roams and (memory.home_wait or 0) < 720) then
+  if near(obs, stop, 9) and (stop.passer == stop.boss and include("raid/fallen").walks(obs, stop, function(s) say(obs, s) end) or stop.roams and (memory.home_wait or 0) < 720
+     or stop.lies and memory.at_him) then      -- he lies farther on: fetched from here, not gone to by all
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
     stand(obs)

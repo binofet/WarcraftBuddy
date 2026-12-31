@@ -1587,6 +1587,42 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Flamegor stands still at the hall's upper end: all wait in the hall, and the leader alone goes up and wakes him.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking, approach, foes, fetched = buffs.lacking, wb.approach, rawget(wb, "foes"), false
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 11981 then b, at = s, i end end
+  expect(b and at == #D.instances.bwl.stops and b.lies, "Flamegor is the stop after Ebonroc", at)
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  rawset(wb, "approach", function(guid) fetched = fetched or guid == "flamegor" return true end)
+  local place, gone = { x = -7436, y = -924 }, false
+  rawset(wb, "foes", function() return { { guid = "flamegor", entry = 11981, name = "Flamegor", x = b.lies.x, y = b.lies.y, z = b.lies.z, health = 400000, max_health = 400000, hostile = true,
+    distance = math.sqrt((b.lies.x - place.x) ^ 2 + (b.lies.y - place.y) ^ 2) } } end)
+  did = {}
+  local ok, why = pcall(function()
+    for tick = 1, 500 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 465 100 100 0 0 g%d 90", b.aside.x, b.aside.y, i)) end
+      if memory.staging then place = b.before elseif not fetched then
+        for _, d in ipairs(did) do if d.what == "move" and type(d[2]) == "number" and d[2] < -990 then gone = true end end
+      end
+      decide(look(tick, 1, { map = 469, x = place.x, y = place.y, z = 465.5 }))
+      if fetched then break end
+    end
+  end)
+  expect(ok, "Flamegor next: the leader's rules hold", why)
+  expect(not gone and memory.phase == "pull" and memory.anchor and memory.anchor.x == b.stand.x, "all in place in the hall first, nobody led up to him", tostring(memory.phase))
+  expect(fetched and not memory.staging, "then he is gone to where he lies", tostring(memory.pulling) .. " " .. tostring(memory.staging))
+  rawset(wb, "approach", approach) rawset(wb, "foes", foes)
+  buffs.lacking = lacking
+  members = {}
+end
 -- Firemaw walks a round: all in their places first, however long it takes, and fetched when it brings him near.
 do
   start("Maldan", 1, {})
