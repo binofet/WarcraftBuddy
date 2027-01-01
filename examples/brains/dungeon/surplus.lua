@@ -45,4 +45,21 @@ function M.drinks(items, keep, drink)
   return out
 end
 
+-- Before a run, with fewer places free than wanted: drink over a run's worth, then loose gems, the cheapest stack
+-- first. (Ragdan's five before their second Sunken Temple, 1 January 2027: 2, 3 and 4 places free for 14 bosses, and five
+-- to seven stacks of gems each.) No gem a quest of ours asks for, none `kept(item)`.
+function M.room(items, obs, keep, drink, kept, gems_stay)
+  local out, gems = M.drinks(items, keep, drink), {}
+  if gems_stay then return out end
+  local wanted = include("wanted").by_quests(obs)
+  for _, item in ipairs(items) do
+    local f = not item.worn and (item.sell_price or 0) > 0 and not wanted[item.entry] and not (kept and kept(item)) and wb.item(item.entry)
+    if f and f.class == 3 and (f.quality or 9) <= 2 then gems[#gems + 1] = item end
+  end
+  local function worth(i) return i.sell_price * (i.count or 1) end
+  table.sort(gems, function(a, b) if worth(a) ~= worth(b) then return worth(a) < worth(b) end return tostring(a.guid) < tostring(b.guid) end)
+  for _, item in ipairs(gems) do out[#out + 1] = item end
+  return out
+end
+
 return M
