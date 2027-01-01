@@ -91,7 +91,8 @@ M.watched = { [24314] = true }
 
 -- On one of us, and it is to stay: Poisonous Blood, or Hakkar drinks and is healed.
 -- And Delusions of Jin'do: only who has it sees his shades, and can kill them.
-M.keep = { [24321] = true, [24306] = true }
+-- And Wyvern Sting (26180, Princess Huhuran): taken off it burns for 3,000 (the guides).
+M.keep = { [24321] = true, [24306] = true, [26180] = true }
 M.sons = { [11357] = true }            -- kept by a tank until it is time (raid/blood.lua)
 M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Jin'do)
 
@@ -116,7 +117,7 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 M.burst = { [19695] = 24, [20478] = 30, [25698] = 30, [25699] = 30 }      -- 25699 is what lands of 25698 (a record of 25 Dec 12:39)
 -- Who spins, and how far their blades reach: ten yards by the client's spell data (26084, 26686), and a stride of two.
 -- The mark is on them for as long as they spin: fifteen seconds on Sartura, eight on her guards. A blow a second.
-M.spinners = { [15516] = 12, [15984] = 12 }
+M.spinners = { [15516] = 12, [15984] = 12, [15249] = 12 }
 M.spins = { [26083] = true, [26038] = true }
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
@@ -160,7 +161,7 @@ M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 -- Frenzy (8269: half again the damage, 60% faster): Ayamiss low, if it is this one. Her blows on
 -- her tank came four in 0.8 seconds at 9%, 330 to 740 each, and it died at 5% with three healers
 -- by it (25 Dec 05:36); the aura itself is not yet seen: the leader logs her auras under 30%.
-M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [8269] = true }
+M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [8269] = true, [26051] = true }      -- the last: Princess Huhuran's
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
@@ -174,7 +175,7 @@ M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [1466
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
 -- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
-M.first = { [15247] = true, [15630] = true, [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+M.first = { [15247] = true, [15630] = true, [15325] = true, [15236] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
   [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
@@ -627,6 +628,15 @@ M.instances = {
       -- first eighty yards in fifteen minutes and the raid had not come one step further (31 Dec 2026, 16:45 to 17:00).
       -- So it is a march, as before Broodlord: no rest and no fetching on the way.
       { boss = 15510, name = "Fankriss the Unyielding", clear = 60, march = { x = -8200.0, y = 1658.2, z = -29.3, down = true, near = 50, small = { [15300] = true, [15962] = true } }, x = -8085.4, y = 1196.7, z = -92.0 },
+      -- With him dead his tunnel is a march all the same, to a place beyond his chamber where nobody stands within ninety yards.
+      { boss = -6, name = "the way beyond Fankriss", x = -8188.8, y = 1261.9, z = -90.8,
+        march = { x = -8200.0, y = 1658.2, z = -29.3, down = true, near = 9, small = { [15300] = true, [15962] = true } } },
+      -- From the guides: her rage is shot away (M.calmed), nobody wakes who sleeps of her sting (M.keep: 3,000 to whom it is taken
+      -- from), no taunt turns her. At 30% she rages for good (26068) and every two seconds strikes the nearest fifteen for 1,500
+      -- to 2,500 (26052). `draught`: the potion against that, drunk at a third of her health, some four seconds before at our
+      -- 7,600 a second (Sartura and her guards, 31 Dec); until then nobody drinks another, the server gives one a fight.
+      { boss = 15509, name = "Princess Huhuran", clear = 75, untaunted = true, draught = { item = 13458, aura = 17546, at = 0.33 },
+        x = -8515.8, y = 1693.7, z = -90.5 },
     },
   },
 }

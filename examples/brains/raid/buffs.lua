@@ -5,7 +5,7 @@
 --   buffs.run(obs)            out of a fight: true when it pressed or drank
 --   buffs.lacking(obs)        the part of those in view who lack a buff that is to be had, 0 .. 1
 --   buffs.missing(obs)        in words, how many lack which
---   buffs.fight(obs, holder)  at a boss: true when it drank
+--   buffs.fight(obs, holder, last, part)  at a boss: true when it drank
 --   buffs.elixir(obs)         who has no flask: one battle and one guardian elixir; true when it drank
 --   buffs.shadow(obs)         the potion against shadow
 --   buffs.low(obs)            what this one's group buff uses up, or a hunter shoots, when few are left: name, count
@@ -425,9 +425,21 @@ function M.missing(obs)
 end
 
 -- One potion a fight is all the server gives: what is needed first takes it.
-function M.fight(obs, holder)
+-- `last` (a boss's `draught`, raid/data.lua): the potion kept for his end, `part` what he has left of his health.
+local function carries(obs, entry)
+  for _, item in ipairs(camp.holdings(obs)) do if item.entry == entry then return true end end
+  return false
+end
+function M.fight(obs, holder, last, part)
   if not obs.in_combat or obs.dead or obs.casting_spell then return false end
   if M.elixir(obs) then return true end
+  if last and not under(obs, last.aura) and carries(obs, last.item) then
+    if (part or 1) <= last.at then
+      if drink(obs, last.item, 240) then wb.log(string.format("DRAUGHT %d at %.0f%% of him", last.item, part * 100)) return true end
+    else
+      return false
+    end
+  end
   if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
   if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
   if memory.no_mana == obs.tick then return false end      -- raid.lua, spare_mana

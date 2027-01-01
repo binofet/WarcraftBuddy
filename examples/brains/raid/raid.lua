@@ -5550,7 +5550,8 @@ local function lead_inside(obs, foes)
     -- Only here: seen from farther off he is walked up to (Jin'do, 47 yards, two minutes stood).
     for _, u in ipairs(obs.units) do if u.entry == stop.boss and not u.dead then return stand(obs) end end
     memory.home_wait = nil
-    say(obs, string.format("no %s at its place, going on", stop.name))
+    say(obs, string.format(stop.boss < 0 and "at %s, going on" or "no %s at its place, going on", stop.name))
+    if stop.boss < 0 then memory.run.down = memory.run.down or {} memory.run.down[stop.boss] = true end      -- its march is over
     memory.stop = memory.stop + 1
     return
   end
@@ -6880,7 +6881,7 @@ function decide(obs)
   -- Or the tank he looks at, where he goes to whoever struck him most: who holds him is the
   -- leader's word, and at Ossirian the leader is dead within seconds.
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me or
-     role == "tank" and boss_on.target == obs.guid and (is_boss(boss_on.entry) or {}).ruins == "crystals") then return end
+     role == "tank" and boss_on.target == obs.guid and (is_boss(boss_on.entry) or {}).ruins == "crystals", (is_boss(boss_on.entry) or {}).draught, boss_on.health / math.max(boss_on.max_health or 1, 1)) then return end
   -- What keeps the tick from the raid for a minute on end is named (GATE): a leader stood ten
   -- minutes after a new login with nothing in its log (25 Dec 02:30).
   local function gate(name)
