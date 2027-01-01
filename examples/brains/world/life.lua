@@ -2819,6 +2819,7 @@ local function live(obs, side)
   if learns(obs, s) then return "fish" end
   if by_docks(obs, s, true) then return "fish" end
   if in_city(obs, s, true) then return "town" end
+  if include("first_walk").step(obs, walk) then return "travel" end      -- too timid for anything there is
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
