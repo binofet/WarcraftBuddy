@@ -6346,7 +6346,6 @@ local function to_far(obs, why, sure)
       -- And out of a walk that was for elsewhere. (Ragdan, 1 January 2027, 13:20:16: "our healer ragmir is 250 yards
       -- off: to it first", on a road of 5,600 yards, and on along it for three minutes, away from him.)
       if not obs.moving or not fw.sent then
-        fw.sent = true
         -- One out of sight has no height in the frames. Ours first; where
         -- that is no ground (00:32: "cannot go to -740 -2214 53", they at
         -- 16), the height of each place we know within 80 yards of them
@@ -6368,6 +6367,7 @@ local function to_far(obs, why, sure)
         end
         if type(fw.zi) ~= "number" or fw.zi < 1 or fw.zi > #heights then fw.zi = 1 end
         local ok, why = wb.move_to(m.x, m.y, heights[fw.zi])
+        if ok then fw.sent = true end      -- refused, the old walk goes on: asked again
         if not ok and why and string.find(why, "no path", 1, true) then fw.zi = fw.zi % #heights + 1 end
       end
       return true
