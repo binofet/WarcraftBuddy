@@ -134,6 +134,8 @@ local function begins(obs)
     return true
   end
   if obs.map ~= 0 and obs.map ~= 1 or not include("over_sea").free(obs) or memory.life and memory.life.ride then return false end
+  -- (A ship that could not be reached rests longer than we do: no try before it can be one.)
+  if (obs.map ~= 0 or ride.other_land(PORTAL, obs)) and ride.resting(obs) then return false end
   local goal = type(memory.quest) == "table" and memory.quest.goal
   if type(goal) == "table" and goal.complete then return false end      -- on the way to hand one in: that first
   if full(obs) and not lowest(obs) then return false end

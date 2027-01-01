@@ -178,6 +178,12 @@ for _, c in ipairs({ { { into = "south", air = true, at = 900 }, true, "weighed 
   expect(out.on() == c[2], "the tunnel " .. c[3], table.concat(said, " | "))
 end
 
+-- No try while the ship that could not be reached rests.
+start("horde", 61, 1, 1633, -4439)
+memory.ride = { failed_till = 1000 + 7000 }
+run(20)
+expect(not out.on() and #said == 0, "from Kalimdor, the ships at rest: not yet", table.concat(said, " | "))
+
 -- Who does not go.
 local function stays(what, side, level, over, prepare)
   start(side, level, 0, 2269, -5345, over)

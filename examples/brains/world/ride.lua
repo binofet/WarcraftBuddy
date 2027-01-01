@@ -33,6 +33,7 @@ local BRAVERY_PORT = { -3.5, 9.0, 6.1, sill = { -3.5, 12.9, 5.8 } }      -- The 
 local ELF_PORT = { 3.0, 8.5, 5.0, sill = { 3.0, 10.4, 5.15 }, cross = {} }                                                     -- Elune's Blessing
 local ELF_STARBOARD = { 3.0, -8.5, 5.0, sill = { 3.0, -10.4, 5.15 }, cross = {} }
 
+local ASTRANAAR = { name = "Astranaar", map = 1, x = 2828, y = -284, z = 107 }
 M.ROUTES = {
   -- proven: the ways ridden once by order through this file and watched
   -- (Thrall): true for both, or "a" or "b" for the one leaving that end. Only
@@ -64,13 +65,13 @@ M.ROUTES = {
   { name = "Azuremyst-Auberdine boat", proven = true, side = "alliance",
     a = { map = 530, x = -4265.0, y = -11332.2, z = 5.9, at = "the Azuremyst pier",
       gate = { x = -4261.0, y = -11328.4, z = 5.8, deck = ELF_STARBOARD } },
-    b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier",
+    b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier", round = ASTRANAAR,
       gate = { x = 6544.3, y = 928.0, z = 6.0, deck = ELF_PORT } } },
   -- And on to the Eastern Kingdoms (176310; a loop of 234 s), from another pier
   -- a short walk off. Measured the same way. Proven both ways by Elngor's
   -- ordered rides, 25 Dec 09:59-10:04, the first after 76 s of waiting.
   { name = "Auberdine-Stormwind boat", proven = true, side = "alliance",
-    a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier",
+    a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier", round = ASTRANAAR,
       gate = { x = 6420.9, y = 822.1, z = 5.8, deck = BRAVERY_PORT } },
     b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier",
       gate = { x = -8641.7, y = 1334.2, z = 5.7, deck = BRAVERY_PORT } } },
@@ -133,6 +134,10 @@ local function way_round(obs, to)
       if not best or c < cost then best, cost = st, c end
     end
   end
+  -- Nothing nearer: by the dock's own `round`, where the land lets one through at all. From Felwood and Winterspring no way
+  -- leads straight down to Auberdine: it ends at a cliff, 6282 -573, 1,477 yd short. By Astranaar it is whole (6,259 and
+  -- 4,452 yd; the path data). Bargor and Sorsyn, both 58, stood at that cliff on 1 Jan 2027.
+  if not best and to.round and to.round.map == obs.map and apart(obs, to.round) > 500 then best = to.round end
   return best
 end
 

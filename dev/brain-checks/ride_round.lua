@@ -54,4 +54,19 @@ for t = 1200, 1240 do life.ride_away(o(t, -555, 303), side) end
 expect(chosen == 0 and count("zeppelin") == 0, "ten seconds with nothing to do: no ride chosen, nothing said", count("zeppelin"))
 life.ride_away(o(8001, -555, 303), side)
 expect(count("zeppelin") == 1, "after the half hour: chosen again", count("zeppelin"))
+-- From Felwood the straight way to Auberdine ends at a cliff: round by Astranaar, though it lies farther from the pier.
+do
+  memory.ride, said, ride.side, ride.stones = nil, {}, "alliance", {}
+  local function k(t, x, y) local r = o(t, x, y) r.map = 1 return r end
+  local boat = ride.route(k(1, 6372, -672), { map = 0, x = -11909, y = -3209 })
+  refuse, asked = { dock = true }, {}
+  expect(boat and boat.name == "Auberdine-Stormwind boat" and ride.step(k(1, 6372, -672), boat, walk) == "going" and count("round by Astranaar") == 1, "from Felwood: round by Astranaar", said[#said])
+  asked = {}
+  ride.step(k(2, 6372, -672), boat, walk)
+  expect(asked[1] == "Astranaar" and #asked == 1, "and walked to", asked[1])
+  refuse = { Astranaar = true }                                       -- (there)
+  expect(ride.step(k(900, 2830, -284), boat, walk) == "going" and asked[#asked] == "dock", "from there to the pier", asked[#asked])
+  refuse, memory.ride, said = { dock = true }, nil, {}
+  expect(ride.step(k(901, 2830, -284), boat, walk) == "failed", "no way from Astranaar either: given up", said[#said])
+end
 if bad > 0 then error(bad .. " wrong") end
