@@ -31,6 +31,17 @@ function M.other_floor(obs, u)
   return up > 12 and up > 0.6 * math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
 end
 
+-- A body on another floor, and the way there is a round. A steep stair is none: a whole way on foot, no more than half
+-- as long again as the straight line (far_body.lua's own measure of a round), leads up to it. (Degdan's five on the stair
+-- of Zul'Farrak, 1 January 2027, 03:49:39 to 12:58: two dead 25 yards over the priest and 26 beside, 36 on foot and in
+-- sight; "another floor", so never raised, and within our reach, so never told to release. Nine hours.)
+function M.cut_off(obs, u)
+  if not M.other_floor(obs, u) then return false end
+  local way = rawget(wb, "path") and wb.path(u.x, u.y, u.z)
+  return not (type(way) == "table" and not way.partial and type(way.length) == "number" and
+              way.length <= 1.5 * math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 + (u.z - obs.z) ^ 2))
+end
+
 -- Refused three times from on top of it: nobody tries that body again.
 function M.refused(guid) return memory.raise_refused ~= nil and (memory.raise_refused[guid] or 0) >= 3 end
 
@@ -52,7 +63,7 @@ function M.run(obs, own)
     -- Up again: what was refused on that body does not count for the next.
     if not u.dead and memory.raise_refused then memory.raise_refused[u.guid] = nil end
     if not u.dead and type(memory.raise_near) == "table" then memory.raise_near[u.guid] = nil end
-    if u.dead and not M.other_floor(obs, u) then dead[#dead + 1] = u end
+    if u.dead and not M.cut_off(obs, u) then dead[#dead + 1] = u end
   end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)

@@ -49,7 +49,7 @@ local function scene(opt)
                 objects = {}, errands = {}, presses = {}, auras = {}, in_combat = opt.fight or false, moving = opt.speed ~= nil and to ~= nil and to ~= x, move_remaining = 0,
                 dead = false, ghost = false,
                 party = { { name = "Degdan", guid = TANK, online = true, in_view = d < 60, health = 0, max_health = 1249, power = 0, max_power = 100, power_type = 1,
-                            dead = true, distance = d, x = opt.off, y = 0, z = d < 60 and 0 or nil, level = 32 } } }
+                            dead = true, distance = opt.up and math.sqrt(d * d + opt.up ^ 2) or d, x = opt.off, y = 0, z = d < 60 and (opt.up or 0) or nil, level = 32 } } }
     if not healer then o.party[2] = { name = "Degmir", guid = HEAL, online = true, in_view = true, health = 883, max_health = 883, power = 900, max_power = 900, power_type = 0,
                                       dead = false, distance = 30, x = 30, y = 0, z = 0, level = 32 } end
     if opt.foe and math.abs(opt.foe - x) < 100 then
@@ -134,4 +134,11 @@ x = scene({ off = 121, speed = 1.75, stand_in = true })
 expect(x > 50 and not has("degdan: cannot raise", told), "and goes itself where the way is safe", x .. " " .. table.concat(said, " | "))
 x = scene({ off = 121, speed = 1.75, foe = 80, stand_in = "healer lives" })
 expect(not has("cannot raise", told), "the healer alive: it is the healer's to say", table.concat(told, " | "))
+-- Far above us and within the raise's sixty yards (Degdan's five, Zul'Farrak, 1 Jan 2027: nine hours and nobody's to raise or to send off).
+scene({ off = 26, up = 25.4, speed = 1, round = 1.4, ticks = 60 })
+expect(went[1] == TANK and not has("release", told), "up a steep stair, the way straight: gone to and raised", tostring(went[1]) .. " " .. table.concat(told, " | "))
+scene({ off = 26, up = 25.4, speed = 1, round = 5, ticks = 60 })
+expect(has("to Degdan's body") and not has("release", told), "on another floor, the way there a round and safe: gone to as to a far one", table.concat(said, " | "))
+scene({ off = 26, up = 25.4, partial = true, ticks = 300 })
+expect(has("degdan: release", told) and has("told to release"), "on another floor and no way there: told to release after a minute", table.concat(told, " | "))
 if bad > 0 then error("failed: " .. bad) end

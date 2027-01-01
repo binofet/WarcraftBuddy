@@ -131,7 +131,7 @@ function M.first(obs, reach)
   local raise = include("raid/raise")
   for _, m in ipairs(obs.party or {}) do
     if m.dead and m.guid and m.in_view ~= false and type(m.distance) == "number" and m.distance <= reach and
-       not raise.refused(m.guid) and not raise.other_floor(obs, m) and not M.barred(obs, m) then return m end
+       not raise.refused(m.guid) and not raise.cut_off(obs, m) and not M.barred(obs, m) then return m end
   end
 end
 
@@ -145,7 +145,7 @@ function M.step(obs, on, use)
       local h = name and type(memory.heard) == "table" and memory.heard[name]
       local a = name and type(memory.apart) == "table" and memory.apart[name]
       if m.dead and type(h) == "table" and h.dead and h.map == obs.map and not (type(a) == "table" and a.told) and type(m.distance) == "number" and
-         m.distance > use.reach and (not best or m.distance < best.distance) then best = m end
+         (m.distance > use.reach or include("raid/raise").cut_off(obs, m)) and (not best or m.distance < best.distance) then best = m end
     end
     if not best or M.first(obs, use.reach) then return false end
     local no = M.no_way(obs, best)
