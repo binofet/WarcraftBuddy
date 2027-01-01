@@ -25,7 +25,7 @@ local function start(over)
     bind = function() return true end, move_to = function(x, y) moves[#moves + 1] = { x = x, y = y } return true end,
     path = function(x, y, z) return { length = 450, points = { { x, y, z } }, partial = false } end,
     spellbook = function() return {} end, spell_count = function() return 0 end, sellers = function() return {} end,
-    quest_givers = function(id) return { { kind = "creature", entry = id } } end, spawns = function(e) return e >= 1 and e < 50 and { { map = held_at, x = 200, y = 2600 } } or {} end,
+    quest_givers = function(id) return { { kind = "creature", entry = id } } end, spawns = function(e) return e >= 1 and e < 50 and held_at == 530 and { { x = 200, y = 2600, z = 87, distance = 20 } } or {} end,      -- (as the client: our map only, unnamed)
     cooldown = function() return 0 end, xp = function() return 0, 100 end }, { __index = function() return none end })
   assert(loadfile(BRAINS .. "/world/resident.lua"))()
   include("quest_places").givers = function()
