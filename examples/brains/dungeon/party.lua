@@ -9587,7 +9587,11 @@ function decide(obs)
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
-    if memory.on_map ~= nil then memory.anchor = nil end   -- a place on the other map
+    -- Places on the other map, our trail too: it is laid inside only, so outside nothing took its place. (Ragdan's five
+    -- before the Sunken Temple's portal, 1 January 2027, 12:33:48: "falling back" to the temple's own hall, -315 97, led
+    -- the tank on foot through the whole ruin, eleven more joined, 24% health left and four of us behind.)
+    -- With a fight still on, its place is where we stand: with none every later tick of it failed (field.come).
+    if memory.on_map ~= nil then memory.anchor, memory.trail = memory.fighting and { x = obs.x, y = obs.y, z = obs.z } or nil, nil end
     -- Dead since we last looked, and shown on another map: we fell on the one before. (Degdan's five in Zul'Farrak,
     -- 30 December 2026: nothing came from the realm for twenty minutes, all five were ghosts at Gadgetzan at 14:02:38,
     -- and the run line said "deaths=1 wipes=0".)
