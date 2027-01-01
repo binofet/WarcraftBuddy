@@ -50,7 +50,9 @@ function M.go(obs, boss, apart, all, me)
     if r.to then wb.log(string.format("RING about %s: my place is %.0f %.0f, %.0f yards from me", boss.name or "the boss", r.to.x, r.to.y, gap(r.to, obs))) end
   end
   if not r.to then return nil end
-  if gap(r.to, obs) <= 3 then r.since = nil return nil end
+  -- Once there, a step or two for a spell is ours: back only when it has become five yards.
+  if gap(r.to, obs) <= (r.there and 5 or 3) then r.since, r.there = nil, true return nil end
+  r.there = nil
   r.since = r.since or obs.tick
   -- At seven yards a second the longest way there, 64 yards across both rings, is 37 looks.
   if obs.tick - r.since > 40 then

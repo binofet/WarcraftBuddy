@@ -636,8 +636,9 @@ M.instances = {
       -- to 2,500 (26052). `draught`: the potion against that, drunk at a third of her health, some four seconds before at our
       -- 7,600 a second (Sartura and her guards, 31 Dec); until then nobody drinks another, the server gives one a fight.
       { boss = 15509, name = "Princess Huhuran", clear = 75, untaunted = true, draught = { item = 13458, aura = 17546, at = 0.33 },
-        -- Her Noxious Poison (26053) takes all about the one it strikes: see raid/ring.lua. Spells reach 30 and her body 3.
-        apart = { healers = 20, others = 32 }, aspect = "Aspect of the Wild",
+        -- Her Noxious Poison (26053) takes all about the one it strikes: see raid/ring.lua. Spells reach 30: on a ring of 32 nine of fifteen
+        -- stepped in to cast and were sent out again, 75% of the time on their feet and nothing cast (1 Jan 2027, third try).
+        apart = { healers = 18, others = 25 }, aspect = "Aspect of the Wild",
         x = -8515.8, y = 1693.7, z = -90.5 },
     },
   },
