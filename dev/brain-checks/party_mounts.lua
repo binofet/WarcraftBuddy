@@ -43,7 +43,7 @@ local function run(n, f) for _ = 1, n do f(obs()) t = t + 1 end end
 
 -- ---- Buying.
 local A = setup({})
-expect(A.word(obs()) == 2, "51, 200 gold, no riding: says that it buys", A.word(obs()))
+expect(A.word(obs()) == 102, "51, 200 gold, no riding: says that it buys", A.word(obs()))
 run(900, function(o) A.buy(o, none) end)
 expect(table.concat(learned, " ") == "33388 33391" and table.concat(bought, " ") == "1132 18796" and #used == 2, "both lessons and both mounts, each learned", table.concat(learned, " ") .. " | " .. table.concat(bought, " ") .. " | " .. #used)
 expect(A.word(obs()) == 0, "and then nothing more to say", A.word(obs()))
@@ -51,12 +51,12 @@ A = setup({ level = 34, money = 1000000 })
 run(900, function(o) A.buy(o, none) end)
 expect(table.concat(learned, " ") == "33388" and table.concat(bought, " ") == "1132", "34: the first step alone", table.concat(learned, " "))
 A = setup({ money = 30000 })
-expect(A.word(obs()) == 0, "three gold: says nothing", A.word(obs()))
+expect(A.word(obs()) == 100, "three gold: says nothing", A.word(obs()))
 A = setup({ skill = 75, book = { 6654 }, money = 400000 })
 expect(A.word(obs()) == 0, "40 gold and the slow one owned: the second step is not open yet", A.word(obs()))
 A = setup({ far = true })
 run(900, function(o) A.buy(o, none) end)
-expect(#learned == 0 and A.word(obs()) == 0, "the trainer is not there: given up, and nobody waits", A.word(obs()))
+expect(#learned == 0 and A.word(obs()) == 100, "the trainer is not there: given up, and nobody waits", A.word(obs()))
 
 -- ---- The leader's errand: a troll buys at Sen'jin, an orc in Orgrimmar.
 local function errand(S, heard, n)
@@ -114,6 +114,14 @@ expect(A.ride(obs(), L) == true and mounted == false, "he is down beside us: we 
 A = setup({})
 me.led = true
 expect(A.ride(obs(), L) == false and #cast == 0, "no mount: on foot after him", #cast)
+-- One of us without a mount: the leader goes on foot (Ragdan's five, 1 January 2027, 13:16 to 13:23).
+A = setup({ skill = 150, book = { 6654, 23250 } })
+local function of(saddle, more) local h = { time = t / 4, map = 1, saddle = saddle } for k, v in pairs(more or {}) do h[k] = v end return { ragmir = h, ragsyn = { time = t / 4, map = 1, saddle = 0 } } end
+mounted = true
+expect(A.walks and A.walks(obs(), of(100)) == true and not mounted and memory.unsaddled == t, "the healer on foot: he gets down, and calls no mount", mounted)
+mounted, memory.unsaddled = true, nil
+expect(A.walks and not A.walks(obs(), of(0)) and mounted and not memory.unsaddled, "all with mounts: he rides", mounted)
+expect(A.walks and not A.walks(obs(), of(100, { map = 0 })) and not A.walks(obs(), of(100, { dead = true })) and not A.walks(obs(), of(100, { time = 1 })) and mounted, "on another land, dead, or not heard of lately: he rides", mounted)
 memory.saddle, memory.mount = "old", nil
 expect(pcall(errand, A, {}, 2), "what is remembered of another shape: no error")
 if bad > 0 then error("failed: " .. bad) end

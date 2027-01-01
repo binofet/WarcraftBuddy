@@ -6287,6 +6287,7 @@ local function to_far(obs, why, sure)
     elseif fw.name ~= far then
       fw.name, fw.said, fw.zi = far, nil, nil
     end
+    if obs.tick - fw.seen > 4 then fw.sent = nil end      -- something else in between: our walk may be another's again
     fw.seen = obs.tick
     local m = member(obs, far)
     -- Out of sight they have no height in the frames: the one they last
@@ -6342,7 +6343,10 @@ local function to_far(obs, why, sure)
         if not sure then say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
                                patience == 480 and "two minutes" or "twenty seconds")) end
       end
-      if not obs.moving then
+      -- And out of a walk that was for elsewhere. (Ragdan, 1 January 2027, 13:20:16: "our healer ragmir is 250 yards
+      -- off: to it first", on a road of 5,600 yards, and on along it for three minutes, away from him.)
+      if not obs.moving or not fw.sent then
+        fw.sent = true
         -- One out of sight has no height in the frames. Ours first; where
         -- that is no ground (00:32: "cannot go to -740 -2214 53", they at
         -- 16), the height of each place we know within 80 yards of them
@@ -8366,6 +8370,7 @@ function lead(obs, foes)
       say(obs, string.format("the hunter's lesson is over after %d minutes: on", math.floor((obs.tick - lw.since) / 240)))
     end
   end
+  if #foes == 0 and here and obs.map ~= here.map and not party.raid and not party.escort and include("saddle").walks(obs, memory.heard) then return end
   if #foes == 0 and not obs.in_combat and here and obs.map ~= here.map and not party.raid and not party.escort and not party.once then
     local name, lies = include("seek").who(obs, say, here.outside and { map = here.outside.map, x = here.outside.meet.x, y = here.outside.meet.y })
     if name then

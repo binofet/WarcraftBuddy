@@ -3,7 +3,9 @@
 -- riding their mounts?" Five of level 51 with 74 to 327 gold, and none had the 65 for both steps spent on it: nothing
 -- in the party's code bought either.) What is wanted, what it costs, who teaches and who sells is world/mount.lua's,
 -- the residents' own; here is only what five who walk together do otherwise:
---   word(obs)          in each one's "hi": our race's number while there is something to buy and the money for it, else 0
+--   word(obs)          in each one's "hi": our race's number while there is something to buy and the money for it, else 0;
+--                      and a hundred more for one who has no mount
+--   walks(obs, heard)  the leader, out of doors: one of us is on foot, so he does not ride
 --   errand(obs, t)     the leader, between two runs: to each place on this land where one of us buys
 --   buy(obs, go)       each, once there
 --   ride(obs, leader)  a follower: up when the leader is up, down when he is down beside us
@@ -20,6 +22,7 @@ end
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local FRESH = 15     -- seconds a word counts: party.lua's, for all it hears
 local BESIDE = 12    -- yards: "at the stop", as party.lua says it of a shop
+local FOOT = 100     -- in our word, on top of the race's number (there are eleven): no mount of our own
 local WAIT = 720     -- ticks: three minutes, as long as party.lua holds a shop's stop for the others
 
 local function seat(id)
@@ -28,10 +31,34 @@ local function seat(id)
 end
 local function up() return rawget(wb, "mounted") and wb.mounted() or false end
 
+local function ours()
+  local best, speed
+  for _, sp in ipairs(wb.spellbook() or {}) do
+    local f = not sp.passive and seat(sp.id)
+    if f and f.auras[2] == 32 and (not speed or f.points[2] > speed) then best, speed = sp.id, f.points[2] end
+  end
+  return best
+end
+
 function M.word(obs)
   local m = shop()
   local ok, place = pcall(function() return m and m.owed(obs) end)
-  return ok and place and obs.race or 0
+  return (ok and place and obs.race or 0) + (ours() and 0 or FOOT)
+end
+
+-- One of us has no mount: all at his pace. (Ragdan's five, 1 January 2027, 13:16 to 13:23: four on swift mounts and the
+-- healer without one, left 250 yards behind within a minute, twice, and at last 1,400.)
+function M.walks(obs, heard)
+  local one
+  for name, h in pairs(heard or {}) do
+    if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < FRESH and h.map == obs.map and not h.dead and
+       type(h.saddle) == "number" and h.saddle >= FOOT then one = name end
+  end
+  if not one then return false end
+  memory.unsaddled = obs.tick      -- class.lua: no mount is called for thirty seconds after
+  if not up() or obs.in_combat then return false end
+  wb.dismount()
+  return true
 end
 
 function M.buy(obs, go)
@@ -56,9 +83,9 @@ local function wanted(obs, t)
       table.insert(by[race].names, name)
     end
   end
-  if M.word(obs) ~= 0 then one(t.me, obs.race) end
+  if M.word(obs) % FOOT ~= 0 then one(t.me, obs.race) end
   for name, h in pairs(t.heard or {}) do
-    if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < FRESH and not h.dead and type(h.saddle) == "number" and h.saddle > 0 then one(name, h.saddle) end
+    if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < FRESH and not h.dead and type(h.saddle) == "number" and h.saddle % FOOT > 0 then one(name, h.saddle % FOOT) end
   end
   return by
 end
@@ -123,15 +150,6 @@ function M.hold(obs)
   if type(at) ~= "number" or obs.tick < at or obs.in_combat or not p or p.stage == "failed" or up() then return false end
   local f = seat(p.spell)
   return f ~= nil and obs.tick - at <= (f.cast_time or 0) * 4 + 4      -- and a second for the answer
-end
-
-local function ours()
-  local best, speed
-  for _, sp in ipairs(wb.spellbook() or {}) do
-    local f = not sp.passive and seat(sp.id)
-    if f and f.auras[2] == 32 and (not speed or f.points[2] > speed) then best, speed = sp.id, f.points[2] end
-  end
-  return best
 end
 
 -- A follower's own walk is never long, so the class's rule (70 yards still to go) never seats it.

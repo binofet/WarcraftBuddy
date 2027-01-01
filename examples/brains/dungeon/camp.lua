@@ -625,7 +625,9 @@ local function for_sale(obs)
   for _, item in ipairs(holdings(obs)) do
     if not item.worn and not (protect.prize and protect.prize(item)) and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
-      if info and SELLS[info.class] then out[#out + 1] = item end
+      -- A mount stays till it is learned (class 15, kind 5). Ragmir's was bought in Sen'jin Village and sold back in the
+      -- same second, three times over, for a place in the bags (1 January 2027, 13:15:20 to 13:15:42).
+      if info and SELLS[info.class] and not (info.class == 15 and info.subclass == 5) then out[#out + 1] = item end
     end
   end
   if not M.keep_all then   -- scrolls, and food two ranks below our best (surplus.lua)
