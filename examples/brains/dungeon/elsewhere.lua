@@ -30,7 +30,7 @@ end
 function M.open(obs, inst)
   local side = HORDE[obs.race] and "horde" or "alliance"
   return type(inst) == "table" and type(inst.levels) == "table" and type(inst.outside) == "table" and type(inst.outside.meet) == "table" and
-         not inst.outside.cut_off and not inst.raid and not inst.team and (inst.land == nil or inst.land == side) or false
+         not inst.outside.cut_off and not inst.outside.untried and not inst.raid and not inst.team and (inst.land == nil or inst.land == side) or false
 end
 
 -- Those we could try from here, the likeliest first: for our levels the nearest; then those over the sea

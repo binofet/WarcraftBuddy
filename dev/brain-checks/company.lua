@@ -597,7 +597,7 @@ do
     end
   end
   for key, row in pairs(all_rows) do
-    if row.levels and row.outside and not row.outside.cut_off and not row.team then
+    if row.levels and row.outside and not row.outside.cut_off and not row.outside.untried and not row.team then
       for _, side in ipairs(row.land and { row.land } or { "alliance", "horde" }) do expect(seen[key .. side], key .. ": a row for the " .. side) end
     end
   end

@@ -1723,6 +1723,11 @@ end
 -- server sets us down at `into` and at `out`. The mage tower of Stormwind:
 -- Jennea Cannon (quests 1860 and 1919) stands in the sanctum below it, and
 -- every way by the map ended 30 yd over her.
+-- Water too: `dive` are the bends between the ends, swum straight from one to
+-- the next, in that order on the way in. `reach`: what lies behind it lies
+-- within this of its inner end, where GAP_REACH is too short. `trial`: nobody
+-- has been through yet; only a dungeon's five is led there (gaps.lua), until
+-- one has, both ways.
 local GAPS = {
   { name = "the stairs of Stormwind Keep", map = 0,
     out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
@@ -1731,6 +1736,12 @@ local GAPS = {
     enter = { x = -9017.1, y = 877, z = 148.6 }, into = { x = -9018.6, y = 887.7, z = 29.6 },
     leave = { x = -9020.4, y = 889.1, z = 29.6 }, out = { x = -9015.8, y = 874.9, z = 148.6 },
     walked = "Elnzin, 25 Dec 2026, in 12:59:38 and out 13:00:00" },
+  -- The stairs in the tower of the Temple of Atal'Hakkar go down into water, at -41.4; at their foot a flooded passage
+  -- leads under the wall into the hall, and from there the map has a whole way to the portal (-10175 -3995, 258 yd from
+  -- the inner end as the crow flies). The bends by the building's own walls: each leg clear both ways, 0.7 yd to every side.
+  { name = "the flooded stairs of the Temple of Atal'Hakkar", map = 0, trial = true, reach = 270,
+    out = { x = -10405, y = -3835, z = -41.1 }, into = { x = -10375, y = -3840, z = -41.1 },
+    dive = { { x = -10400, y = -3837, z = -47 }, { x = -10382, y = -3840, z = -47 } } },
 }
 M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
 local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
@@ -1742,7 +1753,7 @@ local PORTAL_FOR = 20         -- ticks: stood in a portal so long and still here
 -- Behind the gap: a whole way from its inner end. true, false, or nil while
 -- the planner works. `from_us`: asked for where we stand, else for `p`.
 local function behind(obs, s, gap, p, from_us)
-  if flat(p.x, p.y, gap.into.x, gap.into.y) > GAP_REACH then return false end
+  if flat(p.x, p.y, gap.into.x, gap.into.y) > (gap.reach or GAP_REACH) then return false end
   if not from_us and not p.z then return false end          -- no height: not to be told apart from the street below
   local key = from_us and "side_us" or "side_goal"
   local m = type(s[key]) == "table" and s[key] or nil
@@ -1762,12 +1773,12 @@ end
 
 -- The gap between us and `place`, and whether we go in or out; false when
 -- there is none; nil while the planner works.
-function M.gap_to(obs, place)
-  if not (wb.step and wb.path and wb.path_from) or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+function M.gap_to(obs, place, trial)      -- trial: those nobody has been through yet as well
+  if not (wb.step and wb.path and wb.path_from) or obs.ghost and not trial or (place.map and place.map ~= obs.map) then return false end
   local s = state()
   for _, gap in ipairs(GAPS) do
     local rest = type(s.gap_rest) == "table" and s.gap_rest[gap.name]
-    if gap.map == obs.map and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
+    if gap.map == obs.map and (trial or not gap.trial) and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
       local there = behind(obs, s, gap, place)
       if there == nil then return nil end
       local here = behind(obs, s, gap, obs, true)
