@@ -1452,7 +1452,7 @@ local function release_word(obs)
     -- Blackfathom, 2026-12-26 07:27:59: the mage dead 71 yards off, the priest
     -- full of mana, all four standing there more than five minutes).
     local inside = type(h) == "table" and h.dead and not other and not far_off and not party.escort and here and h.map == here.map and
-                   (not obs.in_combat or word_of ~= "release") and ((off[peer] or 0) > (raise.reach or 60) or member[peer] and include("far_body").barred(obs, member[peer]))
+                   (not obs.in_combat or word_of ~= "release") and ((off[peer] or 0) > (raise.reach or 60) or member[peer] and (include("far_body").barred(obs, member[peer]) or raise.cut_off(obs, member[peer])))
     if other or far_off or inside then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a

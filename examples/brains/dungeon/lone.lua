@@ -19,8 +19,9 @@ end
 function M.stays(obs, here, m, say, leave)
   local run = memory.run
   if not here or obs.map ~= here.map or type(run) ~= "table" or (run.pulls or 0) == 0 or not M.alone(obs) then return false end
-  local why = include("far_body").no_way(obs, m)
+  local why, asking = include("far_body").no_way(obs, m)
   if not why then return false end
+  if asking then return true end   -- the way there is being planned: neither off nor out yet
   say(obs, string.format("alone, and %s %.0f yards off does not come: %s; not going there alone, all of us out", string.lower(m.name or "one of ours"), m.distance or 0, why))
   leave()
   return true
