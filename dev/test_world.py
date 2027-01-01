@@ -6,7 +6,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent / 'tools'
 sys.path[:0] = [str(TOOLS / 'world'), str(TOOLS / 'portraits')]
-import effects, formats, gltf, light, live, world
+import formats, gltf, light, live, world
 from formats import MIDDLE, SQUARE, STEP
 
 near = lambda a, b, by=1e-3: all(abs(x - y) <= by for x, y in zip(a, b))
@@ -431,6 +431,10 @@ def check_bones():
     sys.modules.pop('dress', None)
 
 
+try: import effects
+except ImportError: effects = None      # no Pillow here: main() says so
+
+
 def spark_model():
     """An effect: one emitter on a still bone, ten particles a second for the first half of its second, each there for half a second."""
     m = bytearray(0x130)
@@ -504,11 +508,11 @@ def check_refusals():
 
 def main():
     import tempfile
-    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_acts, check_effects, check_refusals): check()
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_acts, check_refusals): check()
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:
-        with tempfile.TemporaryDirectory() as folder: check_bones(); check_scene(Path(folder)); check_following(Path(folder))
+        with tempfile.TemporaryDirectory() as folder: check_effects(); check_bones(); check_scene(Path(folder)); check_following(Path(folder))
     print('world: all checks pass')
 
 
