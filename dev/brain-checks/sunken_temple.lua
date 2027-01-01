@@ -49,6 +49,12 @@ expect(n and not hall(me.x) and legs == 6, "and out again the other way", string
 G = start(-10430, -3830, -24)
 n = walk(G, MEET, 400, true)
 expect(n and hall(me.x), "a ghost too: its only way back to the door", string.format("%s, %.0f", tostring(n), me.x))
+-- Behind the leader: asked on the stairs, then carried through in his wake within the minute that an answer is believed.
+G = start(-10408, -3834, -41)
+walk(G, MEET, 1)
+me, goal, memory.gap_walk, t = { x = -10366, y = -3842, z = -42.6 }, nil, nil, t + 30
+n = walk(G, MEET, 60)
+expect(n == 1 and hall(me.x), "through behind another: we know that we are in the hall", string.format("%s, %.0f", tostring(n), me.x))
 G = start(-10430, -3830, -24, true)
 n = walk(G, MEET, 400)
 local why = false
@@ -78,6 +84,10 @@ expect(pcall(walk, G, MEET, 20), "what is remembered of another shape: no error"
 -- ---- Nobody is called there until it has been tried.
 inc = {}
 expect(include("elsewhere").open({ race = 2 }, row) == false and include("elsewhere").open({ race = 2 }, include("instances").instances.zf) == true, "untried: no party comes by choice; another place, yes")
+
+local door = row.outside.door
+local far = math.sqrt((door.x + 10162.7) ^ 2 + (door.y + 3998.65) ^ 2 + (door.z + 107.98) ^ 2)
+expect(far < 11, "the door lies within the portal's trigger (446, AreaTrigger.dbc)", far)
 
 local one = { st = row }
 memory = {}

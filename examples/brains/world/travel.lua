@@ -1769,6 +1769,9 @@ local function behind(obs, s, gap, p, from_us)
   local key = from_us and "side_us" or "side_goal"
   local m = type(s[key]) == "table" and s[key] or nil
   if m and (m.gap ~= gap.name or obs.tick < m.at or (not from_us and flat(m.x, m.y, p.x, p.y) > 3)) then m = nil end
+  -- Swept through a dive behind another: as far from where we asked as its two ends lie apart, asked again. (Ragdan's four,
+  -- 1 Jan 2027 10:19:41: in the hall behind their leader, still "outside", and back through the water to begin anew.)
+  if m and from_us and gap.dive and type(m.x) == "number" and type(m.y) == "number" and flat(m.x, m.y, p.x, p.y) >= flat(gap.out.x, gap.out.y, gap.into.x, gap.into.y) then m = nil end
   if m and m.inside ~= nil and obs.tick - m.at < SIDE_FOR then return m.inside end
   if not m or m.inside ~= nil then
     m = { gap = gap.name, x = p.x, y = p.y, at = obs.tick }

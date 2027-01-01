@@ -468,7 +468,9 @@ local DRAGONS = { [5277] = true, [5280] = true, [5283] = true, [5291] = true, [8
 M.instances.st = {
   levels = { 47, 55 },
   name = "Sunken Temple", map = 109,
-  outside = { map = 0, door = { x = -10175.1, y = -3995.2, z = -112.9 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true,
+  -- (The door: inside trigger 446 of the client's AreaTrigger.dbc, middle -10162.7 -3998.7 -108, reach 11. -10175.1 -3995.2 is
+  -- where the way out sets one down, 14 yards from it: Ragdan's five stood there from 10:26:32 on, 1 Jan 2027.)
+  outside = { map = 0, door = { x = -10170.0, y = -3997.0, z = -113.6 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true,
               untried = true },   -- nobody is called here, nor comes by choice, until a party told to has swum in and out
   -- From Grom'gol 4,784 yards to Stonard by the map, and nothing of 50 or more near it that would strike us.
   across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 } } },
