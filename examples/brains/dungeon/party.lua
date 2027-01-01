@@ -781,6 +781,7 @@ local function no_way_on_foot(obs, place, why)
 end
 
 function go(obs, place, why)
+  if here and obs.map ~= here.map and include("saddle").hold(obs) then memory.waited = obs.tick return end   -- not out of our own cast
   -- A place with no height (a member out of sight has none in the frames):
   -- our own, not an error every tick (dg4h Wailing Caverns 2026-12-24
   -- 23:41:01, "going to them": 76 errors from raw_move_to, the leader
@@ -8476,6 +8477,10 @@ function lead(obs, foes)
     if memory.resupply then say(obs, "resupplied: back in") memory.resupply = nil end
     shop = nil
   end
+  -- Riding and a mount, for whoever can pay and has none (saddle.lua).
+  if not shop and #foes == 0 and not obs.in_combat and obs.map ~= here.map and memory.phase ~= "leave" and memory.phase ~= "enter" and not memory.reset and
+     not party.raid and not party.escort and not party.once and not party.single and not include("crossing").beyond(obs, here) and
+     include("saddle").errand(obs, { me = me, heard = memory.heard, run = memory.run.n or 0, go = go, say = say, way_top = field.way_top, upkeep = combat.upkeep }) then return end
   -- Before a run in an instance left by the stone: to its inn, where each
   -- of us not bound there binds (Thrall, 2026-12-25). Once between two
   -- runs; ten minutes for the walk, two at the inn; only an inn within
@@ -9098,9 +9103,11 @@ function follow(obs, foes, role)
   -- continent than the town we shop in (dgh Orgrimmar 2026-12-24 15:03-15:07:
   -- "instance gnomer" set, map 0's door, the party in Orgrimmar on map 1;
   -- no member traded, four with full bags).
-  if obs.map ~= here.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
+  if obs.map ~= here.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs) or include("saddle").buy(obs, go)) then return end
   memory.branch = "stock up"
   if #foes == 0 and not party.raid and include("stock").step(obs, role, st, here.map, go) then return end
+  memory.branch = "saddle"
+  if obs.map ~= here.map and #foes == 0 and include("saddle").ride(obs, leader) then return end
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
@@ -9443,7 +9450,9 @@ local function hello(obs)
                return sl
              end)() ..
              -- And whether we are buying potions at this stop (stock.lua): the leader holds it.
-             (include("stock").at_it(obs) and " 1" or " 0"))
+             (include("stock").at_it(obs) and " 1" or " 0") ..
+             -- And whether we have a mount to buy (saddle.lua).
+             " " .. include("saddle").word(obs))
   end
 end
 
@@ -10029,7 +10038,7 @@ function on_message(peer, text)
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1", shackle = words[6] == "2", charm = words[6] == "3" or words[6] == "5", banish = words[6] == "4" or words[6] == "5",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1" or words[9] == "2", distract = words[9] == "2", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
-                           z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
+                           z = tonumber(words[16]), start = words[17], stocking = words[18] == "1", saddle = tonumber(words[19]) }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
