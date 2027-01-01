@@ -20,6 +20,7 @@ end
 local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local FRESH = 15     -- seconds a word counts: party.lua's, for all it hears
 local BESIDE = 12    -- yards: "at the stop", as party.lua says it of a shop
+local WAIT = 720     -- ticks: three minutes, as long as party.lua holds a shop's stop for the others
 
 local function seat(id)
   local f = id and wb.spell(id)
@@ -95,7 +96,7 @@ function M.errand(obs, t)
                                top and "ground of level " .. top .. " on the way" or "no whole way on foot from here"))
       return true
     end
-    e.race, e.there = to.race, nil
+    e.race, e.there, e.names, e.since = to.race, nil, nil, nil
     t.say(obs, string.format("riding: to %s, %.0f yards, where %s buy%s", p.at, gap(obs, p), table.concat(to.names, ", "), #to.names == 1 and "s" or ""))
   end
   if M.buy(obs, t.go) then return true end
@@ -103,6 +104,14 @@ function M.errand(obs, t)
   -- There: each says for itself when it has bought or given up (its word is 0 then).
   memory.waited = obs.tick
   if not e.there then e.there = obs.tick t.say(obs, "riding: at " .. to.place.at .. ", waiting for " .. table.concat(to.names, ", ")) end
+  -- One who says that it buys and cannot come holds nobody for ever (Uther). The time begins anew when one of them is done.
+  local names = table.concat(to.names, ", ")
+  if e.names ~= names or type(e.since) ~= "number" or obs.tick < e.since then e.names, e.since = names, obs.tick end
+  if obs.tick - e.since > WAIT then
+    e.off[to.race], e.race, e.there, e.names, e.since = true, nil, nil, nil, nil
+    t.say(obs, string.format("riding: three minutes at %s and %s not done: on without", to.place.at, names))
+    return false
+  end
   if obs.moving then wb.stop() end
   t.upkeep(obs)
   return true
