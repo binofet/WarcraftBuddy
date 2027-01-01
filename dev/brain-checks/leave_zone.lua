@@ -132,6 +132,28 @@ do
   life.leave_zone(o(500), res)
   expect(memory.life.leave and memory.life.leave.till == 500 + 14400, "held still: the inn found among the hubs, away for another hour", said[1])
 end
+-- No town to leave for and no ride: when nothing else is found to do, the ground is open again.
+do
+  local lone = { hubs = { side.hubs[1] } }
+  local function held()
+    life, quest = setup()
+    quest.contest(o(10), 0, -900, 1500, 14400)
+    quest.contest({ map = 1, tick = 10 }, 0, 0, 1500, 14400)
+    memory.life.leave = { till = 10 + 14400, map = 0, from = "Tarren Mill", level = 38 }
+  end
+  held()
+  expect(life.no_way_out(o(20)) == false and quest.contested(o(20), side.hubs[1]), "not yet asked where to go: closed")
+  life.leave_zone(o(20), lone)
+  memory.life.ride = { name = "a boat" }
+  expect(life.no_way_out(o(21)) == false and quest.contested(o(21), side.hubs[1]), "on the way to a ride: closed")
+  memory.life.ride = nil
+  expect(life.no_way_out(o(22)) == true and memory.life.leave == nil and not quest.contested(o(22), side.hubs[1]) and has("open to us again"),
+         "no town, no ride: open again, and the leave is over", said[#said])
+  expect(quest.contested({ map = 1, tick = 22 }, { x = 10, y = 10 }), "ground closed on another map stays closed")
+  held()
+  life.leave_zone(o(20), side)
+  expect(life.no_way_out(o(21)) == false and quest.contested(o(21), side.hubs[1]), "a town to leave for: closed")
+end
 -- No town left here that suits our level: the ride to one on another map nearer our level.
 do
   local function with_ride(allow)
