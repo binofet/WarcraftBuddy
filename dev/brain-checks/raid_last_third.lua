@@ -30,16 +30,17 @@ local who = ring.list({ { name = "Malmir", class = 5 }, { name = "Maltok", class
 expect(#who == 3 and who[2].name == "maltok" and who[3].name == "malsyn", "the roster's capital letters are ours", #who)
 local all = {}
 for i = 1, 24 do all[i] = { name = "p" .. i, healer = i <= 9 } end
-local b, apart = { guid = "h", x = 0, y = 0, z = 5 }, { healers = 20, others = 32 }
+local b, apart = { guid = "h", x = 0, y = 0, z = 5 }, { healers = 18, others = 25 }
 local least, at = 99, {}
 for i = 1, 24 do at[i] = ring.spot(all, "p" .. i, b, apart) end
 for i = 1, 24 do for j = 1, i - 1 do least = math.min(least, math.sqrt((at[i].x - at[j].x) ^ 2 + (at[i].y - at[j].y) ^ 2)) end end
-expect(least > 11, "nobody within eleven yards of another", least)
+expect(least > 6.9, "nobody within seven yards of another", least)
 local me = { tick = 10, x = 0, y = 0 }
 local to = ring.go(me, b, apart, all, "p10")
-expect(to and math.abs(math.sqrt(to.x ^ 2 + to.y ^ 2) - 32) < 0.1, "one who shoots goes out to 32")
+expect(to and math.abs(math.sqrt(to.x ^ 2 + to.y ^ 2) - 25) < 0.1, "one who shoots goes out to 25")
 me = { tick = 20, x = to.x, y = to.y }
 expect(ring.go(me, b, apart, all, "p10") == nil, "there, it stands")
+expect(ring.go({ tick = 21, x = to.x - 4, y = to.y }, b, apart, all, "p10") == nil, "four yards off for a spell: not sent back")
 b.x = 8
 expect(ring.go({ tick = 24, x = to.x, y = to.y }, b, apart, all, "p10") == nil, "a few yards of her do not move us")
 b.x = 20
@@ -47,5 +48,5 @@ expect(ring.go({ tick = 28, x = to.x, y = to.y }, b, apart, all, "p10") ~= nil, 
 memory.apart_ring, b.x = nil, 0
 local stuck = { tick = 10, x = 5, y = 5 }
 for t = 10, 200 do stuck.tick = t to = ring.go(stuck, b, apart, all, "p10") or to end
-expect(math.abs(math.sqrt(to.x ^ 2 + to.y ^ 2) - 16) < 0.1, "a wall there: drawn in, to half at most", to.x)
+expect(math.abs(math.sqrt(to.x ^ 2 + to.y ^ 2) - 12.5) < 0.1, "a wall there: drawn in, to half at most", to.x)
 if bad > 0 then error("failed: " .. bad) end
