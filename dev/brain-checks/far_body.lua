@@ -17,12 +17,19 @@ local function scene(opt)
   said, told, went = {}, {}, {}
   for k in pairs(inc) do inc[k] = nil end
   local x, healer = 0, opt.who ~= "Degbel"
+  local slot
   local other = opt.stand_in   -- we are of a class that raises, but not the healer
   local to, members
   wb = setmetatable({ name = opt.stand_in and "Degbel" or opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
     tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
     move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if g == TANK then to = opt.off - (near or 0) elseif g == ROGUE then to = near - opt.two end return true end, stop = function() to = nil end,
-    path = function(tx, ty, tz) return { length = (opt.round or 1) * math.abs(tx - x), partial = opt.partial or false, points = { { tx, ty, tz } } } end,
+    path = function(tx, ty, tz)   -- as the client: one goal at a time, "planning" first, an answer once
+      local key = tx .. " " .. ty .. " " .. tz
+      if not slot or slot.key ~= key then slot = { key = key, at = memory.now } end
+      if slot.at >= (memory.now or 0) then return nil, "planning" end
+      slot = nil
+      return { length = (opt.round or 1) * math.sqrt((tx - x) ^ 2 + tz ^ 2), partial = opt.partial or false, points = { { tx, ty, tz } } }
+    end,
     spellbook = function() return {} end, spell_count = function() return 5 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end, combo_points = function() return 0 end,
     roster = function() return { members = members } end, mounted = function() return false end, sight = function() return true end }, { __index = function() return none end })
@@ -67,7 +74,7 @@ local function scene(opt)
       local e = math.abs(-opt.two - x)
       memory.heard["degbel"] = { time = tick / 4, map = MAP, role = "dps", dead = true, z = 0 }
       o.party[2] = { name = "Degbel", guid = ROGUE, online = true, in_view = e < 60, health = 0, max_health = 1249, power = 0, max_power = 100, power_type = 3,
-                     dead = true, distance = e, x = -opt.two, y = 0, z = e < 60 and 0 or nil, level = 32 }
+                     dead = true, distance = opt.up and math.sqrt(e * e + opt.up ^ 2) or e, x = -opt.two, y = 0, z = e < 60 and (opt.up or 0) or nil, level = 32 }
     end
     members = o.party
     if other then
@@ -141,4 +148,32 @@ scene({ off = 26, up = 25.4, speed = 1, round = 5, ticks = 60 })
 expect(has("to Degdan's body") and not has("release", told), "on another floor, the way there a round and safe: gone to as to a far one", table.concat(said, " | "))
 scene({ off = 26, up = 25.4, partial = true, ticks = 300 })
 expect(has("degdan: release", told) and has("told to release"), "on another floor and no way there: told to release after a minute", table.concat(told, " | "))
+scene({ off = 26, up = 25.4, two = 24, speed = 1, round = 1.4, ticks = 60 })
+expect((went[1] == TANK or went[1] == ROGUE) and has("pressed Resurrection", told) and not has("release", told), "two dead above: gone to and raised", tostring(went[1]) .. " " .. table.concat(told, " | "))
+-- The ways, tick by tick (Uther's reading of PR 2126): each verdict once known stays; few plans; walking spoils none.
+for _, moving in ipairs({ false, true }) do
+  local plans, slot, now = 0, nil, 0
+  memory = {}
+  wb.path_from = function(fx, fy, fz, x, y, z)
+    if not slot or math.abs(slot[1] - x) + math.abs(slot[2] - y) + math.abs(slot[3] - z) >= 1 or math.abs(slot[4] - fx) >= 1 then
+      slot = { x, y, z, fx, at = now } plans = plans + 1
+    end
+    if now < slot.at + 3 then return nil, "planning" end
+    slot = nil
+    return { length = 37, partial = false, points = { { x, y, z } } }
+  end
+  local raise, flips, was, known = include("raid/raise"), 0, {}, 0
+  for tick = 1, 40 do
+    now = tick
+    local me = { tick = tick, map = 209, x = moving and math.min(tick, 9) * 0.5 or 0, y = 0, z = 0 }
+    for i, b in ipairs({ { guid = "a", x = 26, y = 0, z = 25.4 }, { guid = "b", x = 24, y = 6, z = 25.4 } }) do
+      local v = raise.cut_off(me, b)
+      if was[i] ~= nil and v ~= was[i] then flips = flips + 1 end
+      if v ~= nil then was[i] = v end
+      if tick == 40 and v == false then known = known + 1 end
+    end
+  end
+  expect(known == 2 and flips == 0 and plans == 2, "two above us" .. (moving and ", we walking" or "") .. ": both known, no verdict turns, two plans", known .. " " .. flips .. " " .. plans)
+end
+wb.path_from = nil
 if bad > 0 then error("failed: " .. bad) end

@@ -35,9 +35,11 @@ end
 -- as long again as the straight line (far_body.lua's own measure of a round), leads up to it. (Degdan's five on the stair
 -- of Zul'Farrak, 1 January 2027, 03:49:39 to 12:58: two dead 25 yards over the priest and 26 beside, 36 on foot and in
 -- sight; "another floor", so never raised, and within our reach, so never told to release. Nine hours.)
+-- nil: not known yet, the way is being asked (body_way.lua): then neither raised nor told to release.
 function M.cut_off(obs, u)
   if not M.other_floor(obs, u) then return false end
-  local way = rawget(wb, "path") and wb.path(u.x, u.y, u.z)
+  local way, why = include("dungeon/body_way").to(obs, u)
+  if not way and why == "planning" then return nil end
   return not (type(way) == "table" and not way.partial and type(way.length) == "number" and
               way.length <= 1.5 * math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 + (u.z - obs.z) ^ 2))
 end
@@ -63,7 +65,9 @@ function M.run(obs, own)
     -- Up again: what was refused on that body does not count for the next.
     if not u.dead and memory.raise_refused then memory.raise_refused[u.guid] = nil end
     if not u.dead and type(memory.raise_near) == "table" then memory.raise_near[u.guid] = nil end
-    if u.dead and not M.cut_off(obs, u) then dead[#dead + 1] = u end
+    -- The one whose raise is under way stays, whatever is asked about it meanwhile.
+    local at = memory.raising == u.guid and type(memory.raised) == "table" and memory.raised[u.guid]
+    if u.dead and (type(at) == "number" and obs.tick >= at and obs.tick - at < 48 or M.cut_off(obs, u) == false) then dead[#dead + 1] = u end
   end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)
