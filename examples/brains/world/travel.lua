@@ -1672,6 +1672,15 @@ local function flight(obs, place)
       end
       local how = walk_on(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
                             { map = from.map, x = from.x, y = from.y, z = from.z }, his and 4 or 10)
+      -- The plan goes by straight lines; a lift's way is measured. No farther on foot to him than to the goal itself: Zagdan
+      -- (62), up the Great Lift on its way to Orgrimmar, 6,649 yd off, went down again for Marshal's Refuge, 1,603 yd off in a
+      -- line and 8,800 to walk (1 Jan 2027, 09:24). Where no way on foot leads to the goal nothing is weighed against it.
+      local round = how == "going" and not no_foot(obs, place) and lifts().chosen(from)
+      if round and round >= M.distance(obs, place) then
+        lifts().leave()
+        grounded(obs, a, string.format("%.0f yd to walk to %s, and the goal is %.0f yd off", round, tostring(from.name), M.distance(obs, place)))
+        return nil
+      end
       if how == "going" then return "going" end
       if how ~= "there" then grounded(obs, a, "no way to " .. tostring(from.name) .. ": " .. tostring(how)) return nil end
       if his then
