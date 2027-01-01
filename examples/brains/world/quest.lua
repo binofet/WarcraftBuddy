@@ -990,6 +990,19 @@ function M.fought(obs, won, foes)
   elseif foes <= 2 then store().nerve = math.min(now, math.max(now * (memory.genes and memory.genes.wary or 0.88), 0.65)) end
 end
 
+local function in_gear()
+  local gear = memory.errands or {}
+  return gear.broken and 0.6 or gear.ragged and 0.7 or 1      -- A broken weapon hits like a fist.
+end
+
+-- Whole and alone, not even the weakest that still gives experience (the highest grey level is known: M.graze). In cloth
+-- at level 1 a nerve under 0.67, else under 0.53: a creature of its own level counts 1 (weight), and none is weaker.
+-- For first_walk.lua.
+function M.dares_nothing(obs)
+  local low = math.max(obs.level > 5 and obs.level - 4 - math.floor(obs.level / 10) or 1, 1)
+  return (CLOTH[obs.class] and 1.5 or 1.9) * in_gear() * nerve(obs) < weight(obs, { level = low })
+end
+
 local function strength(obs)
   local can = CLOTH[obs.class] and 1.5 or 1.9
   for _, m in ipairs(obs.party) do
@@ -997,8 +1010,7 @@ local function strength(obs)
   end
   local fit = obs.health / math.max(obs.max_health, 1)
   if obs.power_type == 0 then fit = math.min(fit, 0.4 + obs.power / math.max(obs.max_power, 1)) end
-  local gear = memory.errands or {}
-  if gear.broken then can = can * 0.6 elseif gear.ragged then can = can * 0.7 end    -- A broken weapon hits like a fist.
+  can = can * in_gear()
   can = can * nerve(obs)
   -- Resurrection Sickness: three quarters of everything gone for minutes. Only
   -- what is far below us (Elnbel died two minutes after its healer).
@@ -3080,6 +3092,9 @@ end
 
 -- Come to a place for its quests (quest_places.lua): to each giver known there who has not been asked.
 function M.look_round(obs, go) return talk(obs) or offered(obs, go) end
+
+-- Only what those in sight have for us or take from us: on a walk that is not to be left (first_walk.lua).
+function M.talk(obs) return talk(obs) end
 
 -- A finished quest whose taker is near goes before errands: what it pays often
 -- pays the repair. Once begun it is seen through; one refused there is no hurry.
