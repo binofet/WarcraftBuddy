@@ -395,7 +395,7 @@ class World:
             s, by, own = self.scene, {}, []
             try:
                 dressed = self.wardrobe().creature(*looks[1:]) if looks[0] == "creature" else self.wardrobe().dress(looks[1], dict(looks[2]), *looks[3:])
-                parts = dressed["parts"]
+                parts, self.places = dressed["parts"], dressed.get("places", {})
             except (FileNotFoundError, ValueError, KeyError, IndexError, struct.error) as e:
                 return self.lacks(c["character"], f"not dressed: {e!r}")
             if not parts:                       # some are there for the realm only

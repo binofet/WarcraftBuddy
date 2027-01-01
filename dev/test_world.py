@@ -6,7 +6,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent / 'tools'
 sys.path[:0] = [str(TOOLS / 'world'), str(TOOLS / 'portraits')]
-import formats, gltf, light, live, world
+import effects, formats, gltf, light, live, world
 from formats import MIDDLE, SQUARE, STEP
 
 near = lambda a, b, by=1e-3: all(abs(x - y) <= by for x, y in zip(a, b))
@@ -191,6 +191,9 @@ def check_live():
     v.take(batch(10, (live.CAST, 2, struct.pack('<2BH2I', 0, 0, 0, 133, 3000)), (live.CAST, 2, struct.pack('<2BH2I', 1, 0, 0, 9, 0)))); assert bor.casting == (133, 8000) and bor.acts == [('spell', 9)]
     v.take(batch(11, (live.CAST, 2, struct.pack('<2BH2I', 1, 0, 0, 133, 0)), (live.COMBAT, 2, struct.pack('<4BQ3I', 0, 16, 0, 1, 1, 0, 5, 0)), (live.COMBAT, 2, struct.pack('<4BQ3I', 1, 0, 0, 4, 1, 133, 5, 0))))
     assert bor.casting is None and bor.acts[1:] == [('spell', 133), ('blow', True)]
+    v.take(batch(12, (live.COMBAT, 2, struct.pack('<4BQ3I', 1, 0, 0, 4, 2, 133, 5, 0)), (live.COMBAT, 2, struct.pack('<4BQ3I', 1, 2, 0, 4, 2, 133, 5, 0)), (live.COMBAT, 2, struct.pack('<4BQ3I', 1, 0, 7, 4, 2, 133, 5, 0)),
+                     (live.AURAS, 2, struct.pack('<2H', 2, 0) + b''.join(struct.pack('<4BIQ2I', 0, 0, 1, 9, n, 1, 0, 0) for n in (17, 139)))))
+    assert bor.acts[3:] == [('struck', 133)] and bor.auras == {17, 139}         # no tick, and nothing that was resisted
     # a creature that has arrived looks at its target, wherever that goes; one that is stunned, dead or without a target stays as it is
     v = live.View(); foe = lambda at, *more: bytes([live.CREATURE]) + being(at, {live.HEALTH: 9, live.TARGET: 1, live.TARGET + 1: 0, **dict(more)}, way if more == ((9, 9),) else None)[1:]
     v.take(batch(7, (live.ENTITY, 1, being((10, 9, 0), {})), (live.ENTITY, 2, foe((0, 0, 0), (9, 9))), (live.ENTITY, 3, foe((10, 0, 0), (live.FLAGS, live.STUNNED))),
@@ -392,7 +395,7 @@ def check_acts():
     b.fields[live.FLAGS] = 0; assert news(2300) == [] and news(3250) == [('stand', 'round', 1)]                                                 # the blow first, then it stands easy
     b.casting = (1, 5000); assert news(3300) == [('readyspellomni', 'round', 1)]
     b.casting = None; assert news(4800, ('spell', 1)) == [('stand', 'round', 1), ('spellcastdirected', 'once', 1)] and news(4850, ('spell', 3)) == [('attackbow', 'once', 1)] and news(4900, ('spell', 5)) == []
-    b.fields[acts.CHANNELS] = 2; assert news(6000) == [('readyspellomni', 'round', 1)]; del b.fields[acts.CHANNELS]
+    b.fields[live.CHANNELS] = 2; assert news(6000) == [('readyspellomni', 'round', 1)]; del b.fields[live.CHANNELS]
     b.fields[live.HEALTH] = 0; assert news(6100) == [('death', 'stay', 1)] and d.later(6600)['from'] == .5
     b.fields[live.HEALTH] = 1; assert news(7000) == [('stand', 'round', 1)]
     late = acts.Doing(spells, clips, {}, 1); b.fields[live.HEALTH] = 0; b.acts = []; assert late.news(b, has, 0) == [{'clip': 'death', 'play': 'stay', 'rate': 1, 'from': 1}]     # has long been dead
@@ -428,6 +431,70 @@ def check_bones():
     sys.modules.pop('dress', None)
 
 
+def spark_model():
+    """An effect: one emitter on a still bone, ten particles a second for the first half of its second, each there for half a second."""
+    m = bytearray(0x130)
+    def put(data): at = len(m); m.extend(data); return at
+    def many(at, n, data): struct.pack_into('<II', m, at, n, put(data))
+    def track(form, *keys):                                                     # (time, value), or nothing
+        t, v = (put(b''.join(struct.pack('<' + k, *x) for x in xs)) for k, xs in (('I', [(k[0],) for k in keys]), (form, [k[1] for k in keys])))
+        return struct.pack('<HhIIII', 1, -1, 1, put(struct.pack('<II', len(keys), t)), 1, put(struct.pack('<II', len(keys), v)))
+    one = lambda v: track('f', (0, (v,)))
+    def steps(form, *values):
+        return struct.pack('<4I', len(values), put(b''.join(struct.pack('<h', round(32767 * k / max(1, len(values) - 1))) for k in range(len(values)))), len(values), put(b''.join(struct.pack('<' + form, *v) for v in values)))
+    many(0x1C, 1, struct.pack('<HHIfI', 0, 0, 1000, 0, 0x20) + bytes(44) + struct.pack('<hH', -1, 0))
+    none = struct.pack('<Hh4I', 0, -1, 0, 0, 0, 0)
+    many(0x2C, 1, struct.pack('<iIhHI', -1, 0, -1, 0, 0) + none * 3 + bytes(12))
+    name = put(b'fire.blp\0'); many(0x50, 1, struct.pack('<4I', 0, 0, 9, name))
+    e = struct.pack('<iI3fhH', 0, 0x10, 1, 0, 2, 0, 0) + bytes(16) + struct.pack('<BBHBBHHH', 4, 1, 0, 0, 0, 0, 2, 2)
+    e += one(3) + one(0) + one(0) + one(0) + one(4) + one(.5) + bytes(4) + track('f', (0, (10,)), (499, (10,)), (500, (0,))) + bytes(4) + one(0) + one(0) + one(0)
+    e += steps('3f', (255, 0, 0), (0, 0, 255)) + steps('H', (32767,), (0,)) + steps('2f', (1, 1), (3, 3)) + bytes(8) + steps('H', (0,), (3,)) + bytes(16) + bytes(60) + bytes(48) + none
+    assert len(e) == effects.EMITTER, len(e)
+    many(0x128, 1, e)
+    return bytes(m)
+
+
+def check_effects():
+    """An effect's file, which of them a spell shows, and what is told of it."""
+    from PIL import Image
+    class Tables:
+        """Spell 1 is thrown and strikes, 2 lasts on somebody, 3 lies on the ground."""
+        def raw(self, table): return [(k, 0, k, 0, struct.unpack('<I', struct.pack('<f', k / 2))[0]) for k in range(1, 9)], lambda at: f'Spells\\{at}.mdx'
+        def row(self, table, k):
+            if table == 'Spell':
+                if k not in (1, 2, 3): raise ValueError
+                return [{effects.VISUAL: k, effects.SPEED: struct.unpack('<I', struct.pack('<f', 10))[0] if k == 1 else 0}.get(at, 0) for at in range(140)], None
+            if table == 'SpellVisual': return [{1: {1: 11, 2: 12, 3: 13, 7: 1, 8: 5}, 2: {4: 14}, 3: {25: 15}}[k].get(at, 0) for at in range(32)], None
+            return [{11: {6: 1, 7: 1}, 12: {7: 2}, 13: {4: 3}, 14: {5: 4, 3: effects.NOTHING}, 15: {14: 6}}[k].get(at, 0) for at in range(38)], None
+        def read(self, name): return spark_model() if name.endswith('.m2') else b''
+        def has(self, name): return True
+        def image(self, name): return Image.new('RGBA', (256, 256), (255, 255, 255, 128))
+    s, seconds, many = effects.make(Tables(), 'x', False)
+    doc = opened(s.bytes()); m, = doc['materials']; e, = m['extras']['emitters']
+    assert 4 <= many <= 6 and 1 <= seconds < 1.1 and doc['accessors'][0]['count'] == 4 * many and doc['asset']['extras'] == {'effect': 'x'}
+    assert e['add'] and e['tiles'] == [2, 2] and e['fall'] == 4 and not e['stays'] and e['tail'] == 0 and len(e['steps']) == effects.STEPS and e['steps'][0] == [1, 0, 0, 1, 1, 0] and e['steps'][-1] == [0, 0, 1, 0, 3, 3]
+    assert set(doc['meshes'][0]['primitives'][0]['attributes']) == {'POSITION', 'TEXCOORD_0', '_SPEED', '_SPAN'} and doc['accessors'][0]['min'] == [1, 0, 2]
+    assert near(formats.turned(doc['nodes'][0]['rotation'], (1, 2, 3)), (1, 3, -2))                         # lies as every other file does
+    assert effects.make(Tables(), 'x', False)[0].bytes() == s.bytes()
+    v = effects.Visuals(Tables())
+    assert v.of(1, effects.READY) == [('Spells\\1', .5, 'left hand'), ('Spells\\1', .5, 'right hand')] and v.of(9, effects.CAST) == [] and v.ground(3) == [('Spells\\6', 3, 'base')] and v.ground(1) == []
+    assert v.flies(1) == ('Spells\\5', 2.5, 10) and v.flies(2) is None
+    said, ready = [], True
+    sparks = effects.Sparks(v, lambda model, again: (model[-1] + 'r' * again, 1) if ready else None, said.append)
+    ana, bor, fire = live.Being(live.PLAYER), live.Being(live.CREATURE), live.Being(effects.OBJECT)
+    ana.at, bor.at, fire.at, fire.fields, ana.fields = (0, 0, 0), (20, 0, 0), (5, 5, 0), {effects.GROUND_SPELL: 3}, {live.TARGET: 2}
+    who = {1: ana, 2: bor}; figures = {1: {'right hand': [1, 0, 1]}, 2: {}}
+    def news(now): said.clear(); sparks.news(now, who, figures); ana.acts, bor.acts = [], []; return [l.get('file', l.get('over')) for l in said]
+    ana.casting = 1, 1000
+    assert news(0) == ['1r', '1r'] and said[1]['on'] == 1 and said[1]['place'] == [1, 0, 1] and said[0]['place'] == (0, 0, 0) and news(50) == []
+    first = [1, 2]; ana.casting = None; ana.acts = [('spell', 1)]
+    assert news(100) == ['2', '5r', *first] and said[1]['at'] == (1, 0, 1) and said[1]['to'] == (20, 0, 1) and said[1]['ms'] == 1900          # goes off, flies there, and the hands are bare again
+    bor.acts = [('struck', 1)]; bor.auras = frozenset((2, 99)); who[3] = fire
+    assert news(2000) == ['3', '4r', '6r'] and said[0]['on'] == 2 and said[2]['at'] == (5, 5, 0)
+    del who[3], figures[2]; assert len(news(3000)) == 2 and not sparks.on                                     # who leaves takes it along
+    figures[2] = {}; ready = False; assert news(4000) == []; ready = True; assert news(4050) == ['4r']         # one whose file is still being made comes as soon as it is there
+
+
 def check_refusals():
     run = lambda *a: subprocess.run([sys.executable, '-B', TOOLS / 'world/world.py', *a], capture_output=True, text=True)
     r = run('--map', '0', '--at', '-1,2,3', '--out', str(TOOLS / 'x.glb'))
@@ -437,7 +504,7 @@ def check_refusals():
 
 def main():
     import tempfile
-    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_acts, check_refusals): check()
+    for check in (check_ground, check_paint, check_places, check_water, check_old_water, check_rooms, check_walking, check_live, check_light, check_acts, check_effects, check_refusals): check()
     try: import PIL
     except ImportError: print('world: no Pillow here, the whole scene is not checked')
     else:

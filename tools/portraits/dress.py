@@ -32,6 +32,8 @@ WEAPON = 2                                      # its class in Item.dbc
 NOTHING = (0, 0, 0), (0, 0, 0, 1), (1, 1, 1)     # a bone that is not moved, turned or stretched
 RIGHT_FINGERS, LEFT_FINGERS = range(8, 13), range(13, 18)               # a model's key bones
 AT_SHIELD, AT_RIGHT, AT_LEFT, AT_SHOULDERS, AT_HEAD = 0, 1, 2, (6, 5), 11      # a model's attachments; the shoulders left, right
+SPELLS_AT = {"head": (20, 11), "chest": (34, 15), "left hand": (21, 2), "right hand": (22, 1), "breath": (17, 20)}      # where spells are seen on one, and where else if there is no such place
+CASTING = "readyspellomni"                      # the movement the hands are taken from: mostly it is then that something is seen on them
 SAME = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
 
 
@@ -72,11 +74,34 @@ class Pose:
             k = (x * x + y * y + z * z + w * w) ** .5 or 1
             x, y, z, w = x / k, y / k, z / k, w / k
             self.own.append((parent if 0 <= parent < i else None, p, (d, (x, y, z, w), s), None if held else o))
-            r = [[(1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y - z * w) * s[1], 2 * (x * z + y * w) * s[2]],
-                 [2 * (x * y + z * w) * s[0], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z - x * w) * s[2]],
-                 [2 * (x * z - y * w) * s[0], 2 * (y * z + x * w) * s[1], (1 - 2 * (x * x + y * y)) * s[2]]]
-            own = [[*row, a + b - row[0] * p[0] - row[1] * p[1] - row[2] * p[2]] for row, a, b in zip(r, p, d)]
+            own = self.matrix(p, d, (x, y, z, w), s)
             self.bones.append(after(self.bones[parent], own) if 0 <= parent < i else own)
+
+    @staticmethod
+    def matrix(p, d, turn, s):
+        """A bone moved by d, turned and stretched about its place p."""
+        k = sum(c * c for c in turn) ** .5 or 1
+        x, y, z, w = (c / k for c in turn)
+        r = [[(1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y - z * w) * s[1], 2 * (x * z + y * w) * s[2]],
+             [2 * (x * y + z * w) * s[0], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z - x * w) * s[2]],
+             [2 * (x * z - y * w) * s[0], 2 * (y * z + x * w) * s[1], (1 - 2 * (x * x + y * y)) * s[2]]]
+        return [[*row, a + b - row[0] * p[0] - row[1] * p[1] - row[2] * p[2]] for row, a, b in zip(r, p, d)]
+
+    def where(self, kind, clip=None):
+        """Where on the model a thing of this kind is, as it stands or in the middle of a movement; None where the model has no such place."""
+        if not (there := self.place(kind)):
+            return None
+        bone, at = there
+        whole = self.bones[bone]
+        if clip in self.clips:
+            which, seconds, _ = self.clips[clip]
+            whole = SAME
+            while bone is not None:
+                bone, p, rest, o = self.own[bone][0], *self.own[bone][1:]
+                if o is not None:
+                    rest = [self.moves.at(track, seconds * 500, none) for track, none in zip(self.tracks(o, which), NOTHING)]
+                whole = after(self.matrix(p, *rest), whole)
+        return [round(sum(r[c] * at[c] for c in range(3)) + r[3], 3) for r in whole]
 
     def tracks(self, bone, which):
         """How a bone is moved, turned and stretched in one of the model's movements. bone: where it is in the file."""
@@ -335,4 +360,9 @@ class Wardrobe:
             if text(info[1]):
                 fasten("shield" if slot == SHIELD else "weapon", "Shield" if slot == SHIELD else "Weapon", stem(text(info[1])), text(info[3]),
                        AT_SHIELD if slot == SHIELD else AT_RIGHT if place == "main_hand" else AT_LEFT)
-        return {"parts": out, "head": [r[3] for r in pose.hook(AT_HEAD) or SAME], **({"rig": rig} if rig else {})}
+        places = {}
+        for name, kinds in SPELLS_AT.items():
+            there = [w for k in kinds if (w := pose.where(k, CASTING if "hand" in name else None))]
+            if there:
+                places[name] = there[0]
+        return {"parts": out, "head": [r[3] for r in pose.hook(AT_HEAD) or SAME], "places": places, **({"rig": rig} if rig else {})}
