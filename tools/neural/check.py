@@ -252,6 +252,13 @@ with tempfile.TemporaryDirectory() as folder:
     f = np.concatenate([frame(1), frame(2)])
     plain = serve.Adviser(policy, sys.argv[1], device="cpu").advise(f)
     assert all(spell for spell, _, _ in plain), plain
+    # With quiet, the net's own answer "nothing is pressed now" counts: likelier than its choice, and no advice goes out.
+    hushed = serve.Adviser(policy, sys.argv[1], device="cpu", quiet=True)
+    inner = hushed.net
+    for shift, want in ((-50.0, plain), (50.0, [(0, 0, 0.0)] * 2)):
+        hushed.net = lambda x, shift=shift: (lambda b, t: (b + shift * torch.nn.functional.one_hot(torch.tensor(0), b.shape[1]), t))(*inner(x))
+        assert hushed.advise(f) == want, (shift, hushed.advise(f))
+    assert hushed.silent == 2 and hushed.withheld == 0
     torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=2.0), head)    # Never sure enough.
     lenient = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
     assert lenient.advise(f) == plain and lenient.withheld == 0
