@@ -156,7 +156,10 @@ function M.run(obs, group)
     if not g.entry then if obs.moving then wb.stop() end return true end      -- who gets it stands and waits
     local u
     for _, v in ipairs(obs.units) do if v.guid == with then u = v end end
-    if not u then return false end
+    -- Of a crowd the units are the nearest twenty-four only: six yards off and not among them, a healthstone waited
+    -- ninety seconds and was given up (1 Jan 2027, 07:41). The roster has us all.
+    u = u or include("raid/allies").find(obs, with)
+    if not u or not u.distance then return false end
     if u.distance > 7 then if not obs.moving then wb.approach(with, 3) end return true end
     if obs.moving then wb.stop() return true end
     if not g.asked or obs.tick - g.asked > 40 then g.asked = obs.tick wb.trade_ask(with) end
