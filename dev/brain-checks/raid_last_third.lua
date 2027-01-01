@@ -23,8 +23,11 @@ late.look({ tick = 900 }, s, 0.3)
 expect(memory.burn_until == 1080, "at the next try again", memory.burn_until)
 late.look({ tick = 901 }, nil, 1)
 expect(wb.cooldown(1) == 0, "he is gone: free")
-expect(late.wearer({ { name = "b", class = 3 }, { name = "a", class = 3, dead = true }, { name = "0", class = 8 } }) == "b", "one living hunter wears the aspect")
+expect(late.wearer({ { name = "b", class = 3 }, { name = "C", class = 3 }, { name = "A", class = 3, dead = true }, { name = "0", class = 8 } }) == "b", "one living hunter wears the aspect")
 local ring = include("raid/ring")
+local who = ring.list({ { name = "Malmir", class = 5 }, { name = "Maltok", class = 8 }, { name = "Ventok", class = 4 }, { name = "Maldan", class = 1 } }, "malsyn", 9,
+  { "maldan", "malmir", "maltok", "malsyn", "ventok", "venmir" }, { maldan = "tank", malmir = "healer", venmir = "healer" }, { [1] = true, [4] = true })
+expect(#who == 3 and who[2].name == "maltok" and who[3].name == "malsyn", "the roster's capital letters are ours", #who)
 local all = {}
 for i = 1, 24 do all[i] = { name = "p" .. i, healer = i <= 9 } end
 local b, apart = { guid = "h", x = 0, y = 0, z = 5 }, { healers = 20, others = 32 }

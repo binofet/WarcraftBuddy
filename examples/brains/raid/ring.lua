@@ -9,6 +9,18 @@
 -- A wall where the place should be: after a walk that did not get there the place is drawn in by a quarter.
 local M = {}
 
+-- Who stands on the rings, in the order of `members`: `people` as the roster gives them, with a capital letter where our
+-- lists have none (second try, 1 Jan 2027: each found itself alone on the ring and all 25 stood on its first place).
+function M.list(people, me, class, members, role, melee)
+  local of, all = { [me] = class }, {}
+  for _, m in ipairs(people) do if m.name then of[string.lower(m.name)] = m.class end end
+  for _, name in ipairs(members) do
+    local r, k = role[name], of[name]
+    if k and (r == "healer" or r ~= "tank" and not melee[k] and k ~= 2) then all[#all + 1] = { name = name, healer = r == "healer" } end
+  end
+  return all
+end
+
 function M.spot(all, me, boss, apart, part)
   local healer
   for _, m in ipairs(all) do if m.name == me then healer = m.healer and true or false end end
