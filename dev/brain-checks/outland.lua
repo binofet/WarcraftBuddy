@@ -218,6 +218,19 @@ run(400)
 expect(#dropped == 1 and dropped[1] == 5, "a full log: the lowest goes, one only", table.concat(dropped, ","))
 expect(o.map == 530, "and on", o.map)
 
+-- A log full of finished ones whose takers were never reached: the lowest of them goes.
+start("alliance", 61, 0, -11004, -3300) kept = { outland = true }
+for i = 1, quest.LOG_FULL do o.quests[i] = { id = i, complete = true, objectives = {} } end
+wb.quest_drop = function(id) dropped[#dropped + 1] = id table.remove(o.quests, holds(id)) end
+run(400)
+expect(#dropped == 1 and dropped[1] == 5 and o.map == 530, "a log full of finished ones: the lowest goes, and on", table.concat(dropped, ",") .. " " .. o.map)
+-- Kept away from a town that players hold: no reason to stay on its land.
+start("alliance", 62, 0, 2747, -5406) kept = { outland = true }
+memory.life.leave = { till = 1000 + 14400, map = 0, from = "Innkeeper Anderson" }
+expect(include("over_sea").free(o) == false, "a leave is on: no sea trip")
+run(20)
+expect(out.on() and not memory.life.leave, "but to Outland, and the leave is over", table.concat(said, " | "))
+
 -- What goes wrong.
 start("alliance", 61, 0, -11004, -3300) kept = { outland = true } given = false
 run(400)

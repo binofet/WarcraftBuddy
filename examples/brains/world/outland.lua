@@ -108,15 +108,18 @@ local function better_here(obs, us)
   return here > there and include("quest_places").best(obs) ~= nil, there, here
 end
 
-local function lowest(obs)          -- what is left behind unfinished gives its place in the log to the first quest
+-- What is left behind gives its place in the log to the first quest: the lowest unfinished one. With none such, the lowest
+-- of the finished: Ardfay, 61, had held eleven whose takers it never got to, and could not set out (1 Jan 2027).
+local function lowest(obs, finished)
   local pick, low
   for _, q in ipairs(obs.quests) do
-    if not q.complete and not include("company").keeps(obs, q.id) then
+    if (q.complete or false) == (finished or false) and not include("company").keeps(obs, q.id) then
       local facts = wb.quest and wb.quest(q.id)
       local level = facts and facts.level or 0
       if not low or level < low then pick, low = q.id, level end
     end
   end
+  if not pick and not finished then return lowest(obs, true) end
   return pick
 end
 local function full(obs) return #obs.quests >= quest.LOG_FULL end
@@ -133,7 +136,7 @@ local function begins(obs)
     s.stage, s.deaths = "stair", memory.stats and memory.stats.deaths or 0
     return true
   end
-  if obs.map ~= 0 and obs.map ~= 1 or not include("over_sea").free(obs) or memory.life and memory.life.ride then return false end
+  if obs.map ~= 0 and obs.map ~= 1 or not include("over_sea").free(obs, true) or memory.life and memory.life.ride then return false end
   -- (A ship that could not be reached rests longer than we do: no try before it can be one.)
   if (obs.map ~= 0 or ride.other_land(PORTAL, obs)) and ride.resting(obs) then return false end
   local goal = type(memory.quest) == "table" and memory.quest.goal
@@ -142,6 +145,8 @@ local function begins(obs)
   local better, there, here = better_here(obs, us)
   if better then return false end
   memory.outland = { word = s.word, read = s.read, rest = r, looked = obs.tick, stage = "road", deaths = memory.stats and memory.stats.deaths or 0 }
+  -- (Tolmir, 62, kept away from Southshore, held still by players, an hour at a time, and so never set out.)
+  if type(memory.life) == "table" then memory.life.leave = nil end
   wb.log(string.format("to Outland by the Dark Portal: %d quests for one of %d at %s, %d in the best town here", there, obs.level, us.hub.name, here))
   return true
 end
