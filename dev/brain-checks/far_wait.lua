@@ -85,6 +85,11 @@ expect(first and first > 480 and first < 560, "creeping nearer, two yards in for
 -- On a winding way, nearer for five seconds and as far again for five: waited for all the while it gains on the whole.
 run(function() return "Degmir" end, 900, nil, function(tick) local s = tick % 40 return 605 - math.floor(tick / 40) * 10 - (s < 20 and s or 40 - s) end)
 expect(first == nil, "by a winding way, walking: waited for", tostring(first))
+-- Two on their way side by side, the farther one by turns: waited for (Uther's reading of PR 2132).
+for _, turn in ipairs({ 1, 2, 3, 5 }) do
+  run(function(tick) return math.floor(tick / turn) % 2 == 0 and "Degmir" or "Degzan" end, 900, nil, function(tick) return 905 - tick end)
+  expect(first == nil, "two on their way, the farther one by turns of " .. turn .. ": waited for", tostring(first))
+end
 -- Alone, the four 311 yards off and not coming (Ouldan, the Slave Pens, 2026-12-26 14:06:41):
 -- by a whole way nobody watches, or not at all, and then all of us out.
 local function far_off() return 311 end
