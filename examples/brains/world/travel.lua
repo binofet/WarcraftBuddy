@@ -1734,9 +1734,8 @@ end
 -- every way by the map ended 30 yd over her.
 -- Water too: `dive` are the bends between the ends, swum straight from one to
 -- the next, in that order on the way in. `reach`: what lies behind it lies
--- within this of its inner end, where GAP_REACH is too short. `trial`: nobody
--- has been through yet; only a dungeon's five is led there (gaps.lua), until
--- one has, both ways.
+-- within this of its inner end, where GAP_REACH is too short. Only a dungeon's
+-- five is led through water (gaps.lua): what lies behind is no place for one alone.
 local GAPS = {
   { name = "the stairs of Stormwind Keep", map = 0,
     out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
@@ -1748,11 +1747,12 @@ local GAPS = {
   -- The stairs in the tower of the Temple of Atal'Hakkar go down into water, at -41.4; at their foot a flooded passage
   -- leads under the wall into the hall, and from there the map has a whole way to the portal (-10175 -3995, 258 yd from
   -- the inner end as the crow flies). The bends by the building's own walls: each leg clear both ways, 0.7 yd to every side.
-  { name = "the flooded stairs of the Temple of Atal'Hakkar", map = 0, trial = true, reach = 270,
+  { name = "the flooded stairs of the Temple of Atal'Hakkar", map = 0, reach = 270,
     -- (Not -10405 -3835: a ledge of the building lies over the water there, at -39. Ragdan stood on it, 1 Jan 2027 10:03:45:
     -- "a wall is in the way". From here the first bend is clear from every height from -39 down, a yard and a half round about.)
     out = { x = -10408.5, y = -3833.6, z = -41.1 }, into = { x = -10375, y = -3840, z = -41.1 },
-    dive = { { x = -10400, y = -3837, z = -47 }, { x = -10382, y = -3840, z = -47 } } },
+    dive = { { x = -10400, y = -3837, z = -47 }, { x = -10382, y = -3840, z = -47 } },
+    walked = "Ragdan's five, 1 Jan 2027, in 10:19:20 to 10:20:52 and out 12:35:58 to 12:40:31" },
 }
 M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
 local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
@@ -1787,12 +1787,12 @@ end
 
 -- The gap between us and `place`, and whether we go in or out; false when
 -- there is none; nil while the planner works.
-function M.gap_to(obs, place, trial)      -- trial: those nobody has been through yet as well
-  if not (wb.step and wb.path and wb.path_from) or obs.ghost and not trial or (place.map and place.map ~= obs.map) then return false end
+function M.gap_to(obs, place, five)      -- five: a dungeon's, and through water too
+  if not (wb.step and wb.path and wb.path_from) or obs.ghost and not five or (place.map and place.map ~= obs.map) then return false end
   local s = state()
   for _, gap in ipairs(GAPS) do
     local rest = type(s.gap_rest) == "table" and s.gap_rest[gap.name]
-    if gap.map == obs.map and (trial or not gap.trial) and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
+    if gap.map == obs.map and (five or not gap.dive) and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
       local there = behind(obs, s, gap, place)
       if there == nil then return nil end
       local here = behind(obs, s, gap, obs, true)
