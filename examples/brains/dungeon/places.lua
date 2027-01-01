@@ -14,6 +14,12 @@ function M.bosses(here)
   return n
 end
 
+-- A run's worth of drink. By its bosses, not its stops: the Sunken Temple's 40 stops asked for 420 each, 21 places in
+-- the bags, and the thirstiest of its first run drank 12. (Drinks a run, by the "drinking" lines of Ragdan's, Degdan's and
+-- Guxdan's logs, 218 runs of twenty pulls and more up to 1 January 2027: 86 at most, Ragsyn in Maraudon, where this is 100;
+-- in Zul'Farrak 58, where it is 110.)
+function M.drinks(here) return 20 + 10 * M.bosses(here) end
+
 -- Each tick, of each of us. How many places to have, while outside; and the line when
 -- we come in with fewer. A ghost coming back to its body comes in for another reason.
 function M.step(obs, here)

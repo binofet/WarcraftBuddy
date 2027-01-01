@@ -645,9 +645,15 @@ local function slots_short(obs)
   return obs.free_slots < n
 end
 
+-- What else may go while M.places (below) are not free: surplus.lua, room.
+local function for_room(obs)
+  if M.keep_all or not M.places or type(obs.free_slots) ~= "number" or obs.free_slots >= M.places then return {} end
+  return include("surplus").room(holdings(obs), obs, M.run_drinks or 40, M.drink, protect.prize, M.gems_stay)
+end
+
 local function goods(obs)
   if M.keep_all then return nil end
-  local first = for_sale(obs)[1] or include("bags").spare(holdings(obs))   -- a bag we have no place for
+  local first = for_sale(obs)[1] or include("bags").spare(holdings(obs)) or for_room(obs)[1]   -- (spare: a bag we have no place for)
   if first or not slots_short(obs) then return first end
   return include("surplus").drinks(holdings(obs), M.run_drinks or 40, M.drink)[1]
 end
@@ -669,12 +675,12 @@ end
 -- Too few places to begin a run with, and a smith who can mend that. M.places (party.lua,
 -- outside the door): as many as the dungeon has bosses; else four. Only where what he buys
 -- brings us to it, or to the four (dga 2026-12-25 02:21:53: Degzan at three free four
--- minutes after a full round, the rest water, food and gems we keep; a town was asked for
+-- minutes after a full round, the rest water and food we keep; a town was asked for
 -- again). A raid's five sells nothing: no round for it.
 local function room_short(obs)
   local free = obs.free_slots
   if M.keep_all or type(free) ~= "number" or free >= (M.places or 4) then return false end
-  local sell = #for_sale(obs)
+  local sell = #for_sale(obs) + #for_room(obs)
   return sell > 0 and (free + sell >= (M.places or 4) or free < 4 and free + sell >= 4)
 end
 

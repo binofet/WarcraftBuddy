@@ -55,8 +55,8 @@ if party and not memory.instance and wb.kept then
 end
 if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
--- A run's worth of drink for a mana user: more stops, more rests.
-if here then camp.run_drinks = 20 + 10 * #here.stops end
+-- A run's worth of drink for a mana user: more bosses, more rests.
+if here then camp.run_drinks = include("places").drinks(here) end
 camp.keep_all = party ~= nil and party.raid == true   -- the raid's fives: their gear and goods stay as the raid left them
 camp.tank = leading   -- the leader is the tank: its best arms are not sold (arms.lua)
 if camp.keep_all then memory.gear_kept = true end   -- and combat.lua's own dressing (raid/raid.lua sets the same)
@@ -886,7 +886,7 @@ end
 local function set_instance(key, ordered)
   memory.ordered = ordered and key or nil
   memory.instance, party.instance, here = key, key, data.instances[key]
-  camp.run_drinks = 20 + 10 * #here.stops
+  camp.run_drinks = include("places").drinks(here)
   memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
   memory.run.done, memory.phase = true, "travel"
   memory.unreachable, memory.nopath, memory.stranded = nil, nil, nil
@@ -9542,6 +9542,7 @@ function decide(obs)
   -- five, a quest open, and nobody opened him.)
   camp.stops = here and here.stops or nil
   camp.places = here and not party.escort and include("places").step(obs, here) or nil   -- outside: as many free as bosses
+  camp.gems_stay = party.once and true or nil   -- residents met for one run: their crafts' own
   if camp.stops and not party.raid then include("room").body(obs, camp.holdings(obs), camp.drink, camp.run_drinks or 40, camp.boss) end   -- a place free to open a boss's body with; a raid's five makes room only for a blue, just below
   if here then include("boss_body").look(obs, here) end   -- who opens a boss's body, and why nobody
   if here and not leading then include("boss_body").tell(obs, party[1]) end
@@ -10544,7 +10545,7 @@ function on_input(text)
     party, leading, here = five, five[1] == me, data.instances[five.instance]
     camp.tank = leading   -- as at the load above, which knew no party yet: a chance five's tank was none for the shops, its spare shield and sword goods
     memory.heard, memory.stop, memory.run, memory.phase = {}, 1, { n = 0 }, nil
-    camp.run_drinks = 20 + 10 * #here.stops
+    camp.run_drinks = include("places").drinks(here)
     wb.log("DG party by word: " .. table.concat(five, " ") .. ", " .. five.instance .. (leading and "; we lead" or ""))
     return
   end
