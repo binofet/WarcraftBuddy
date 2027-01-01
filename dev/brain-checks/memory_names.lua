@@ -6,6 +6,7 @@
 -- the kind of value all of them keep in it. Better: a name of the file's own.
 -- Not seen: memory[key], and a write through another name for memory.
 local SHARED = {
+  unsaddled = true,   -- class, saddle: a tick, no mount called for thirty seconds after it
   avoid = { "by guid, the tick until which it is passed over", "class", "dungeon/held_back" },
   changed = { "true, a tick, or a guid to mark; nil", "dungeon/asleep", "dungeon/hold", "dungeon/party" },
   charmed = { "guid; nil", "dungeon/hold", "dungeon/party" },

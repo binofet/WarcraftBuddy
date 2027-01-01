@@ -6287,7 +6287,7 @@ local function to_far(obs, why, sure)
     elseif fw.name ~= far then
       fw.name, fw.said, fw.zi = far, nil, nil
     end
-    if obs.tick - fw.seen > 4 then fw.sent = nil end      -- something else in between: our walk may be another's again
+    if obs.tick - (fw.seen or obs.tick) > 4 then fw.sent = nil end      -- something else in between: our walk may be another's again
     fw.seen = obs.tick
     local m = member(obs, far)
     -- Out of sight they have no height in the frames: the one they last
