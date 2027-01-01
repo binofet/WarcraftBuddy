@@ -383,8 +383,8 @@ local function in_hand(obs)           -- of ours, those given or taken over here
   for _, held in ipairs(obs.quests or {}) do
     local here = false
     for _, who in ipairs(not held.failed and wb.quest_givers and wb.quest_givers(held.id) or {}) do
-      local p = ((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 1) or {})[1]
-      here = here or p ~= nil and p.map == 530 and land(530, p.y) == 3
+      local p = ((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 1) or {})[1]      -- on the map we stand on only
+      here = here or p ~= nil and land(530, p.y) == 3
     end
     if here then n = n + 1 end
   end
