@@ -6912,6 +6912,9 @@ function decide(obs)
     end
   end
   if include("raid/healthstone").eat(obs) then return end
+  -- A plague outlives him who gave it: the fight over, its bearers came back among us and it took ten in twenty
+  -- seconds (26557, 223,000 in all; the Temple's first Defender, 1 Jan 2027, 08:06:35). So apart after the fight too.
+  if #foes == 0 and not (obs.dead or obs.ghost) and obs.map == here.map and clear_off(obs, foes) then return end
   -- Or the tank he looks at, where he goes to whoever struck him most: who holds him is the
   -- leader's word, and at Ossirian the leader is dead within seconds.
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me or
