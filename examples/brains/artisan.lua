@@ -31,6 +31,7 @@
 local M = {}
 
 local combat = include("combat")
+local lost = include("lost_sight")
 local work = include("artisan_work")
 local protect = include("keep")
 local hunt = include("artisan_hunt")
@@ -391,14 +392,17 @@ function M.step(obs, foes, left, away)
   end
   if dive.air(obs) then s.doing = "up for air" return true end
   -- 1. Whatever is on us: fought, nothing pulled.
+  -- One given up for want of sight only when no other is on us, and not from where we stand (lost_sight.lua).
+  local on
   for _, f in ipairs(foes or {}) do
-    if f.target == obs.guid then
-      if work.away(obs, s) then s.doing = "away" return true end
-      if s.doing ~= "fight" then s.stat.fights = s.stat.fights + 1 end
-      s.doing = "fight"
-      combat.fight(obs, f)
-      return true
-    end
+    if f.target == obs.guid and (not on or lost.here(obs, on) and not lost.here(obs, f)) then on = f end
+  end
+  if on then
+    if work.away(obs, s) then s.doing = "away" return true end
+    if s.doing ~= "fight" then s.stat.fights = s.stat.fights + 1 end
+    s.doing = "fight"
+    if not lost.step(obs, on) then combat.fight(obs, on) end
+    return true
   end
   if s.pending or (obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking")) or obs.casting_spell then
     s.doing = "gathering"
