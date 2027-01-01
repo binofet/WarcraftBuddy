@@ -3288,7 +3288,7 @@ local function fight(obs, foes, orders)
   local guarded = false
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    guarded = guarded or data.guarded[u.entry] or s and s.before      -- whelps about him never cease: the blades go in all the same
+    guarded = guarded or data.guarded[u.entry] or include("raid/throne").stay(s) or s and s.before      -- whelps about him never cease: the blades go in all the same
   end
   if #foes >= MANY and not guarded and (obs.class == 1 or obs.class == 4) and not (mine and mine.distance < 8) then
     local p = combat.spot(obs, orders.behind, 7)

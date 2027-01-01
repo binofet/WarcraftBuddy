@@ -8,6 +8,7 @@
 --   throne.aside(obs, stop, foes, act)   no tank: out from before him, to our place at his back; act.tank(guid) -> is it one
 --                                he looks at me, and a tank lives (act.tanks()): I lead him to where the tanks hold him;
 --                                at another who is no tank: out to his side
+--   throne.stay(row)   do warriors and rogues stay on him, however many others are up
 --   throne.bones(obs, stop, boss, act)   a tank he does not need: to where the fallen rise, before they do, and a shout
 --                                that turns them all to it; act: go, stand, near, tanks (names in order), living(name) -> guid,
 --                                known, press
@@ -214,6 +215,11 @@ local function walled(guid)
   end
   return false
 end
+-- The blades (not his spare tanks) stay on him while his fallen are up; mages, warlocks and hunters burn those (the owner,
+-- 31 Dec). The common rule keeps warriors and rogues away from eight foes and more, and so from him as well: in the forty
+-- seconds after they rose seven of them did 1,000 to 6,000 to him, 33,000 in the one try they stayed, which killed him.
+function M.stay(row) return row ~= nil and row.bones ~= nil end
+
 function M.bones(obs, stop, boss, act)
   local b = stop.bones
   if not b or obs.dead or obs.ghost or boss.target == obs.guid or (boss.max_health or 0) <= 0 then return false end
