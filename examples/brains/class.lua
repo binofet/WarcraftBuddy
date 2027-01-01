@@ -1761,6 +1761,9 @@ local function drink()
   if out or hidden() then return false end
   if eat_stone() then return true end
   if p and (p.sent or p.next and obs.tick < p.next and p.next - obs.tick < 1000) then return false end
+  -- Kept for a boss's last third by the raid (raid/last_third.lua): the server gives one a fight, and seven of 39 had drunk
+  -- theirs for health before it (Princess Huhuran, 1 Jan 2027).
+  if memory.potion_kept and obs.tick >= memory.potion_kept and obs.tick - memory.potion_kept < 4 then return false end
   local best = best_potion()
   if not best or wb.cooldown(best.spell) > 0 then return false end
   p = p or { used = 0, refused = 0 }

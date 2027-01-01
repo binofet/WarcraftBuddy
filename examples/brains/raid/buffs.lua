@@ -431,6 +431,7 @@ local function carries(obs, entry)
   return false
 end
 function M.fight(obs, holder, last, part)
+  if last and obs.in_combat and (part or 1) > last.at and carries(obs, last.item) then memory.potion_kept = obs.tick end      -- while casting too
   if not obs.in_combat or obs.dead or obs.casting_spell then return false end
   if M.elixir(obs) then return true end
   if last and not under(obs, last.aura) and carries(obs, last.item) then

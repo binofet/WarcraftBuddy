@@ -17,6 +17,7 @@ local d = { item = 13458, aura = 17546, at = 0.33 }
 local me = { guid = "me", class = 1, tick = 1000, in_combat = true, health = 1000, max_health = 6000, power_type = 1, power = 0, max_power = 100 }
 bag = { { entry = 13458, guid = "nature" }, { entry = 13446, guid = "heal" } }
 expect(not buffs.fight(me, false, d, 0.9) and #used == 0, "hurt, but the potion is kept for his end", used[1])
+expect(memory.potion_kept == 1000, "and class.lua is told so", memory.potion_kept)
 expect(buffs.fight(me, false, d, 0.33) and used[1] == "nature", "at a third of his health it is drunk", used[1])
 auras = { { spell = 17546 } }
 me.tick = 1400
