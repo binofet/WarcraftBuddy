@@ -598,11 +598,13 @@ M.instances = {
              -- she and her guards were in it after 39 seconds (31 Dec 2026, 16:05:20). Back in the hall, over ninety yards from her room.
              -- `hidden`: a tank who went up with the leader was thrown sixty yards into her room, and she came again (16:19:16).
              { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } },
-             -- Those on the way to Lord Kri: the first pack from the tunnel's far side, the two before his room from where the
-             -- first one stood, round the corner and 180 yards from him: thrown there, nobody lands in his room.
+             -- Those on the way to Lord Kri: the first pack from the tunnel's far side, the two before his room at the ramp's
+             -- foot, round the corner. Where the first one stood the corridor runs straight to his room: a tank was thrown 125 yards
+             -- up it and lay 25 from Vem, and the three came (1 Jan 2027, 06:05:26). `reach`: how far from that place the leader may
+             -- be at the pull; from 178 and 181 yards it held (25 Dec).
              { x = -8585.0, y = 1965.0, wide = 40, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
-             { x = -8628.0, y = 2102.0, wide = 30, hidden = true, anchor = { x = -8577.0, y = 1985.0, z = -2.0 } },
-             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, anchor = { x = -8577.0, y = 1985.0, z = -2.0 } } },
+             { x = -8628.0, y = 2102.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } },
+             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
