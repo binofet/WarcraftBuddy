@@ -265,6 +265,28 @@ decide({ tick = 40001, time = 10000.25, guid = ME, map = map or 90, x = 0, y = 0
          objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false,
          units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) } })
 expect(has("caller staying back: going to Mobile Alert System"), "patrolled before, standing now: gone to", table.concat(said, " | "))
+-- 2a. The one beside it lies beyond the twenty-four shown (the Sunken Temple,
+--     1 January 2027, 16:06:45: a High Priest 49 yards off, a Deathwalker idle
+--     ten yards from him, seventeen creatures nearer to the tank; gone to, a wipe).
+for _, beside in ipairs({ 10, 40 }) do
+  local BY = "f1300007ac0000b1"
+  base({ foes = function()
+    return { { guid = BY, entry = 6223, level = 28, health = 900, max_health = 900, hostile = true, dead = false, in_combat = false, is_player = false,
+               x = 40, y = 30 + beside, z = 0, distance = math.sqrt(1600 + (30 + beside) ^ 2) } }
+  end })
+  local units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 6226, "Leprous Machinesmith", 40, 30) }
+  while #units < 24 do
+    units[#units + 1] = foe(string.format("f1300007ac0001%02x", #units), 2110, "Black Rat", -10, #units / 4,
+                            { hostile = false, target = "0000000000000000", in_combat = false, health = 8, max_health = 8, level = 1 })
+  end
+  fight(units, 20, { run = { n = 16, at = 1, last_fight = 0, pulls = 29, down = {}, callers = { [6226] = true } } })
+  if beside == 10 then
+    expect(has("caller staying back among 1 not in the fight: not going to Leprous Machinesmith") and memory.anchor and memory.anchor.x ~= 40,
+           "one idle beside it, beyond the full list: not gone to, our place stays", table.concat(said, " | "))
+  else
+    expect(has("caller staying back: going to Leprous Machinesmith"), "the one beyond the list stands far from it: gone to", table.concat(said, " | "))
+  end
+end
 -- 2b. One that calls but does not summon, standing 50 yards off, and two or
 --     more others on us: the tank stays by the party, forty seconds at most
 --     (dg5a, the Blood Furnace, 2026-12-25 17:03:34: a wipe).

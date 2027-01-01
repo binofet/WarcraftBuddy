@@ -2123,7 +2123,10 @@ local function staying_caller(obs, foes)
     local fighting = {}
     for _, u in ipairs(foes) do fighting[u.guid] = true end
     local others = 0
-    for _, u in ipairs(obs.units or {}) do
+    -- Those beyond a full list too: from far off the ones beside it are the last to be shown. (Ragdan's five, the Sunken
+    -- Temple, 1 January 2027, 16:06:45, from the recording: a High Priest 49 yards off, a Deathwalker idle ten yards from
+    -- him, and seventeen creatures nearer to us. "Going to him", our place moved there, 65 yards forward; nine on us, four dead.)
+    for _, u in ipairs(field.idle(obs)) do
       if u.hostile and not u.dead and not fighting[u.guid] and u.guid ~= best.guid and
          type(u.x) == "number" and field.gap(u, best) < 25 then others = others + 1 end
     end
