@@ -1070,6 +1070,14 @@ function M.contest(obs, x, y, r, ticks)
   q.contested[#q.contested + 1] = { map = obs.map, x = x, y = y, r = r, till = obs.tick + ticks }
 end
 
+-- This map's closed ground is open again: for one who found no way out of it (life.lua, no_way_out).
+function M.reopen_contested(obs)
+  local list = store().contested
+  for i = #(type(list) == "table" and list or {}), 1, -1 do
+    if type(list[i]) ~= "table" or list[i].map == obs.map then table.remove(list, i) end
+  end
+end
+
 -- Where we fell twice at this level, or among three or more just now: the
 -- part of `deadly` that is about creatures, not players' closed ground.
 local function fallen(obs, place, within)
