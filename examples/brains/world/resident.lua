@@ -339,7 +339,7 @@ local function keep_inn(inn)
   local k = wb.kept() or {}
   k.resident = type(k.resident) == "table" and k.resident or {}
   k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction,
-                             moved = type(inn.moved) == "number" and inn.moved or nil } or nil
+                             moved = type(inn.moved) == "number" and inn.moved or nil, onward = inn.onward == true or nil } or nil
   if not inn or k.resident.home ~= inn.entry then k.resident.home = nil end   -- a new town: home again
   wb.keep(k)
 end
@@ -366,6 +366,55 @@ local function settled(obs, inn)
   return type(obs.time) == "number" and (obs.time < inn.moved or obs.time - inn.moved >= MOVE_REST)
 end
 
+-- On through Outland as its quests run out. town_quests.lua counts a town's quests with their chains done, 20 at Thrallmar
+-- for one of 62; of those 4 are open to one who comes there (quest_places.lua). Wyndan and Tarnus did 5 and 6 quests in
+-- their first 18 hours by Hellfire's two towns and fell 18 and 38 times (1 Jan 2027). So: to the inn with more quests open
+-- to us round it than are left here and in hand together. Once a minute it is asked, and a house is moved at most every
+-- MOVE_REST, as elsewhere. An inn nobody gets to is passed over by settle (unreached).
+local function open_round(obs, list, p)
+  local seen, n = {}, 0
+  for _, g in ipairs(list) do
+    if apart(g, p) <= quest.OFFER_NEAR then for _, id in ipairs(g.ids) do if not seen[id] then seen[id] = true n = n + 1 end end end
+  end
+  return n
+end
+local function in_hand(obs)           -- of ours, those given or taken over here: an old quest of Azeroth's holds nobody
+  local n = 0
+  for _, held in ipairs(obs.quests or {}) do
+    local here = false
+    for _, who in ipairs(not held.failed and wb.quest_givers and wb.quest_givers(held.id) or {}) do
+      local p = ((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 1) or {})[1]
+      here = here or p ~= nil and p.map == 530 and land(530, p.y) == 3
+    end
+    if here then n = n + 1 end
+  end
+  return n
+end
+local function onward(obs, inn)
+  local s = store()
+  if inn.map ~= 530 or obs.map ~= 530 or land(530, obs.y) ~= 3 or land(530, inn.y) ~= 3 or not s.home_done or obs.tick % 240 ~= 0 then return nil end
+  if obs.dead or obs.ghost or obs.in_combat or #(obs.party or {}) > 0 or on_trip() or type(memory.life) == "table" and memory.life.leave then return nil end
+  if type(s.onward_at) == "number" and obs.time >= s.onward_at and obs.time - s.onward_at < MOVE_REST or not settled(obs, inn) then return nil end
+  local list = include("quest_places").givers(obs)
+  local left, best = open_round(obs, list, inn) + in_hand(obs), nil
+  local most = left
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do      -- the nearest first
+    if c.entry ~= inn.entry and land(530, c.y) == 3 and not (s.unreached or {})[c.entry] and ours(obs, c.faction, inn_name(c.entry)) then
+      local n = open_round(obs, list, c)
+      if n > most and not travel.hot(obs, 530, c.x, c.y) then best, most = c, n end
+    end
+  end
+  if not best then return nil end
+  wb.log(string.format("resident: on from %s: %d quests open round %s for one of %d, %d left here and in hand", inn.name, most, inn_name(best.entry), obs.level, left))
+  s.onward_at = obs.time
+  s.inn = { entry = best.entry, map = 530, x = best.x, y = best.y, z = best.z, name = inn_name(best.entry), faction = best.faction, onward = true }
+  s.inn_checked, s.home_done, s.home_kept, s.bound, s.arrived, s.barren, s.stretch = CHECK, nil, nil, nil, nil, nil, nil
+  s.wait, s.no_way = nil, nil
+  keep_inn(s.inn)
+  if rally then rally.about = nil end
+  return s.inn
+end
+
 local function town(obs)
   local s = store()
   if not s.inn and not s.kept_read then
@@ -374,7 +423,7 @@ local function town(obs)
     local i = type(k.resident) == "table" and k.resident.inn
     if type(i) == "table" and i.entry and i.map and i.x and i.y and i.z then
       s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction,
-                moved = type(i.moved) == "number" and i.moved or nil }
+                moved = type(i.moved) == "number" and i.moved or nil, onward = i.onward == true or nil }
       s.inn_checked = nil
       if k.resident.home == i.entry then s.home_done = true end
     end
@@ -420,7 +469,7 @@ local function town(obs)
       -- with more, so it ends. And only where there is no more to be had than we hold already: with twenty at Camp Mojache
       -- and none done in a stretch it is not the town (four left it for Gadgetzan's twenty-one, 26 Dec).
       why = string.format("has %d quests for one of %d%s", quests_at(obs, s.inn.entry), obs.level, s.barren and ", and none got done" or "")
-    elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
+    elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" and not s.inn.onward then   -- (a house moved to is meant, below)
       local later = came_later()
       local r = later and not s.home_done and town_by_quests(obs) or not (later and s.home_done) and residents_town(obs) or
                 not s.home_done and fitting_town(obs)      -- one never reached is chosen afresh
@@ -439,7 +488,7 @@ local function town(obs)
     local named = inn_name(s.inn.entry)
     if named and not string.match(named, "^%d+$") then s.inn.name = named keep_inn(s.inn) end
   end
-  if s.inn then return s.inn end
+  if s.inn then return onward(obs, s.inn) or s.inn end
   if obs.dead or obs.ghost then return nil end
   if s.off or s.off_failed and ride.resting(obs) then return nil end      -- failed: the ride is asked for again after its rest
   s.off_failed = nil
