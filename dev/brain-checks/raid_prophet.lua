@@ -13,16 +13,17 @@ local prophet, data, ruins = include("raid/prophet"), include("raid/data"), incl
 local temple = data.instances.temple
 expect(temple and temple.map == 531 and temple.stops[1].images and temple.sheep and temple.broken["Arcane Explosion"], "the Temple has a row, he is its first stop")
 expect(ruins.past({ z = 428.2 }, { z = 440 }) and not ruins.past({ z = 428.2 }, { z = 430 }), "past the ramp is above it")
-expect(ruins.past(temple.stops[3].march, { z = -40 }) and not ruins.past(temple.stops[3].march, { z = -29 }), "past the tunnel's mouth is below it")
+local drones for _, s in ipairs(temple.stops) do if s.boss == 15510 then drones = s.march end end
+expect(ruins.past(drones, { z = -40 }) and not ruins.past(drones, { z = -29 }), "past the tunnel's mouth is below it")
 -- The Guardians' hall: a pack in it is fought in the tunnel before it, near enough to its place for the pull (100 yards).
 do
   local list = {}
   for _, f in ipairs(ruins.open(temple, { z = 3 })) do
-    for _, p in ipairs({ { -8395.5, 1942.8 }, { -8397.2, 2058.1 }, { -8344.9, 1919.0 }, { -8357.0, 1822.8 } }) do
+    for _, p in ipairs({ { -8395.5, 1942.8 }, { -8397.2, 2058.1 }, { -8344.9, 1919.0 }, { -8357.0, 1822.8 }, { -8586.8, 1985.7 }, { -8636.3, 2090.4 }, { -8541.6, 2134.8 }, { -8566.9, 2177.2 }, { -8598.5, 2165.3 } }) do
       list[#list + 1] = (p[1] - f.x) ^ 2 + (p[2] - f.y) ^ 2 < f.wide ^ 2 and "1" or "0"
     end
   end
-  expect(table.concat(list) == "110000100001", "each pack of the hall has its place", table.concat(list))
+  expect(table.concat(list) == "110000000" .. "001000000" .. "000100000" .. "000010000" .. "000001000" .. "000000100", "each pack of the hall has its place", table.concat(list))
 end
 local function row_of(e) for _, s in ipairs(temple.stops) do if s.boss == e then return s end end end
 local function him(guid, hp, max) return { guid = guid, entry = 15263, health = hp, max_health = max or 466375 } end

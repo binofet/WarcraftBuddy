@@ -81,14 +81,18 @@ M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
 M.strip = { [19714] = true }
 
 -- On us while we stand where it burns: out at once, no second look.
-M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true, ["Poison Cloud"] = true }
+M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true, ["Poison Cloud"] = true, ["Toxic Vapors"] = true }
+-- Whose body poisons the ground where he fell, and how long: Lord Kri, 2,000 a second within 8 yards for 120 seconds (Toxic
+-- Vapors 25786, the client's spell data), and a stride of two.
+M.rots = { [15511] = { yards = 10, ticks = 480 } }
 
 -- He watches whoever has this (Bloodlord Mandokir's Threatening Gaze).
 M.watched = { [24314] = true }
 
 -- On one of us, and it is to stay: Poisonous Blood, or Hakkar drinks and is healed.
 -- And Delusions of Jin'do: only who has it sees his shades, and can kill them.
-M.keep = { [24321] = true, [24306] = true }
+-- And Wyvern Sting (26180, Princess Huhuran): taken off it burns for 3,000 (the guides).
+M.keep = { [24321] = true, [24306] = true, [26180] = true }
 M.sons = { [11357] = true }            -- kept by a tank until it is time (raid/blood.lua)
 M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Jin'do)
 
@@ -113,7 +117,7 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 M.burst = { [19695] = 24, [20478] = 30, [25698] = 30, [25699] = 30 }      -- 25699 is what lands of 25698 (a record of 25 Dec 12:39)
 -- Who spins, and how far their blades reach: ten yards by the client's spell data (26084, 26686), and a stride of two.
 -- The mark is on them for as long as they spin: fifteen seconds on Sartura, eight on her guards. A blow a second.
-M.spinners = { [15516] = 12, [15984] = 12 }
+M.spinners = { [15516] = 12, [15984] = 12, [15249] = 12 }
 M.spins = { [26083] = true, [26038] = true }
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
@@ -157,7 +161,7 @@ M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 -- Frenzy (8269: half again the damage, 60% faster): Ayamiss low, if it is this one. Her blows on
 -- her tank came four in 0.8 seconds at 9%, 330 to 740 each, and it died at 5% with three healers
 -- by it (25 Dec 05:36); the aura itself is not yet seen: the leader logs her auras under 30%.
-M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [8269] = true }
+M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [8269] = true, [26051] = true }      -- the last: Princess Huhuran's
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
@@ -171,7 +175,7 @@ M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [1466
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
 -- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
-M.first = { [15247] = true, [15630] = true, [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+M.first = { [15247] = true, [15630] = true, [15325] = true, [15236] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
   [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
@@ -594,7 +598,14 @@ M.instances = {
              -- The last ones, on the way down to Sartura: fought where they stood, one of us was thrown on into her room, and
              -- she and her guards were in it after 39 seconds (31 Dec 2026, 16:05:20). Back in the hall, over ninety yards from her room.
              -- `hidden`: a tank who went up with the leader was thrown sixty yards into her room, and she came again (16:19:16).
-             { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } } },
+             { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } },
+             -- Those on the way to Lord Kri: the first pack from the tunnel's far side, the two before his room at the ramp's
+             -- foot, round the corner. Where the first one stood the corridor runs straight to his room: a tank was thrown 125 yards
+             -- up it and lay 25 from Vem, and the three came (1 Jan 2027, 06:05:26). `reach`: how far from that place the leader may
+             -- be at the pull; from 178 and 181 yards it held (25 Dec).
+             { x = -8585.0, y = 1965.0, wide = 40, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
+             { x = -8628.0, y = 2102.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } },
+             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
@@ -603,6 +614,13 @@ M.instances = {
       { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8,
         -- Three Guardians stand in the hall north of the way: first, or whoever is thrown there wakes them.
         via = { x = -8412.0, y = 2032.0, z = 10.3, always = true, name = "the hall north of the way" } },
+      -- Three who fight as one: Lord Kri, Princess Yauj and Vem. From the guides: he first, for he poisons us all (25812), then
+      -- she, then Vem; so it comes of itself, the least health first. Nobody stays where he fell (M.rots). Her fear (26580)
+      -- reaches 45 yards, for 8 seconds, and her Great Heal (two seconds of casting, 75,000) is broken. Her brood comes as she
+      -- dies. `clear`: fear drives us about, and the packs of Guardians stand 69 to 99 yards from him.
+      { boss = 15511, name = "Lord Kri", clear = 100, x = -8566.9, y = 2177.2, z = -4.0 },
+      { boss = 15543, name = "Princess Yauj", clear = 100, fears = true, small = { [15621] = true }, x = -8588.0, y = 2174.2, z = -4.1 },
+      { boss = 15544, name = "Vem", clear = 100, x = -8598.5, y = 2165.3, z = -4.0 },
       -- His worms (15630) rage 20 seconds after they come, six times the blow (26662): all on them at once (data.first).
       -- He carries one of us at a time to where four Hatchlings come up, and wounds his tank deeper with each stroke
       -- (data.swap). The way to him is full of Drones: many and weak, for the mages' storms (`small`), their Soldiers first.
@@ -610,6 +628,18 @@ M.instances = {
       -- first eighty yards in fifteen minutes and the raid had not come one step further (31 Dec 2026, 16:45 to 17:00).
       -- So it is a march, as before Broodlord: no rest and no fetching on the way.
       { boss = 15510, name = "Fankriss the Unyielding", clear = 60, march = { x = -8200.0, y = 1658.2, z = -29.3, down = true, near = 50, small = { [15300] = true, [15962] = true } }, x = -8085.4, y = 1196.7, z = -92.0 },
+      -- With him dead his tunnel is a march all the same, to a place beyond his chamber where nobody stands within ninety yards.
+      { boss = -6, name = "the way beyond Fankriss", x = -8188.8, y = 1261.9, z = -90.8,
+        march = { x = -8200.0, y = 1658.2, z = -29.3, down = true, near = 9, small = { [15300] = true, [15962] = true } } },
+      -- From the guides: her rage is shot away (M.calmed), nobody wakes who sleeps of her sting (M.keep: 3,000 to whom it is taken
+      -- from), no taunt turns her. At 30% she rages for good (26068) and every two seconds strikes the nearest fifteen for 1,500
+      -- to 2,500 (26052). `draught`: the potion against that, drunk at a third of her health, some four seconds before at our
+      -- 7,600 a second (Sartura and her guards, 31 Dec); until then nobody drinks another, the server gives one a fight.
+      { boss = 15509, name = "Princess Huhuran", clear = 75, untaunted = true, draught = { item = 13458, aura = 17546, at = 0.33 },
+        -- Her Noxious Poison (26053) takes all about the one it strikes: see raid/ring.lua. Spells reach 30: on a ring of 32 nine of fifteen
+        -- stepped in to cast and were sent out again, 75% of the time on their feet and nothing cast (1 Jan 2027, third try).
+        apart = { healers = 18, others = 25 }, aspect = "Aspect of the Wild",
+        x = -8515.8, y = 1693.7, z = -90.5 },
     },
   },
 }

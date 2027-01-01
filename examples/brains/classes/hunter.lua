@@ -190,6 +190,8 @@ local function aspect(c, resting)
     if c.mana < (resting and 0.6 or 0.12) then memory.viper = true elseif c.mana > (resting and 0.9 or 0.5) then memory.viper = false end
     if memory.viper then return c.buff("Aspect of the Viper", NOW) end
   end
+  -- A raid's word: one hunter wears what shields us all (Aspect of the Wild, raid/last_third.lua).
+  if memory.aspect and c.known(memory.aspect) then return c.buff(memory.aspect, NOW) end
   return c.buff("Aspect of the Hawk", NOW)
 end
 
