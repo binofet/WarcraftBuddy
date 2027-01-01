@@ -107,6 +107,7 @@ end
 -- `held` is the class code's (a cast kept back); ours went by that name until 18:51, and broke it.
 if memory.held == true then memory.on_hold, memory.held = true, nil end
 local buffs = include("raid/buffs")
+include("raid/last_third").wrap()
 local blood = include("raid/blood")
 buffs.paladins = data.paladins
 dispel.keep = data.keep
@@ -1743,6 +1744,19 @@ local function place(obs, boss, orders)
   elseif kept and not s.kept then s.kept, s.since = true, math.min(s.since, s.held.tick) end
   local ready = obs.tick - s.since - settle(obs, boss)
   if ready < 0 then return false end
+  local apart = (is_boss(boss.entry) or {}).apart
+  if apart and (role == "healer" or not (role == "tank" or MELEE[obs.class] or obs.class == 2)) then
+    local all, class = {}, {}
+    for _, m in ipairs(allies.list(obs, 150)) do if m.name then class[m.name] = m.class end end
+    class[me] = obs.class
+    for _, name in ipairs(data.members) do
+      local r, k = data.role[name], class[name]
+      if k and (r == "healer" or r ~= "tank" and not MELEE[k] and k ~= 2) then all[#all + 1] = { name = name, healer = r == "healer" } end
+    end
+    local to = include("raid/ring").go(obs, boss, apart, all, me)
+    if to then go(obs, to) return true end
+    return false
+  end
   local front = front_of(obs, boss)
   local holder = orders.holds and orders.holds[boss.guid]
   if not front or not holder or boss.target ~= grouped()[holder] then return false end
@@ -6805,6 +6819,16 @@ function decide(obs)
     end
   end
   if leading then raise.in_fight(obs, boss_on) end
+  do
+    local s = boss_on and is_boss(boss_on.entry) or nil
+    include("raid/last_third").look(obs, s, boss_on and boss_on.health / math.max(boss_on.max_health or 1, 1) or 1)
+    memory.aspect = nil
+    if obs.class == 3 and s and s.aspect then
+      local all = { { name = me, class = 3 } }
+      for _, m in ipairs(allies.list(obs, 150)) do all[#all + 1] = m end
+      if include("raid/last_third").wearer(all) == me then memory.aspect = s.aspect end
+    end
+  end
   do
     local till = memory.burn_until
     if till and obs.tick < till and till - obs.tick < 2400 and not (obs.dead or obs.ghost) then
