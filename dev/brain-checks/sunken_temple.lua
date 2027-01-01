@@ -81,9 +81,9 @@ G = start(-10430, -3830, -24)
 memory.gap_walk = { name = "the flooded stairs of the Temple of Atal'Hakkar", to = { x = 1, y = 1, z = 1 }, at = 1, leg = "two", stood = {} }
 expect(pcall(walk, G, MEET, 20), "what is remembered of another shape: no error")
 
--- ---- Nobody is called there until it has been tried.
+-- ---- Cleared and swum in and out: any party may choose it.
 inc = {}
-expect(include("elsewhere").open({ race = 2 }, row) == false and include("elsewhere").open({ race = 2 }, include("instances").instances.zf) == true, "untried: no party comes by choice; another place, yes")
+expect(include("elsewhere").open({ race = 2 }, row) == true and include("elsewhere").open({ race = 1 }, row) == true, "tried: open to both sides")
 
 local door = row.outside.door
 local far = math.sqrt((door.x + 10162.7) ^ 2 + (door.y + 3998.65) ^ 2 + (door.z + 107.98) ^ 2)
@@ -91,7 +91,7 @@ expect(far < 11, "the door lies within the portal's trigger (446, AreaTrigger.db
 
 local one = { st = row }
 memory = {}
-expect(include("next").pick({ race = 2, level = 50 }, one, {}) == nil and include("next").other({ race = 2, level = 50 }, { st = row, zf = { outside = { map = 0 } } }, "zf") == nil, "nor is it picked as the next one", "picked")
+expect(include("next").other({ race = 2, level = 50 }, { st = row, zf = { outside = { map = 0 } } }, "zf") == "st", "and it is another place for who cannot get into the first", "not picked")
 
 -- ---- A statue: pressed once; done when the server marks it, by either flag; not done when it only swings back.
 local function statue(answer, ticks)

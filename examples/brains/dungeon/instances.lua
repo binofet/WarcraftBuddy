@@ -456,7 +456,7 @@ M.instances.zf = {
 
 -- The Temple of Atal'Hakkar, the Sunken Temple. Levels: the client's own table of dungeons (LFGDungeons.dbc: 45 to 55,
 -- best from 47). Places: the published spawns and area triggers 446 and 448; every leg asked of the map. The way in is
--- through water (travel.lua, GAPS). Not yet walked by one of ours.
+-- through water (travel.lua, GAPS). First cleared, and swum in and out, by Ragdan's five on 1 January 2027.
 --   The statues: south, north, south-west, south-east, north-west, north-east (the public guides; "Atal'ai Statue",
 --     warcraft.wiki.gg). The last brings Atal'alarion up in the pit below.
 --   The six on the balcony: the sixth death opens the forcefield before Jammal'an.
@@ -470,8 +470,7 @@ M.instances.st = {
   name = "Sunken Temple", map = 109,
   -- (The door: inside trigger 446 of the client's AreaTrigger.dbc, middle -10162.7 -3998.7 -108, reach 11. -10175.1 -3995.2 is
   -- where the way out sets one down, 14 yards from it: Ragdan's five stood there from 10:26:32 on, 1 Jan 2027.)
-  outside = { map = 0, door = { x = -10170.0, y = -3997.0, z = -113.6 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true,
-              untried = true },   -- nobody is called here, nor comes by choice, until a party told to has swum in and out
+  outside = { map = 0, door = { x = -10170.0, y = -3997.0, z = -113.6 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true },
   -- From Grom'gol 4,784 yards to Stonard by the map, and nothing of 50 or more near it that would strike us.
   across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 } } },
   hearth_out = { inn = { horde = { map = 0, x = -10487.4, y = -3257.1, z = 21.0 }, alliance = { map = 0, x = -10516.0, y = -1161.0, z = 28.0 } } },
