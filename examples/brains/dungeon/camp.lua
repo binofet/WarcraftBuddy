@@ -140,16 +140,27 @@ local function fighting(obs)
   return false
 end
 
+-- A boss's body, left a moment ago because no way led to it from where we stood: no longer so once we are nearer by
+-- the reach of the hand (LOOT_AT) or have it in reach. (Hazzas, the Sunken Temple, 1 January 2027: Ragdan, the only one
+-- who could open him, thrown onto a ledge, "no way to it" for six seconds at 16:32:11; down at 16:32:24 and within a yard
+-- of the body at 16:32:30, and walked past it, for a body tried is left for a minute. It stayed closed.)
+local LOOT_AT = 4     -- yards
+local function left(obs, unit)
+  local at = memory.looted and memory.looted[unit.guid]
+  if not (at and obs.tick >= at and obs.tick - at < 240) then return false end
+  local from = type(memory.loot_far) == "table" and memory.loot_far[unit.guid]
+  return not (type(from) == "number" and (unit.distance <= LOOT_AT or unit.distance < from - LOOT_AT))
+end
+
 function M.loot(obs)
   if obs.free_slots == 0 or fighting(obs) then return false end
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
   memory.looted = memory.looted or {}
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
   for _, unit in ipairs(obs.units) do
-    local at = memory.looted[unit.guid]
-    if unit.lootable and unit.dead and in_reach(unit) and not (at and obs.tick >= at and obs.tick - at < 240) and
+    if unit.lootable and unit.dead and in_reach(unit) and not left(obs, unit) and
        (not wants or M.boss(unit) or drops_one(unit.entry, wants)) and not guarded(obs, unit) then
-      if unit.distance > 4 then
+      if unit.distance > LOOT_AT then
         -- Six seconds without a step towards it: no way there, left (a healer
         -- stood a minute over one, the way being worked out again each tick).
         local try = memory.loot_try
@@ -182,6 +193,8 @@ function M.loot(obs)
             if M.boss(unit) then
               if type(memory.loot_no) ~= "table" then memory.loot_no = {} end
               memory.loot_no[unit.guid] = no or "no step in six seconds"
+              if type(memory.loot_far) ~= "table" then memory.loot_far = {} end
+              memory.loot_far[unit.guid] = unit.distance
             end
           end
         end
@@ -191,6 +204,7 @@ function M.loot(obs)
         memory.looted[unit.guid] = obs.tick
         if type(memory.loot_opened) ~= "table" then memory.loot_opened = {} end
         memory.loot_opened[unit.guid] = obs.tick
+        if type(memory.loot_far) == "table" then memory.loot_far[unit.guid] = nil end      -- opened: once a minute, as ever
         wb.loot(unit.guid)
       end
       return true
@@ -207,8 +221,7 @@ function M.closed(obs, unit)
   if wants and not M.boss(unit) and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
   if not in_reach(unit) then return string.format("%.0f yards off", unit.distance) end
   if guarded(obs, unit) then return "somebody living within twenty yards of it" end
-  local at = memory.looted and memory.looted[unit.guid]
-  if at and obs.tick >= at and obs.tick - at < 240 then return "tried a moment ago" end
+  if left(obs, unit) then return "tried a moment ago" end
 end
 
 -- What a consumable restores, by the auras of its use: 84 health, 85 mana.
