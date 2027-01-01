@@ -132,7 +132,7 @@ function M.pick(obs, instances, party)
   local best
   for key, inst in pairs(instances) do
     local lv = type(inst) == "table" and inst.levels
-    if type(lv) == "table" and inst.outside and not inst.raid and low >= M.from(key, inst) and high <= lv[2] and
+    if type(lv) == "table" and inst.outside and not inst.outside.untried and not inst.raid and low >= M.from(key, inst) and high <= lv[2] and
        not cleared(instances, party, key) then
       local far = inst.land ~= nil and inst.land ~= side
       local b = best and instances[best]
@@ -166,7 +166,7 @@ function M.other(obs, instances, key)
   local side, best = HORDE[obs.race] and "horde" or "alliance", nil
   for other, inst in pairs(instances) do
     local lv = type(inst) == "table" and inst.levels
-    if other ~= key and type(lv) == "table" and inst.outside and not inst.raid and not inst.mana_potions and low >= M.from(other, inst) and
+    if other ~= key and type(lv) == "table" and inst.outside and not inst.outside.untried and not inst.raid and not inst.mana_potions and low >= M.from(other, inst) and
        inst.outside.map == here.outside.map and (inst.land == nil or inst.land == side) then
       local b, from = best and M.from(best, instances[best]), M.from(other, inst)
       if not b or from > b or from == b and other < best then best = other end

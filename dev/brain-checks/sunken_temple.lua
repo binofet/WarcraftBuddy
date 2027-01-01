@@ -62,6 +62,10 @@ expect(pcall(walk, G, MEET, 20), "what is remembered of another shape: no error"
 inc = {}
 expect(include("elsewhere").open({ race = 2 }, row) == false and include("elsewhere").open({ race = 2 }, include("instances").instances.zf) == true, "untried: no party comes by choice; another place, yes")
 
+local one = { st = row }
+memory = {}
+expect(include("next").pick({ race = 2, level = 50 }, one, {}) == nil and include("next").other({ race = 2, level = 50 }, { st = row, zf = { outside = { map = 0 } } }, "zf") == nil, "nor is it picked as the next one", "picked")
+
 -- ---- A statue: pressed once; done when the server marks it, by either flag; not done when it only swings back.
 local function statue(answer, ticks)
   inc, memory = {}, {}
