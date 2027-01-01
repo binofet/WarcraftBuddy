@@ -54,6 +54,23 @@ n = walk(G, MEET, 400)
 local why = false
 for _, s in ipairs(said) do if string.find(s, "a wall is in the way", 1, true) then why = true end end
 expect(n and not hall(me.x) and why, "the water refuses us: said with the reason, and let be", table.concat(said, " | "))
+-- The ride from Grom'gol (2 yards a tick, 4,541 yards): longer than the clock, and always nearer. Then held on the spot.
+G = start(-10430, -3830, -24)
+local function ride(x, step, ticks)
+  local let
+  for _ = 1, ticks do
+    me.x = x
+    local by, hold = G.by({ map = 0, x = x, y = -3835, z = -24, tick = t, level = 50, race = 2, guid = "1", units = {}, objects = {}, items = {}, errands = {}, moving = true }, MEET, function(_, l) said[#said + 1] = l end)
+    if not by and not hold then let = t break end
+    x, t = x - step, t + 1
+  end
+  return let
+end
+expect(ride(-10410 - 260, -0.1, 2500) == nil, "a long way, always nearer: not given up", said[#said])
+G = start(-10430, -3830, -24)
+local from = t
+local let = ride(-10500, 0, 3000)
+expect(let and let - from > 1900, "no nearer for eight minutes: given up as before", tostring(let and let - from))
 G = start(-10430, -3830, -24)
 memory.gap_walk = { name = "the flooded stairs of the Temple of Atal'Hakkar", to = { x = 1, y = 1, z = 1 }, at = 1, leg = "two", stood = {} }
 expect(pcall(walk, G, MEET, 20), "what is remembered of another shape: no error")

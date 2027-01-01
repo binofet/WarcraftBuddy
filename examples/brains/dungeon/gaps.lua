@@ -11,7 +11,7 @@ local M = {}
 
 local REST = 2400    -- ticks: a gap that did not take us is let be ten minutes
 local STAND = 20     -- ticks: stood in a portal so long and still here
-local MOST = 1920    -- ticks: eight minutes on the way to one gap
+local MOST = 1920    -- ticks: eight minutes on the way to one gap and no nearer to it
 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
@@ -73,6 +73,10 @@ function M.by(obs, place, say)
     say(obs, string.format("%s by %s, %.0f yards to it", inward and "in" or "out", gap.name, flat(obs, from)))
   end
   memory.gap_walk = w
+  -- The clock runs only while we come no nearer. (Ragdan's five, 1 Jan 2027 09:41:50: from Grom'gol
+  -- 4,541 yards to the flooded stairs; at the seven yards a second they made, more than eight minutes with nothing wrong.)
+  local left = flat(obs, from)
+  if type(w.near) ~= "number" or left < w.near - 1 then w.near, w.at = left, obs.tick end
   local at_it = flat(obs, from) <= 1.5 and math.abs(obs.z - from.z) < 4
   if at_it and gap.dive then
     w.leg, w.stood = 1, 0
