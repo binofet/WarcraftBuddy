@@ -111,6 +111,10 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
 M.burst = { [19695] = 24, [20478] = 30, [25698] = 30, [25699] = 30 }      -- 25699 is what lands of 25698 (a record of 25 Dec 12:39)
+-- Who spins, and how far their blades reach: ten yards by the client's spell data (26084, 26686), and a stride of two.
+-- The mark is on them for as long as they spin: fifteen seconds on Sartura, eight on her guards. A blow a second.
+M.spinners = { [15516] = 12, [15984] = 12 }
+M.spins = { [26083] = true, [26038] = true }
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
@@ -166,7 +170,8 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [82
 M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [14664] = true, [14666] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
 -- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
-M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
+-- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
+M.first = { [15247] = true, [15630] = true, [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
   [14662] = true, [14663] = true, [14664] = true, [14666] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
@@ -180,6 +185,12 @@ M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 M.broken = { ["Dark Mending"] = true, ["Great Heal"] = true, ["Drain Life"] = true }     -- the second: Jeklik, and Thekal's zealot
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
              [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
+
+-- Who fills with our mana and bursts when he is full (Obsidian Eradicator, Temple of Ahn'Qiraj). From the client's
+-- spell data: Shock Blast (26458) costs 24,000 and does 6,563 to 8,437 to all within 40 yards; his Drain Mana (25671)
+-- takes 500 from each it lands on, up to sixteen by the guides, so one cast may fill a third: out from two thirds on.
+-- Warlocks take it out of him again (raid/prophet.lua). Not seen in play yet.
+M.mana = { [15262] = { ruins = "mana", out = 43, from = 0.66 } }
 
 -- Held by a tank and let be while their master lives (Core Rager).
 -- `aside`: how far from where their master is fought they are held.
@@ -557,6 +568,48 @@ M.instances = {
       -- wears off. One of the runners uses them, his tank leads him from one to the next.
       { boss = 15339, name = "Ossirian the Unscarred", still = true, escort = true, look = { x = -9406, y = 1880, z = 85.6 }, ruins = "crystals", runners = { "malbel", "paxsyn", "tibtok", "sevsyn", "hoxtok", "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
         stand = { x = -9407.7, y = 1960.2, z = 85.6 }, wait = { x = -9388.4, y = 1940.2, z = 85.6 }, x = -9502.8, y = 2042.7, z = 105.3 },
+    },
+  },
+  -- For forty. Places are the published spawn points and `wb route` between them, what is hard from the players' guides
+  -- and the client's own spell data. First rules, for a first look on 31 Dec 2026: nobody has fought here yet.
+  temple = {
+    name = "Temple of Ahn'Qiraj", map = 531, aura = {},
+    -- The door's box begins a hand's breadth before its gate, and the client counts one as in two yards deeper only, behind
+    -- it: Tibdan's ghost stood there for good (31 Dec 2026, 14:59). Until the client is mended nobody comes in on foot.
+    closed = true,
+    apart = true,      -- packs of four Sentinels twenty yards from one another, and three Eradicators on their rounds
+    sheep = true,      -- True Fulfillment (785) takes one of ours for 20 s, with three times the damage: a mage holds it
+    broken = { ["Arcane Explosion"] = true },      -- Skeram's (26192): a second's cast, about 430 to all within 30 yards
+    outside = { map = 1, door = { x = -8230.4, y = 2005.3, z = 129.9 }, meet = { x = -8243.0, y = 1987.0, z = 129.1 } },
+    -- One comes in at -8231 2011, seven yards from the way out: gathered 23 yards further in.
+    arrive = { x = -8222.0, y = 2032.0, z = 130.2 }, exit = { x = -8231.3, y = 2003.6, z = 129.9 },
+    -- Set down here instead once Skeram is dead and the way down is walked: in the tunnel, before the hall of the Guardians.
+    arrive_too = { x = -8574.0, y = 2010.7, z = 36.6 },
+    -- The hall of the Vekniss Guardians. Their Impale (26025) throws all within ten yards: tanks and blades came down fifty
+    -- to ninety yards off, on every side, among the next packs; six more joined in 75 seconds and 39 were dead in 90
+    -- (31 Dec 2026, 15:41:46). Fought in the tunnel we come by, twenty yards wide between its walls: who is thrown there
+    -- stays in it. Those of the hall's far side at its near end, with all behind us dead.
+    open = { { x = -8400.0, y = 1990.0, wide = 80, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
+             { x = -8335.0, y = 1885.0, wide = 45, anchor = { x = -8436.0, y = 2012.5, z = 17.5 } },
+             -- The last ones, on the way down to Sartura: fought where they stood, one of us was thrown on into her room, and
+             -- she and her guards were in it after 39 seconds (31 Dec 2026, 16:05:20). Back in the hall, over ninety yards from her room.
+             -- `hidden`: a tank who went up with the leader was thrown sixty yards into her room, and she came again (16:19:16).
+             { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } } },
+    stops = {
+      -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
+      -- (the guides): `images`, the one from before stays the target.
+      { boss = 15263, name = "The Prophet Skeram", still = true, images = true, clear = 75, own = 20, x = -8340.5, y = 2083.0, z = 125.8 },
+      -- With three guards, dead before her (the least health first); she and they spin (data.spinners) and go for whom they like.
+      { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8,
+        -- Three Guardians stand in the hall north of the way: first, or whoever is thrown there wakes them.
+        via = { x = -8412.0, y = 2032.0, z = 10.3, always = true, name = "the hall north of the way" } },
+      -- His worms (15630) rage 20 seconds after they come, six times the blow (26662): all on them at once (data.first).
+      -- He carries one of us at a time to where four Hatchlings come up, and wounds his tank deeper with each stroke
+      -- (data.swap). The way to him is full of Drones: many and weak, for the mages' storms (`small`), their Soldiers first.
+      -- They stand up again 25 seconds after they fall (the public spawn list), all 152: 218 were killed in the tunnel's
+      -- first eighty yards in fifteen minutes and the raid had not come one step further (31 Dec 2026, 16:45 to 17:00).
+      -- So it is a march, as before Broodlord: no rest and no fetching on the way.
+      { boss = 15510, name = "Fankriss the Unyielding", clear = 60, march = { x = -8200.0, y = 1658.2, z = -29.3, down = true, near = 50, small = { [15300] = true, [15962] = true } }, x = -8085.4, y = 1196.7, z = -92.0 },
     },
   },
 }
