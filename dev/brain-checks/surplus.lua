@@ -13,6 +13,7 @@ local KIND = {
   [4606] = { "Spongy Morel", 0, 5, 15, 25, 435, 84 }, [1707] = { "Stormwind Brie", 0, 5, 25, 62, 1127, 84 }, [4607] = { "Delicious Cave Mold", 0, 5, 25, 50, 1127, 84 },
   [159] = { "Refreshing Spring Water", 0, 5, 1, 1, 430, 85 }, [1645] = { "Moonberry Juice", 0, 5, 35, 100, 1135, 85 }, [3772] = { "Conjured Spring Water", 0, 5, 25, 0, 1133, 85 },
   [2289] = { "Scroll of Strength II", 0, 4, 25, 87, 8118 }, [1712] = { "Scroll of Spirit II", 0, 4, 15, 62, 8113 }, [4419] = { "Scroll of Intellect III", 0, 4, 50, 112, 8098 },
+  [8591] = { "Whistle of the Turquoise Raptor", 15, 5, 20, 2500, 10796, 78 },
   [929] = { "Healing Potion", 0, 1, 12, 75, 441 }, [2592] = { "Wool Cloth", 7, 5, 0, 33 }, [818] = { "Tigerseye", 3, 7, 0, 100 }, [6948] = { "Hearthstone", 15, 0, 0, 0, 8690 },
 }
 local ORDER = { 4604, 4605, 4606, 1707, 4607, 159, 1645, 3772, 2289, 1712, 4419, 929, 2592, 818, 6948 }
@@ -114,4 +115,7 @@ expect(before(nil, 2, 9, GEMS) == "", "not before a run: nothing goes", before(n
 expect(before(6, 2, 4, GEMS, nil, true) == "j1 j2", "residents met for one run: their gems stay", before(6, 2, 4, GEMS, nil, true))
 local P, I = include("places"), include("instances").instances
 expect(P.drinks(I.st) == 160 and P.drinks(I.mara) == 100 and P.drinks(I.smarm) == 30, "a run's drink by its bosses, not its stops", P.drinks(I.st) .. " " .. P.drinks(I.mara) .. " " .. P.drinks(I.smarm))
+-- Bought a moment ago and not learned yet (Ragmir in Sen'jin Village, 1 Jan 2027, 13:15:20).
+local mount = run({ only = { 8591, 2592 }, level = 51 })
+expect(has(mount, "Wool") and not has(mount, "Raptor"), "a mount in the bags is not sold", mount)
 if bad > 0 then error("failed: " .. bad) end
