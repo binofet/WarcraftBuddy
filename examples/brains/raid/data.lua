@@ -606,7 +606,10 @@ M.instances = {
       -- His worms (15630) rage 20 seconds after they come, six times the blow (26662): all on them at once (data.first).
       -- He carries one of us at a time to where four Hatchlings come up, and wounds his tank deeper with each stroke
       -- (data.swap). The way to him is full of Drones: many and weak, for the mages' storms (`small`), their Soldiers first.
-      { boss = 15510, name = "Fankriss the Unyielding", clear = 60, small = { [15300] = true, [15962] = true }, x = -8085.4, y = 1196.7, z = -92.0 },
+      -- They stand up again 25 seconds after they fall (the public spawn list), all 152: 218 were killed in the tunnel's
+      -- first eighty yards in fifteen minutes and the raid had not come one step further (31 Dec 2026, 16:45 to 17:00).
+      -- So it is a march, as before Broodlord: no rest and no fetching on the way.
+      { boss = 15510, name = "Fankriss the Unyielding", clear = 60, march = { x = -8200.0, y = 1658.2, z = -29.3, down = true, near = 50, small = { [15300] = true, [15962] = true } }, x = -8085.4, y = 1196.7, z = -92.0 },
     },
   },
 }

@@ -12,6 +12,8 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local prophet, data, ruins = include("raid/prophet"), include("raid/data"), include("raid/ruins")
 local temple = data.instances.temple
 expect(temple and temple.map == 531 and temple.stops[1].images and temple.sheep and temple.broken["Arcane Explosion"], "the Temple has a row, he is its first stop")
+expect(ruins.past({ z = 428.2 }, { z = 440 }) and not ruins.past({ z = 428.2 }, { z = 430 }), "past the ramp is above it")
+expect(ruins.past(temple.stops[3].march, { z = -40 }) and not ruins.past(temple.stops[3].march, { z = -29 }), "past the tunnel's mouth is below it")
 -- The Guardians' hall: a pack in it is fought in the tunnel before it, near enough to its place for the pull (100 yards).
 do
   local list = {}
