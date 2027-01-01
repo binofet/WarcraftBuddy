@@ -81,7 +81,10 @@ M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
 M.strip = { [19714] = true }
 
 -- On us while we stand where it burns: out at once, no second look.
-M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true, ["Poison Cloud"] = true }
+M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true, ["Poison Cloud"] = true, ["Toxic Vapors"] = true }
+-- Whose body poisons the ground where he fell, and how long: Lord Kri, 2,000 a second within 8 yards for 120 seconds (Toxic
+-- Vapors 25786, the client's spell data), and a stride of two.
+M.rots = { [15511] = { yards = 10, ticks = 480 } }
 
 -- He watches whoever has this (Bloodlord Mandokir's Threatening Gaze).
 M.watched = { [24314] = true }
@@ -594,7 +597,12 @@ M.instances = {
              -- The last ones, on the way down to Sartura: fought where they stood, one of us was thrown on into her room, and
              -- she and her guards were in it after 39 seconds (31 Dec 2026, 16:05:20). Back in the hall, over ninety yards from her room.
              -- `hidden`: a tank who went up with the leader was thrown sixty yards into her room, and she came again (16:19:16).
-             { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } } },
+             { x = -8352.0, y = 1815.0, wide = 60, hidden = true, anchor = { x = -8405.0, y = 1945.0, z = 3.5 } },
+             -- Those on the way to Lord Kri: the first pack from the tunnel's far side, the two before his room from where the
+             -- first one stood, round the corner and 180 yards from him: thrown there, nobody lands in his room.
+             { x = -8585.0, y = 1965.0, wide = 40, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
+             { x = -8628.0, y = 2102.0, wide = 30, hidden = true, anchor = { x = -8577.0, y = 1985.0, z = -2.0 } },
+             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, anchor = { x = -8577.0, y = 1985.0, z = -2.0 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
@@ -603,6 +611,13 @@ M.instances = {
       { boss = 15516, name = "Battleguard Sartura", clear = 75, x = -8302.5, y = 1657.7, z = -29.8,
         -- Three Guardians stand in the hall north of the way: first, or whoever is thrown there wakes them.
         via = { x = -8412.0, y = 2032.0, z = 10.3, always = true, name = "the hall north of the way" } },
+      -- Three who fight as one: Lord Kri, Princess Yauj and Vem. From the guides: he first, for he poisons us all (25812), then
+      -- she, then Vem; so it comes of itself, the least health first. Nobody stays where he fell (M.rots). Her fear (26580)
+      -- reaches 45 yards, for 8 seconds, and her Great Heal (two seconds of casting, 75,000) is broken. Her brood comes as she
+      -- dies. `clear`: fear drives us about, and the packs of Guardians stand 69 to 99 yards from him.
+      { boss = 15511, name = "Lord Kri", clear = 100, x = -8566.9, y = 2177.2, z = -4.0 },
+      { boss = 15543, name = "Princess Yauj", clear = 100, fears = true, small = { [15621] = true }, x = -8588.0, y = 2174.2, z = -4.1 },
+      { boss = 15544, name = "Vem", clear = 100, x = -8598.5, y = 2165.3, z = -4.0 },
       -- His worms (15630) rage 20 seconds after they come, six times the blow (26662): all on them at once (data.first).
       -- He carries one of us at a time to where four Hatchlings come up, and wounds his tank deeper with each stroke
       -- (data.swap). The way to him is full of Drones: many and weak, for the mages' storms (`small`), their Soldiers first.
