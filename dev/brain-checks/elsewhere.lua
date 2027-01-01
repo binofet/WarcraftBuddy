@@ -62,7 +62,7 @@ for _, side in ipairs({ 1, 2 }) do
     fresh()
     run(310, "zf", { race = side, level = level })
     local r = took and rows[took]
-    if r and (r.outside.cut_off or r.team or r.land and r.land ~= (side == 1 and "alliance" or "horde") or r.levels[1] > level) then expect(false, "level " .. level .. " race " .. side, took) end
+    if r and (r.outside.cut_off or r.outside.untried or r.team or r.land and r.land ~= (side == 1 and "alliance" or "horde") or r.levels[1] > level) then expect(false, "level " .. level .. " race " .. side, took) end
     if not took then expect(level < 22, "level " .. level .. " race " .. side .. ": some dungeon", took) end
   end
 end

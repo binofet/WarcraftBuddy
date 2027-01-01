@@ -9,7 +9,7 @@
 --            absence) finishes the stop.
 --   levels   whom it suits; with them the residents' board has a row for it by
 --            itself (world/dungeon_rows.lua). `quests`: whoever holds one of them
---            is asked first. `team = "raid"`: the raid team's alone, no row
+--            is asked first. `untried` (in `outside`): only for a party told to. `team = "raid"`: the raid team's alone, no row
 local M = {}
 
 M.instances = {
@@ -468,7 +468,8 @@ local DRAGONS = { [5277] = true, [5280] = true, [5283] = true, [5291] = true, [8
 M.instances.st = {
   levels = { 47, 55 },
   name = "Sunken Temple", map = 109,
-  outside = { map = 0, door = { x = -10175.1, y = -3995.2, z = -112.9 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true },
+  outside = { map = 0, door = { x = -10175.1, y = -3995.2, z = -112.9 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true,
+              untried = true },   -- nobody is called here, nor comes by choice, until a party told to has swum in and out
   -- From Grom'gol 4,784 yards to Stonard by the map, and nothing of 50 or more near it that would strike us.
   across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 } } },
   hearth_out = { inn = { horde = { map = 0, x = -10487.4, y = -3257.1, z = 21.0 }, alliance = { map = 0, x = -10516.0, y = -1161.0, z = 28.0 } } },

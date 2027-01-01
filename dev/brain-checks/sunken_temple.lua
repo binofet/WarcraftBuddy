@@ -58,6 +58,10 @@ G = start(-10430, -3830, -24)
 memory.gap_walk = { name = "the flooded stairs of the Temple of Atal'Hakkar", to = { x = 1, y = 1, z = 1 }, at = 1, leg = "two", stood = {} }
 expect(pcall(walk, G, MEET, 20), "what is remembered of another shape: no error")
 
+-- ---- Nobody is called there until it has been tried.
+inc = {}
+expect(include("elsewhere").open({ race = 2 }, row) == false and include("elsewhere").open({ race = 2 }, include("instances").instances.zf) == true, "untried: no party comes by choice; another place, yes")
+
 -- ---- A statue: pressed once; done when the server marks it, by either flag; not done when it only swings back.
 local function statue(answer, ticks)
   inc, memory = {}, {}

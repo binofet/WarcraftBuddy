@@ -6,7 +6,7 @@
 --   rows.meet(w, side, obs)     -- where its five meets; nil: nowhere on this map
 --   rows.way(w, side, obs)      -- true: the way in is whole and fit for our level; false and why; nil: planned yet
 --
--- Not for one: without levels, `cut_off`, or `team` (the raid team's alone).
+-- Not for one: without levels, `cut_off`, `untried` (nobody has been there yet: only a party told to), or `team` (the raid team's alone).
 -- `land`: its door is in that side's own city or country, so that side's only.
 -- Levels, door and quests are the instance's. No quest is needed (`unasked`), nor on the rows
 -- written by hand. Behind a door whose key lies elsewhere (`key_from`) one who has it calls (`key`).
@@ -61,7 +61,7 @@ function M.add(open)
   end
   for key, row in pairs(all) do
     local out = row.outside
-    if type(row.levels) == "table" and type(out) == "table" and out.door and out.meet and not out.cut_off and not row.team then
+    if type(row.levels) == "table" and type(out) == "table" and out.door and out.meet and not out.cut_off and not out.untried and not row.team then
       for _, over in ipairs({ false, true }) do
         local sides, from, n = {}, nil, 0
         for _, side in ipairs({ "alliance", "horde" }) do
