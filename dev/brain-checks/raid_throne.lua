@@ -361,4 +361,10 @@ expect(throne.hush(you, known) and memory.camp_at[1] == you.tick and memory.camp
 expect(cancelled, "the one begun is broken off")
 you.class = 11 -- a druid
 expect(not throne.hush(you, known), "a druid is not meant")
+do      -- with his bones up the blades stay on him; before any other boss of the Lair the common rule holds
+  local lair = include("raid/data").instances.bwl
+  local who = {}
+  for _, s in ipairs(lair.stops) do if include("raid/throne").stay(s) then who[#who + 1] = s.boss end end
+  if #who ~= 1 or who[1] ~= 11583 or include("raid/throne").stay(nil) then bad = bad + 1 print("WRONG", "the blades stay on Nefarian alone", #who) else print("ok   ", "the blades stay on Nefarian alone") end
+end
 if bad > 0 then error("failed: " .. bad) end
