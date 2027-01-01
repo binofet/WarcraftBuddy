@@ -1491,7 +1491,7 @@ local function post(obs, orders)
   if staged(orders) then return combat.spot(obs, orders.behind, 7) end
   local back = role == "healer" or not (role == "tank" or MELEE[obs.class] or obs.class == 2)
   local wide = 7
-  for _, s in ipairs(here.stops) do if s.march and obs.map == here.map and (obs.z or 0) > s.march.z + 5 then wide = 12 end end
+  for _, s in ipairs(here.stops) do if s.march and obs.map == here.map and ruins.past(s.march, obs) then wide = 12 end end
   return combat.spot(obs, back and orders.behind or orders.anchor, back and wide or 4)
 end
 
@@ -2533,7 +2533,7 @@ local function marching(obs, foes)
   if obs.map ~= here.map then return nil end
   for _, s in ipairs(here.stops) do
     local m = s.march
-    if m and m.small and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not at_door(obs, s) and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
+    if m and m.small and ruins.past(m, obs) and not near(obs, m, 25) and not at_door(obs, s) and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
       for _, u in ipairs(foes) do if not m.small[u.entry] then return nil end end
       return s
     end
@@ -3900,7 +3900,7 @@ local function lead_fight(obs, foes)
         end
       end
       -- Set upon where packs stand close: not here, back along our own way (raid/fallback.lua).
-      if here.apart and upon and not is_boss(foes[1].entry) and not data.alone[foes[1].entry or 0] then
+      if here.apart and upon and not is_boss(foes[1].entry) and not small_one(foes[1].entry) and not data.alone[foes[1].entry or 0] then
         local ours, near_ = {}, {}
         for _, u in ipairs(foes) do ours[u.guid] = true end
         for _, u in ipairs(rawget(wb, "foes") and wb.foes(120) or {}) do
@@ -4627,7 +4627,7 @@ local function lead_inside(obs, foes)
   end
   -- Begun anew in the hall: the place before it lies behind us (19:13).
   local on = here.stops[memory.stop + 1]
-  if stop and stop.boss < 0 and on and on.march and (obs.z or 0) > on.march.z + 5 and not near(obs, on.march, 25) then
+  if stop and stop.boss < 0 and on and on.march and ruins.past(on.march, obs) and not near(obs, on.march, 25) then
     memory.stop = memory.stop + 1
     return
   end
@@ -4879,7 +4879,7 @@ local function lead_inside(obs, foes)
      near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
   -- On the march: past where it begins, and not yet at him.
   local m = stop.march
-  local march = m and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not at_door(obs, stop)
+  local march = m and ruins.past(m, obs) and not near(obs, m, 25) and not at_door(obs, stop)
   if m and not march and near(obs, m, 25) and not at_door(obs, stop) and unbuffed(obs, "march to " .. stop.name) then
     set_phase(obs, "ready")
     if obs.moving then stand(obs) end
@@ -5886,7 +5886,7 @@ local function disarm(obs, foes)
   local on = marching(obs, {}) ~= nil
   -- At him too: three of them reach where he is fought.
   for _, s in ipairs(here.stops) do
-    on = on or s.device and s.march and (obs.z or 0) > s.march.z + 5 and (near(obs, s, s.march.near) or s.stand and near(obs, s.stand, 45)) and not (memory.run and memory.run.down and memory.run.down[s.boss])
+    on = on or s.device and s.march and ruins.past(s.march, obs) and (near(obs, s, s.march.near) or s.stand and near(obs, s.stand, 45)) and not (memory.run and memory.run.down and memory.run.down[s.boss])
   end
   local before = false
   if not on and l and l.phase ~= "fight" and l.phase ~= "pull" then

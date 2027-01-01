@@ -886,6 +886,13 @@ function M.run(obs, foes, boss, stop, how)
   return false
 end
 
+-- Past where a march begins (`march` in data.lua)? By height: up the ramp in Blackwing Lair, and `down` into the
+-- Drones' tunnel in the Temple.
+function M.past(m, obs)
+  if m.down then return (obs.z or m.z) < m.z - 5 end
+  return (obs.z or 0) > m.z + 5
+end
+
 -- The open ground (`open` in data.lua) of this instance that counts where we stand: not that of a floor above us
 -- (`low`: we stand higher than this). The ramp in Blackwing Lair lies in the same circle as the hall two floors up.
 function M.open(here, obs)
