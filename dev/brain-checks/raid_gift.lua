@@ -109,4 +109,10 @@ gift.spare({})
 expect(masks() == "7 15 3", "places not known: as offered", masks())
 gift.spare({ free_slots = 5 }) gift.spare({ free_slots = 5 })
 expect(masks() == "3 11 3", "five free: greed is off, need stays, once", masks())
+-- Six yards off, but not among the nearest twenty-four (a healthstone for one in the crowd, 1 Jan 2027, 07:41).
+state, did = nil, {}
+wb.roster = function() return { members = { { guid = "v", name = "Vensyn", distance = 6, in_view = true } } } end
+gift.order("give 9421 Vensyn")
+gift.run({ tick = 9000, in_combat = false, units = {} }, group)
+expect(table.concat(did, ",") == "trade_ask", "one in the crowd is found in the roster", table.concat(did, ","))
 if bad > 0 then error("failed: " .. bad) end
