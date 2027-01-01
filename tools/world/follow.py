@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stays with a character and tells whoever listens what the world round it consists of, piece by piece, as it moves.
 
-  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR] [--moving]
+  follow.py NAME [--radius 80] [--port 7331] [--detail 512] [--mesh-dir DIR] [--moving] [--effects]
 
 Each 33-yard square of ground with what stands on it, each room of a building and each dressed figure is a GLB file of its own, made
 once and kept in ~/.cache/wb-world/pieces (they hold the game's own models and textures: they stay on this machine). A program such as
@@ -28,6 +28,16 @@ lying there. What is played is chosen as the client does it: standing, walking o
 by the weapon, a spell by its visual, death. Fading over from one clip to the next is the listener's. A dead one whose model has no such clip
 comes lying, without a skeleton, as everybody does without --moving.
 
+With --effects what spells show is told too; the files are of their own kind, see effects.py:
+
+  {"effect": number, "file": path, "play": "round" | "once", "seconds": of a round or until it is gone, "size": .., and where:
+      "on": guid, "place": [ahead, left, up] on a figure, in yards at its size 1; it goes and turns with it
+      "at": [x, y, z], "facing": radians       on the ground
+      "at": .., "to": [x, y, z], "ms": ..      flies there in that time, and is gone}
+  {"over": number}                              one that goes round begins no more particles; those there are live to their end
+
+Who leaves takes along what is on them. Somebody who comes later is told what goes round.
+
 Places are the game's own (x north, y west, z up, in yards): put a file's root at `at`. A line sent back, {"follow": "Name"}, changes who
 is followed. Only what our characters see is known; it listens to one of them, as the stream's cameras do, and presses nothing.
 """
@@ -39,6 +49,7 @@ import json
 import math
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
@@ -49,6 +60,7 @@ import live
 from light import rgb
 from acts import Doing, Spells
 from world import HERE, World, everybody
+import effects
 from live import REPO
 
 MIDDLE = 32 * 16                                # squares from the map's corner to its middle
@@ -78,9 +90,10 @@ def squares_near(x, y, radius):
 
 class Pieces:
     """Makes the files. Everything here runs in one thread of its own."""
-    def __init__(self, game, folder, detail, mesh_dir=None, moving=False):
+    def __init__(self, game, folder, detail, mesh_dir=None, moving=False, sparks=False):
+        self.sparks = sparks
         self.game, self.detail, self.mesh_dir, self.moving = game, detail, mesh_dir, moving
-        code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "live", "world", "../portraits/dress", "../portraits/client_files"))
+        code = b"".join((HERE / f"{n}.py").read_bytes() for n in ("formats", "gltf", "light", "live", "world", "effects", "../portraits/dress", "../portraits/client_files"))
         self.folder = Path(folder) / f"{hashlib.sha256(code).hexdigest()[:12]}-{detail}{'-moving' * moving}"          # made another way, they are other files
         self.folder.mkdir(parents=True, exist_ok=True)
         self.first, self.maps, self.tiles, self.meshes, self.made, self.seconds = None, {}, {}, {}, 0, 0.0
@@ -189,7 +202,7 @@ class Pieces:
         return self.keep(name, make)
 
     def figure(self, who, being):
-        """(file, size, clips, hands) of a dressed character or a creature, the last two as acts.Doing wants them; None where it cannot be made or
+        """(file, size, clips, hands, places) of a dressed character or a creature, clips and hands as acts.Doing wants them, places as effects.Sparks does; None where it cannot be made or
         there is nothing to see."""
         dead = being.dead()
         if self.moving and (not (out := self.dressed(who, being, False)) or not dead or "death" in out[2]):
@@ -208,9 +221,27 @@ class Pieces:
                 return None
             w.put(who.get("race") or who["character"], w.root, (made[0], 1), clips="")
             rig = made[0][1] if isinstance(made[0], tuple) else None
-            note.write_text(json.dumps([made[1], {n: c[:2] for n, c in rig.clips.items()} if rig else {}, rig.hands if rig else {}]))
+            note.write_text(json.dumps([made[1], {n: c[:2] for n, c in rig.clips.items()} if rig else {}, rig.hands if rig else {}, w.places]))
             self.keep(name, lambda: w)
         return str(file), *json.loads(note.read_text())
+
+    def effect(self, model, again):
+        """(file, seconds) of an effect; None where there is nothing of it to see."""
+        name = "effect-" + hashlib.sha256(f"{model.lower()} {again}".encode()).hexdigest()[:16]
+        file, note = self.folder / f"{name}.glb", self.folder / f"{name}.seconds"
+        if not note.exists():
+            try:
+                made = effects.make(self.game, model, again)
+            except (FileNotFoundError, ValueError, KeyError, IndexError, struct.error) as e:
+                print(f"{model}: {e!r}", file=sys.stderr, flush=True)
+                made = None
+            if made:
+                part = file.with_suffix(".part")
+                part.write_bytes(made[0].bytes())
+                part.replace(file)
+            note.write_text(json.dumps(made and made[1]))
+        seconds = json.loads(note.read_text())
+        return (str(file), seconds) if seconds else None
 
 
 class Follower:
@@ -219,6 +250,8 @@ class Follower:
         self.worker, self.listeners, self.state, self.want = ThreadPoolExecutor(1), set(), {}, None
         self.told = {}                          # {guid: a Being as a listener has it, the real one, and how many of its steps that holds}
         self.doing, self.spells = {}, Spells(pieces.game) if pieces.moving else None         # {guid: what it does}, of those on their bones
+        self.sparks, self.shown, self.places = effects.Sparks(effects.Visuals(pieces.game), self.show, self.spark) if pieces.sparks else None, {}, {}
+        self.round = {}                         # {number: line} of the effects that go on
         self.view, self.names, self.hour = None, {}, lambda: time.localtime().tm_hour + time.localtime().tm_min / 60
 
     # ---- telling
@@ -226,7 +259,9 @@ class Follower:
     def say(self, key, line):
         """Tells everybody, and remembers it for those who come later: what is under one key replaces what was."""
         if key[0] == "world":
-            self.state, self.told, self.doing = {}, {}, {}
+            self.state, self.told, self.doing, self.places, self.round = {}, {}, {}, {}, {}
+            if self.sparks:
+                self.sparks.on = {}
         if line is None:
             old = self.state.pop(key, None)
             if old is None:
@@ -253,6 +288,8 @@ class Follower:
         for guid, d in self.doing.items():
             if d.line and self.view:
                 writer.write(json.dumps({"act": guid, **d.later(self.view.now)}, separators=(",", ":")).encode() + b"\n")
+        for line in self.round.values():
+            writer.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
         self.listeners.add(writer)
         try:
             while line := await reader.readline():
@@ -266,6 +303,21 @@ class Follower:
             pass
         self.listeners.discard(writer)
         writer.close()
+
+    def show(self, model, again):
+        """The file of an effect, if it is there; else it is made, and seen the next time."""
+        key = model, again
+        if key not in self.shown:
+            self.shown[key] = None
+            self.worker.submit(lambda: self.shown.__setitem__(key, self.pieces.effect(model, again)))
+        return self.shown[key]
+
+    def spark(self, line):
+        if "over" in line:
+            self.round.pop(line["over"], None)
+        elif line["play"] == "round" and "ms" not in line:
+            self.round[line["effect"]] = line
+        self.send(line)
 
     # ---- following
 
@@ -324,6 +376,8 @@ class Follower:
             for guid in self.told.keys() & view.beings.keys() if view.whole else ():
                 self.move(guid, view.beings[guid], now)
                 self.act(guid, view.beings[guid], now)
+            if self.sparks and view.whole:
+                self.sparks.news(now, view.beings, {g: p for g, p in self.places.items() if g in view.beings})
             for b in view.beings.values():
                 b.acts.clear()
             await asyncio.sleep(TICK)
@@ -405,6 +459,7 @@ class Follower:
             self.say(("figure", guid), None)
             self.told.pop(guid, None)
             self.doing.pop(guid, None)
+            self.places.pop(guid, None)
         dressed = False
         for guid, b in sorted(there.items(), key=lambda t: (('figure', t[0]) not in self.state, math.dist(t[1].at, spot))):
             if b.kind == live.CREATURE:
@@ -432,6 +487,9 @@ class Follower:
                     looks = World.looks(who, b, lies())
                 self.say(("figure", guid), {"figure": guid, **called, "dead": b.dead(), "file": made and made[0], "size": made[1] if made else 1,
                                             "looks": looks, **way})
+                self.places.pop(guid, None)
+                if made and made[4:]:
+                    self.places[guid] = made[4]
                 self.act(guid, b, view.now)
 
     @staticmethod
@@ -455,6 +513,7 @@ def main():
     a.add_argument("--detail", type=int, default=512)
     a.add_argument("--mesh-dir", default=os.environ.get("WB_NAV_DIR"))
     a.add_argument("--moving", action="store_true")
+    a.add_argument("--effects", action="store_true")
     a.add_argument("--folder", type=Path, default=Path.home() / ".cache/wb-world/pieces")
     o = a.parse_args()
     if o.folder.resolve().is_relative_to(REPO):
@@ -462,7 +521,7 @@ def main():
     os.nice(19)
     from client_files import Game
     try:
-        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir, o.moving)))
+        asyncio.run(serve(o, Pieces(Game(), o.folder.resolve(), o.detail, o.mesh_dir, o.moving, o.effects)))
     except KeyboardInterrupt:
         pass
 
