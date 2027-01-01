@@ -1746,14 +1746,8 @@ local function place(obs, boss, orders)
   if ready < 0 then return false end
   local apart = (is_boss(boss.entry) or {}).apart
   if apart and (role == "healer" or not (role == "tank" or MELEE[obs.class] or obs.class == 2)) then
-    local all, class = {}, {}
-    for _, m in ipairs(allies.list(obs, 150)) do if m.name then class[m.name] = m.class end end
-    class[me] = obs.class
-    for _, name in ipairs(data.members) do
-      local r, k = data.role[name], class[name]
-      if k and (r == "healer" or r ~= "tank" and not MELEE[k] and k ~= 2) then all[#all + 1] = { name = name, healer = r == "healer" } end
-    end
-    local to = include("raid/ring").go(obs, boss, apart, all, me)
+    local ring = include("raid/ring")
+    local to = ring.go(obs, boss, apart, ring.list(allies.list(obs, 150), me, obs.class, data.members, data.role, MELEE), me)
     if to then go(obs, to) return true end
     return false
   end

@@ -38,7 +38,10 @@ end
 -- Who of the hunters wears it: the first by name of those alive. They do not add up.
 function M.wearer(people)
   local best
-  for _, m in ipairs(people) do if m.class == 3 and not m.dead and m.name and (not best or m.name < best) then best = m.name end end
+  for _, m in ipairs(people) do 
+    local name = m.class == 3 and not m.dead and m.name and string.lower(m.name)      -- the roster writes a capital letter
+    if name and (not best or name < best) then best = name end
+  end
   return best
 end
 return M
