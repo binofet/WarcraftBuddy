@@ -6309,7 +6309,7 @@ local function to_far(obs, why, sure)
     -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
     -- 47 to 60 yards from a leader who stood "waiting: baxbel far").
     local patience = here and obs.map ~= here.map and 80 or 480
-    -- One that comes nearer does not stay: the wait begins anew with each yard,
+    -- One that comes nearer does not stay: the time it walked to get there is not counted,
     -- till we have set out ourselves. (dg5a, the Slave Pens, 2026-12-26: the
     -- tank back at the entrance 14:04:41, the four on their way, 605 yards and
     -- then 311; two minutes on it went to them alone, and four Bogstroks that
@@ -6317,8 +6317,17 @@ local function to_far(obs, why, sure)
     if not fw.went and m and m.x then
       if type(fw.least) ~= "table" then fw.least = {} end
       local d, least = field.gap(obs, m), fw.least[far]
+      -- Only the time it walked, and not the wait from its start: a second from each new place of its, for the frames tell
+      -- whole yards and a walk makes two and a half a second. (Ragbol, the Sunken Temple, 1 January 2027, 16:12:14 to past
+      -- 16:19: alone on the gallery, no way to us under three times the distance, so it stood; every forty seconds it tried
+      -- again and came two yards nearer, and our two minutes began anew each time.)
+      local w = fw.walk
+      if type(w) ~= "table" or w.name ~= far or type(w.n) ~= "number" or type(w.tick) ~= "number" then w = { name = far, n = 0, tick = obs.tick } fw.walk = w end
+      if w.x ~= m.x or w.y ~= m.y then w.at = w.x and obs.tick or nil w.x, w.y = m.x, m.y end
+      if type(w.at) == "number" and obs.tick >= w.at and obs.tick - w.at < 4 then w.n = w.n + math.max(0, math.min(4, obs.tick - w.tick)) end
+      w.tick = obs.tick
       if type(least) ~= "number" or d < least - 1 then
-        if least then fw.tick = obs.tick end
+        if least then fw.tick, w.n = math.min(obs.tick, fw.tick + w.n), 0 end
         fw.least[far] = d
       end
     end
