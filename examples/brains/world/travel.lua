@@ -1749,7 +1749,9 @@ local GAPS = {
   -- leads under the wall into the hall, and from there the map has a whole way to the portal (-10175 -3995, 258 yd from
   -- the inner end as the crow flies). The bends by the building's own walls: each leg clear both ways, 0.7 yd to every side.
   { name = "the flooded stairs of the Temple of Atal'Hakkar", map = 0, trial = true, reach = 270,
-    out = { x = -10405, y = -3835, z = -41.1 }, into = { x = -10375, y = -3840, z = -41.1 },
+    -- (Not -10405 -3835: a ledge of the building lies over the water there, at -39. Ragdan stood on it, 1 Jan 2027 10:03:45:
+    -- "a wall is in the way". From here the first bend is clear from every height from -39 down, a yard and a half round about.)
+    out = { x = -10408.5, y = -3833.6, z = -41.1 }, into = { x = -10375, y = -3840, z = -41.1 },
     dive = { { x = -10400, y = -3837, z = -47 }, { x = -10382, y = -3840, z = -47 } } },
 }
 M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
