@@ -20,6 +20,7 @@ local field = include("field")
 local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
+local lost = include("lost_sight")
 local water = include("water")
 local own_time = false     -- no leader of ours about: set each tick
 -- Free time out of his party: Tirion's artisan (artisan.lua), switched on by
@@ -291,6 +292,15 @@ end
 
 -- -------------------------------------------------------------- fighting
 
+-- What has us. One given up for want of sight (lost_sight.lua) only when no other has us.
+local function on_us(obs, foes)
+  local on
+  for _, f in ipairs(foes) do
+    if f.target == obs.guid and (not on or lost.here(obs, on) and not lost.here(obs, f)) then on = f end
+  end
+  return on
+end
+
 -- Whom to hit: the leader's target when it is fighting us; else what is on
 -- us; else what is on the healer; else what is on anyone. Nothing that is not
 -- already fighting the party, ever: the leader pulls.
@@ -298,7 +308,8 @@ local function choose(obs, foes, leader)
   local lead = leader and unit_of(obs, leader.guid)
   local his = lead and unit_of(obs, lead.target)
   for _, f in ipairs(foes) do if his and f.guid == his.guid then return his, lead end end
-  for _, f in ipairs(foes) do if f.target == obs.guid then return f, lead end end
+  local on = on_us(obs, foes)
+  if on then return on, lead end
   local healer
   for _, m in ipairs(obs.party) do
     local u = unit_of(obs, m.guid)
@@ -332,6 +343,8 @@ local function fight(obs, foes, leader, healer)
                 target.health > target.max_health * 0.95
   if fresh and not on_me then return end
   if memory.going then memory.going = nil if obs.moving then wb.stop() end end
+  -- Alone with one behind a wall: not from where we stand. With him in view we stay: he comes for it.
+  if on_me and not lead and lost.step(obs, target) then return end
   combat.fight(obs, target)
 end
 
@@ -389,9 +402,8 @@ function decide(obs)
   if memory.hold_until and obs.time < memory.hold_until then
     combat.rolls(obs)
     if obs.dead or obs.ghost then return end
-    for _, f in ipairs(field.engaged(obs, field.ours(obs))) do
-      if f.target == obs.guid then return combat.fight(obs, f) end
-    end
+    local on = on_us(obs, field.engaged(obs, field.ours(obs)))
+    if on then return combat.fight(obs, on) end      -- behind a wall too: a hold ends by itself, and is no walk of ours
     if HEALERS[obs.class] then combat.support(obs) end
     return
   end
@@ -458,9 +470,11 @@ function decide(obs)
     if artisan and not on and artisan.step(obs, foes, nil, leave and on == false or nil) then return end
     -- Not in his party: stand where we are; only defend ourselves.
     if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end
-    local on_me
-    for _, f in ipairs(foes) do if f.target == obs.guid then on_me = f end end
-    if on_me then return combat.fight(obs, on_me) end
+    local on_me = on_us(obs, foes)
+    if on_me then
+      if not lost.step(obs, on_me) then combat.fight(obs, on_me) end
+      return
+    end
     if obs.moving then wb.stop() end
     if not camp.consume(obs) then combat.upkeep(obs) end
     return
