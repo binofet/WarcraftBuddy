@@ -124,6 +124,42 @@ local function lowest(obs, finished)
 end
 local function full(obs) return #obs.quests >= quest.LOG_FULL end
 
+-- Over here to stay, the quests of the old world only fill the log: Calfay, 63, came to Honor Hold with ten and took one of its
+-- quests; Wyndan and Tarnus did 5 and 6 in their first 18 hours (1 Jan 2027). Each whose every giver and taker known to the
+-- data stands elsewhere is dropped, one at a time. Kept: a class's own, and one a company is for.
+-- (wb.spawns tells of the map we stand on only, and names no map.)
+local function old(obs, q)
+  local known = false
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(q.id) or {}) do
+    for _, p in ipairs((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 1) or {}) do
+      if not ride.other_land(STAIR, { map = 530, x = p.x, y = p.y }) then return false end
+    end
+    known = true
+  end
+  return known and not (quest.class_quest and quest.class_quest(q.id)) and not include("company").keeps(obs, q.id)
+end
+local function clear(obs, s)
+  if type(s.cleared) == "number" and obs.tick >= s.cleared and obs.tick - s.cleared <= ANSWER then return s.clearing end
+  s.cleared, s.clearing = obs.tick, nil
+  for _, q in ipairs(wb.quest_drop and obs.quests or {}) do
+    if old(obs, q) and (s.tried or {})[q.id] == nil then
+      s.tried = s.tried or {}
+      s.tried[q.id] = true
+      s.clearing = true
+      wb.log("dropping quest " .. q.id .. ": of the old world, and we live in Outland now")
+      wb.quest_drop(q.id)
+      return true
+    end
+  end
+  return false
+end
+-- Those who live here already: by the stone's home.
+local function lives_here(obs)
+  if not over_there(obs) or not wb.home then return false end
+  local map, _, y = wb.home()
+  return map == 530 and y ~= nil and not ride.other_land(STAIR, { map = 530, y = y, x = 0 })
+end
+
 local function begins(obs)
   local s = store()
   if type(s.looked) == "number" and obs.tick >= s.looked and obs.tick - s.looked < 240 then return false end
@@ -283,6 +319,7 @@ local function word(obs, s, us, walk)
 end
 
 local function arrived(obs, s, us)
+  if clear(obs, s) then return true end      -- before the look round for the town's own
   s.stage, s.rest, s.since, s.talk, s.arrived, s.been = nil, nil, nil, nil, true, true
   local L = memory.life
   if type(L.surveyed) == "table" then L.surveyed[us.hub.name] = nil end
@@ -295,6 +332,7 @@ end
 function M.step(obs, walk)
   local s = store()
   if obs.dead or obs.ghost then return false end
+  if not s.stage and not obs.in_combat and allowed() and obs.level >= LEAST and lives_here(obs) then clear(obs, s) end
   if not s.stage and not begins(obs) then return false end
   s = store()
   local us = mine(obs)

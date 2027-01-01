@@ -231,6 +231,30 @@ expect(include("over_sea").free(o) == false, "a leave is on: no sea trip")
 run(20)
 expect(out.on() and not memory.life.leave, "but to Outland, and the leave is over", table.concat(said, " | "))
 
+-- The quests of the old world are dropped on arrival, before the town's own are looked for; and by those who live here already.
+-- (As the client: wb.spawns tells of the map we stand on only, and names no map.)
+local function people()
+  wb.quest_givers = function(id) return { { kind = "creature", entry = id, ender = true } } end
+  wb.spawns = function(e) return o.map == 530 and e >= 100 and { { x = -700, y = 2700, z = 95, distance = 1 } } or e == 50 and o.map == 530 and { { x = -4000, y = -11800, z = 1, distance = 9 } } or {} end
+  wb.quest_drop = function(id) dropped[#dropped + 1] = id if holds(id) then table.remove(o.quests, holds(id)) end end
+end
+start("alliance", 61, 0, -11004, -3300) kept = { outland = true } people()
+o.quests = { { id = 7, complete = true, objectives = {} }, { id = 8, objectives = {} }, { id = 50, objectives = {} }, { id = 9, objectives = {} } }
+quest.class_quest = function(id) return id == 9 end
+run(900)
+table.sort(dropped)
+expect(has("in Outland, by Honor Hold") and table.concat(dropped, ",") == "7,8,50", "arrived: those of Azeroth and the draenei's isles go, a class's own stays", table.concat(dropped, ","))
+start("alliance", 64, 530, -708, 2739) kept = {} people()
+wb.home = function() return 530, -708, 2739, 95 end
+o.quests = { { id = 7, complete = true, objectives = {} }, { id = 10058, objectives = {} }, { id = 8, objectives = {} } }
+run(60)
+expect(table.concat(dropped, ",") == "7,8" and holds(10058), "living here already: the same", table.concat(dropped, ","))
+start("alliance", 64, 530, -708, 2739) kept = {} people()
+wb.home = function() return 0, -8867, 673, 97 end
+o.quests = { { id = 7, objectives = {} } }
+run(60)
+expect(#dropped == 0, "a visitor whose home is in Azeroth keeps them", table.concat(dropped, ","))
+
 -- What goes wrong.
 start("alliance", 61, 0, -11004, -3300) kept = { outland = true } given = false
 run(400)
