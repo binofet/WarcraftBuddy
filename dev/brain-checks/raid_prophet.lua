@@ -23,7 +23,12 @@ do
       list[#list + 1] = (p[1] - f.x) ^ 2 + (p[2] - f.y) ^ 2 < f.wide ^ 2 and "1" or "0"
     end
   end
-  expect(table.concat(list) == "110000000" .. "001000000" .. "000100000" .. "000010000" .. "000001000" .. "000000100", "each pack of the hall has its place", table.concat(list))
+  expect(table.concat(list) == "110000000" .. "001000000" .. "000100000" .. "000010000" .. "000001000" .. "000000100" .. "000000000", "each pack of the hall has its place", table.concat(list))
+  local f = temple.open[#temple.open]
+  for _, p in ipairs({ { -8824.8, 1504.4 }, { -8850.7, 1524.0 }, { -8887.6, 1503.2 } }) do
+    local far = math.sqrt((p[1] - f.anchor.x) ^ 2 + (p[2] - f.anchor.y) ^ 2)
+    expect((p[1] - f.x) ^ 2 + (p[2] - f.y) ^ 2 < f.wide ^ 2 and far > 150 and far < f.reach + 45, "a Defender is led far from the others", far)
+  end
 end
 local function row_of(e) for _, s in ipairs(temple.stops) do if s.boss == e then return s end end end
 local function him(guid, hp, max) return { guid = guid, entry = 15263, health = hp, max_health = max or 466375 } end

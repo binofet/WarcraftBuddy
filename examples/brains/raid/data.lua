@@ -101,7 +101,7 @@ M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Ji
 -- A number: carried away only when so many seconds are left. Vaelastrasz's burns
 -- for twenty and doubles what its bearer does, and he is a race.
 -- Plague (22997, an Anubisath Guardian's): forty seconds, and all about its bearer suffer.
-M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true }
+M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true, [26556] = true }      -- 26556: the same of an Anubisath Defender (Temple of Ahn'Qiraj)
 -- No bosses, but each stamps (War Stomp 24375: 15 yards about him by the client's spell data, 15.1 the farthest
 -- blow of a record) and stuns whom it strikes: three Death Talon Wyrmguards stamped in the same moment, eight
 -- seconds in, 1,155 to 2,311 a blow, and eleven of ours beside them were dead or stunned; the wipe of 30 Dec 21:00.
@@ -110,7 +110,7 @@ M.stamps = { [12460] = 17 }
 -- Woken with a shot from where we stand, though no boss: walked up to, those three did not stir until the leader
 -- was six yards from them, and he was dead two seconds later, 45 yards from the raid (the same pull).
 M.shot_at = { [12460] = true }
-M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he would bring it along
+M.kept = { [22997] = true, [26556] = true }      -- not carried off by who has a foe on him: he would bring it along
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
@@ -124,10 +124,11 @@ M.spins = { [26083] = true, [26038] = true }
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
 -- From the client's spell data: the mark (25698) stands on him seven seconds, he is stunned, then
 -- 25699 strikes for about 4,690 within 20 yards.
-M.dying = { [15355] = 30 }
+-- The Defenders of the Temple (15277) carry the same powers under other numbers (the guides): four of eight, drawn anew each pull.
+M.dying = { [15355] = 30, [15277] = 30 }
 -- Pulled only while no other foe is within so many yards of him: a second Guardian on his round
 -- joined after 24 s, and both called Warriors, eleven in a minute (24 Dec 15:35).
-M.alone = { [15355] = 60 }
+M.alone = { [15355] = 60, [15277] = 60 }
 -- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
 -- and did more than all else, his Shadow Storm strikes those who stand far off.
 -- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
@@ -150,7 +151,8 @@ M.kind = {
   -- in 67 claps of twenty-five yards, and the half was gone (25 Dec 13:00). So those who stand
   -- back stand back together, and each of the two clumps shares the Meteor that falls on it.
   [2834] = { name = "Thunderclap", out = 27 },
-  [22997] = { name = "Plague", out = 27 },
+  [22997] = { name = "Plague", out = 27 }, [26556] = { name = "Plague", out = 27 },
+  [26554] = { name = "Thunderclap", out = 27 }, [26558] = { name = "Meteor", go = "in" },
 }
 M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 
@@ -228,7 +230,9 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
 -- A voice, not an enemy (Nefarian's Troops); the trolls in Jin'do's pit, back every twenty seconds.
-M.never = { [15514] = true, [15505] = true, [14459] = true, [14826] = true }
+-- And the Temple's small Scarabs and Scorpions (15316, 15317): fetching one brought a Defender on us, the raid 140 yards
+-- back already at the place for it (1 Jan 2027, 08:22:56). Who comes by himself is struck all the same.
+M.never = { [15316] = true, [15317] = true, [15514] = true, [15505] = true, [14459] = true, [14826] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409, lava = true,
@@ -605,7 +609,11 @@ M.instances = {
              -- be at the pull; from 178 and 181 yards it held (25 Dec).
              { x = -8585.0, y = 1965.0, wide = 40, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
              { x = -8628.0, y = 2102.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } },
-             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } } },
+             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } },
+             -- The field of the Anubisath Defenders: those of us who stand back from a Thunderclap went 27 yards back, to the
+             -- next of them, and two clapped together (527,000 in all, the raid lost; 1 Jan 2027, 08:11:40). At the hall's head,
+             -- 190 yards from where they walk. `reach`: that far he is led.
+             { x = -8855.0, y = 1505.0, wide = 75, reach = 220, anchor = { x = -8697.0, y = 1650.0, z = -82.8 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
@@ -640,6 +648,8 @@ M.instances = {
         -- stepped in to cast and were sent out again, 75% of the time on their feet and nothing cast (1 Jan 2027, third try).
         apart = { healers = 18, others = 25 }, aspect = "Aspect of the Wild",
         x = -8515.8, y = 1693.7, z = -90.5 },
+      -- Five Anubisath Defenders walk about before the Emperors' hall: one at a time (M.alone). This place lies behind the last.
+      { boss = -7, name = "the head of the Emperors' stairs", x = -8911.0, y = 1385.0, z = -101.0 },
     },
   },
 }
