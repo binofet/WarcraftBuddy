@@ -6321,8 +6321,10 @@ local function to_far(obs, why, sure)
       -- whole yards and a walk makes two and a half a second. (Ragbol, the Sunken Temple, 1 January 2027, 16:12:14 to past
       -- 16:19: alone on the gallery, no way to us under three times the distance, so it stood; every forty seconds it tried
       -- again and came two yards nearer, and our two minutes began anew each time.)
-      local w = fw.walk
-      if type(w) ~= "table" or w.name ~= far or type(w.n) ~= "number" or type(w.tick) ~= "number" then w = { name = far, n = 0, tick = obs.tick } fw.walk = w end
+      -- Kept for each by name: "far" is the farthest of this tick, and two side by side change places (Uther's reading of PR 2132).
+      if type(fw.walk) ~= "table" then fw.walk = {} end
+      local w = fw.walk[far]
+      if type(w) ~= "table" or type(w.n) ~= "number" or type(w.tick) ~= "number" then w = { n = 0, tick = obs.tick } fw.walk[far] = w end
       if w.x ~= m.x or w.y ~= m.y then w.at = w.x and obs.tick or nil w.x, w.y = m.x, m.y end
       if type(w.at) == "number" and obs.tick >= w.at and obs.tick - w.at < 4 then w.n = w.n + math.max(0, math.min(4, obs.tick - w.tick)) end
       w.tick = obs.tick
