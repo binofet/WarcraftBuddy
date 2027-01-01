@@ -77,4 +77,24 @@ open = { 0, 0, 12 } start() run(230, 245)
 expect(inn() == THRALLMAR.entry, "Quel'Thalas is another land of the same map", inn())
 open = { 0, 8 } start() memory.resident = { unreached = { [ZABRA.entry] = true } } run(230, 245)
 expect(inn() == THRALLMAR.entry, "a town there was no way to is passed over", inn())
+
+-- Killed on the way there.
+open = { 4, 8 } start() run(230, 245)
+local used
+wb.use_item, wb.resident_use_item = function(g) used = g end, function(g) used = g end      -- (the second: past guard_hearth)
+wb.items = function() return { { entry = 6948, guid = "STONE" } } end
+local far = { x = 200, y = 5000, items = { { entry = 6948, guid = "STONE" } } }
+memory.stats = memory.stats or {}
+local before = memory.stats.deaths or 0
+memory.stats.deaths = before + 1 run(246, 250, far)
+expect(inn() == ZABRA.entry and not used, "killed once on the way: on", inn())
+memory.stats.deaths = before + 2 run(251, 255, far)
+expect(inn() == THRALLMAR.entry and has("killed twice on the way to Zabra'jin's keeper: back to Floyd Pinkus"), "twice: the old town again", inn())
+expect(used == "STONE", "and by the stone", tostring(used))
+expect(kept.resident.inn.entry == THRALLMAR.entry and kept.resident.home == THRALLMAR.entry, "kept so for a restart")
+memory.resident.onward_at = nil run(470, 485)
+expect(inn() == THRALLMAR.entry, "and not sent there again", inn())
+open = { 4, 8 } start() run(230, 245)
+memory.resident.home_done = true memory.stats = { deaths = 9 } run(246, 250)
+expect(inn() == ZABRA.entry, "once at home there deaths send nobody back", inn())
 if bad > 0 then error(bad .. " wrong") end

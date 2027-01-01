@@ -407,12 +407,39 @@ local function onward(obs, inn)
   if not best then return nil end
   wb.log(string.format("resident: on from %s: %d quests open round %s for one of %d, %d left here and in hand", inn.name, most, inn_name(best.entry), obs.level, left))
   s.onward_at = obs.time
+  s.onward_from, s.onward_deaths = inn, memory.stats and memory.stats.deaths or 0
   s.inn = { entry = best.entry, map = 530, x = best.x, y = best.y, z = best.z, name = inn_name(best.entry), faction = best.faction, onward = true }
   s.inn_checked, s.home_done, s.home_kept, s.bound, s.arrived, s.barren, s.stretch = CHECK, nil, nil, nil, nil, nil, nil
   s.wait, s.no_way = nil, nil
   keep_inn(s.inn)
   if rally then rally.about = nil end
   return s.inn
+end
+
+-- Killed twice on the way to the new house: not on into it, as with the other long trips (outland.lua, mount.lua). Back to
+-- the town we left, by the stone, which is still bound there (settle). Of the first seven to move on 1 Jan 2027 four came there
+-- with one death between them; Rakgor (61) fell 20 times in 50 minutes between Thrallmar and the next inn, Bartok (62) 6 times.
+local function turned_back(obs)
+  local s = store()
+  if not s.inn or not s.inn.onward or s.home_done or obs.dead or obs.ghost then return end
+  local deaths = memory.stats and memory.stats.deaths or 0
+  if type(s.onward_deaths) ~= "number" or deaths < s.onward_deaths then s.onward_deaths = deaths end
+  if deaths - s.onward_deaths < 2 then return end
+  s.unreached = s.unreached or {}
+  s.unreached[s.inn.entry] = true
+  local other = s.onward_from
+  if not other then                                        -- (moved before a restart)
+    local c = town_by_quests(obs)
+    other = c and { entry = c.entry, map = obs.map, x = c.x, y = c.y, z = c.z, name = inn_name(c.entry), faction = c.faction }
+  end
+  s.onward_deaths = nil
+  if not other then return end
+  wb.log(string.format("resident: killed twice on the way to %s: back to %s", s.inn.name, other.name))
+  s.inn, s.inn_checked, s.home_done, s.bound, s.arrived, s.wait, s.no_way = other, CHECK, true, nil, nil, nil, nil
+  s.onward_from, s.turned = nil, true
+  keep_inn(other)
+  keep_home(other)
+  if rally then rally.about = nil end
 end
 
 local function town(obs)
@@ -488,6 +515,7 @@ local function town(obs)
     local named = inn_name(s.inn.entry)
     if named and not string.match(named, "^%d+$") then s.inn.name = named keep_inn(s.inn) end
   end
+  turned_back(obs)
   if s.inn then return onward(obs, s.inn) or s.inn end
   if obs.dead or obs.ghost then return nil end
   if s.off or s.off_failed and ride.resting(obs) then return nil end      -- failed: the ride is asked for again after its rest
@@ -655,7 +683,7 @@ end
 -- out from Tirisfal and lay an hour in the Western Plaguelands, killed four times, every way out "not taken"; the
 -- stone in its bags led back to where the safe road begins (26 Dec). Not one who has moved house: it left that place.
 local STONE, STONE_SPELL = 6948, 8690
-local function stone_back(obs, inn)
+local function stone_back(obs, inn, why)
   local s = store()
   -- (home_done is no sign of having lived there: homecoming sets it when it gives the walk up, too.)
   if type(inn.moved) == "number" or not (wb.home and wb.use_item) or obs.in_combat then return false end
@@ -666,7 +694,7 @@ local function stone_back(obs, inn)
   for _, item in ipairs(wb.items and wb.items() or obs.items or {}) do
     if item.entry == STONE then
       if obs.moving then wb.stop() end
-      wb.log(string.format("resident: no way to %s from here: the hearthstone to our old home first", inn.name))
+      wb.log("resident: " .. (why or string.format("no way to %s from here: the hearthstone to our old home first", inn.name)))
       s.stoned = obs.tick;
       (rawget(wb, "resident_use_item") or wb.use_item)(item.guid)      -- past guard_hearth: this is the way to our town
       return true
@@ -681,6 +709,10 @@ local function settle(obs, inn)
   if s.stoned then
     if obs.tick >= s.stoned and obs.tick - s.stoned < 60 and not obs.in_combat then return true end
     s.stoned, s.wait = nil, nil
+  end
+  if s.turned and not obs.in_combat and not obs.dead and not obs.ghost then
+    s.turned = nil
+    if stone_back(obs, inn, "the hearthstone to " .. inn.name) then return true end
   end
   if s.bound or not wb.bind then return false end     -- A build with no wb.bind: the life goes on unbound.
   if at_home(inn) then
