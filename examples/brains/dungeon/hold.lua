@@ -85,6 +85,7 @@ local function still(obs)
   local now
   for _, u in ipairs(obs.units) do if u.guid == memory.charmed and not u.dead and (u.health or 0) > 1 then now = u end end
   if not now then return nil end
+  if type(memory.sleepless) == "table" and memory.sleepless[now.guid] and not on(now.guid) then return nil end      -- given up (uncharmed.lua)
   -- Banished it is out of it, whatever has become of the warlock.
   if not camp.aura(now.guid, "Banish") and (not M.charmer(obs, type_of(now)) or include("uncharmed").known(now.entry)) then return nil end
   local since = memory.charmed_at
@@ -114,6 +115,9 @@ end
 -- has mana again or she cannot: fought then. True while we wait. (Bolvar, reading PR 1645.)
 -- A banished one cannot be fought: waited for in any case, and while the healer is dry banished
 -- again; but one under a sheep is fought first, meanwhile.
+-- The second value: that one, when its Banish has run out and the next is not on it yet: it strikes, and is struck.
+-- (Zeshil's five after Archaedas, 1 January 2027, 14:30:58 to 14:33:28: three Banishes held, the next three came to
+-- nothing; the tank stood with his hands down before a free Vault Warder and died, "pressed in the fight's 10 s: nothing".)
 function M.keep(obs, foes, dry, say)
   if not M.alone(foes, memory.charmed) then return false end
   if not dry then
@@ -127,7 +131,7 @@ function M.keep(obs, foes, dry, say)
     say(obs, string.format("the last one is %s: %s; %s", M.banishable(u) and "banished" or "charmed", tostring(u.name or u.entry),
       dry and "held on until the healer has mana" or "fought when it is back"))
   end
-  return true
+  return true, M.banishable(u) and not camp.aura(u.guid, "Banish") and u or nil
 end
 
 -- Why nobody was named in a fight, in ticks of it: a Seduction was on offer; one named already; asked whom;

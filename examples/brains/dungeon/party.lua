@@ -6406,8 +6406,11 @@ local function clear(obs, foes, goal)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
   include("uncharmed").watch(obs, say)
-  if memory.fighting and obs.map == here.map and include("hold").keep(obs, foes, include("asleep").dry(healer_mana(obs)), say) then
+  local kept, loose
+  if memory.fighting and obs.map == here.map then kept, loose = include("hold").keep(obs, foes, include("asleep").dry(healer_mana(obs)), say) end
+  if kept then
     memory.quiet, memory.waited = nil, obs.tick
+    if loose then return combat.fight(obs, loose) end
     if obs.moving then wb.stop() end
     wb.stop_attack()
     return
