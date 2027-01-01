@@ -135,7 +135,12 @@ local function run(n, each)
 end
 
 start("alliance", 61, 0, 2269, -5345)
-expect(out.everyone == false and run(500) == false and #said == 0, "as shipped nobody goes unasked", said[1])
+expect(out.everyone == true, "as shipped everyone of the level goes", out.everyone)
+run(20)
+expect(out.on() and has("to Outland by the Dark Portal"), "unasked", table.concat(said, " | "))
+start("alliance", 61, 0, 2269, -5345)
+out.everyone = false
+expect(run(500) == false and #said == 0, "with the switch off nobody goes unasked", said[1])
 expect(out.input("outland on") and kept.outland == true, "told to: kept for a restart", kept.outland)
 expect(not out.input("outland maybe"), "another word is not ours")
 flown = false
@@ -161,6 +166,16 @@ for _, from in ipairs({ { 1, 1633, -4439, "Orgrimmar" }, { 1, -6839, 760, "Silit
   out.everyone = true kept = {} flown = false
   run(2500)
   expect(flown and has("in Outland, by Thrallmar"), "Horde of 61 from " .. from[4] .. ": to Thrallmar", table.concat(said, " | ") .. " / " .. table.concat(seen, ", "))
+end
+
+-- The Deeprun tunnel, weighed on some walk long ago and flown instead, is no journey (Sormir); on the way to its door is one.
+for _, c in ipairs({ { { into = "south", air = true, at = 900 }, true, "weighed just now, and flown: goes" }, { { into = "south", at = 1 }, true, "on foot to it, long ago: goes" },
+                     { { into = "south", at = 990 }, false, "on foot to its door now: not" } }) do
+  start("alliance", 63, 0, -5253, -1289)
+  memory.travel = memory.travel or {}
+  memory.travel.tunnel = { into = c[1].into, air = c[1].air, at = c[1].at, x = -3828, y = -832 }
+  run(1)
+  expect(out.on() == c[2], "the tunnel " .. c[3], table.concat(said, " | "))
 end
 
 -- Who does not go.

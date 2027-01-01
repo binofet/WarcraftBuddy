@@ -13,9 +13,9 @@
 local travel, quest, ride = include("travel"), include("quest"), include("ride")
 local M = {}
 
--- For everybody of the level, or only for those told "outland on". The flight for a word has not been seen live yet: the
--- first few go by name, then this becomes true.
-M.everyone = false
+-- For everybody of the level; false: only for those told "outland on". Both sides were seen from end to end on 31 Dec:
+-- Wyndan (62) to Honor Hold in 10 minutes, Tarnus (62, from Kalimdor) to Thrallmar in 27.
+M.everyone = true
 
 local LEAST = 58        -- the least level the first quest is given at (quest_places/*_0.lua, 10119 and 9407)
 -- Trigger 4354 of the client's data: a box 3.8 yd deep round -11908.9 -3209.1. The walking map ends at -11909.9.

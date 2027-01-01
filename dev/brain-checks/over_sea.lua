@@ -80,7 +80,7 @@ expect(not sea.choose(obs(t + 720, { quests = held(493, 1065) }), { hubs = HUBS,
 expect(not sea.choose(obs(t + 960, { quests = held(493, 1065), party = { { name = "a" } } }), side), "in a party: not")
 for i, m in ipairs({ { "quest", "trip" }, { "mount", "trip" }, { "errands", "far" }, { "errands", "broken" }, { "travel", "tunnel" }, { "travel", "sail" }, { "life", "leave" } }) do
   memory[m[1]] = memory[m[1]] or {}
-  memory[m[1]][m[2]] = {}
+  memory[m[1]][m[2]] = { at = t + 960 }      -- (as travel.lua notes the tunnel: under way this minute)
   memory.over_sea.at = nil
   expect(not sea.choose(obs(t + 960, { quests = held(493, 1065) }), side), "in the middle of " .. m[1] .. "." .. m[2] .. ": not")
   memory[m[1]][m[2]] = nil

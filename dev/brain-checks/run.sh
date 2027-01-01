@@ -289,6 +289,6 @@ check "one of our own group turned against us is held, never harmed" "$here/turn
 check "a party's priest with creatures on it fades first" "$here/fade.lua"
 check "the stay_out word keeps a character out of new companies, over a restart" "$here/stay_out.lua"
 check "a resident of Outland moves on to the town with more quests open than are left at its own" "$here/onward.lua"
-check "those of 58 and more go to Outland by the Dark Portal, by the word, and live there" "$here/outland.lua"
+check "those of 58 and more go to Outland by the Dark Portal and live there" "$here/outland.lua"
 report
 exit $bad
