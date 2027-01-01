@@ -1918,6 +1918,23 @@ local function leave_zone(obs, side)
   M.moved(obs, L.from)
   return false
 end
+
+-- Our town is held, its ground closed to us for the hour, and there is no town to leave for and no ride we can get to:
+-- then the closing keeps us from all there is, and every hour again while players are seen there. Asked only when nothing
+-- else was found to do, so it is opened. They may drive us off again; that closes it anew. Corwell (level 1 and 2, a
+-- priest), driven off at Goldshire, was sent to the boat, refused the way to it for ground of level 6, and stood from 18:38
+-- on 31 Dec to 09:24, 43,000 of 62,000 seconds of its life, with a finished quest for Northshire in its log: 1,500 yards
+-- round Goldshire hold Northshire too.
+function M.no_way_out(obs)
+  local s = store()
+  local L = s.leave
+  if type(L) ~= "table" or L.to ~= false or s.ride then return false end
+  s.leave = nil
+  quest.reopen_contested(obs)
+  wb.log(string.format("no way out of the ground held by players near %s, and nothing to do in it: open to us again", L.from or "here"))
+  return true
+end
+
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
 M.leave_by_orb = leave_by_orb   -- for dev/brain-checks/orb.lua
 
@@ -2899,7 +2916,7 @@ local function live(obs, side)
     end
     if least then wb.log(string.format("exploring round known creatures at %.0f %.0f", s.anchor.x, s.anchor.y)) end
   end
-  quest.explore(obs, walk, s.anchor, 400)
+  if not quest.explore(obs, walk, s.anchor, 400) then M.no_way_out(obs) end
   return "explore"
 end
 
