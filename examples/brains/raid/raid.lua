@@ -1964,6 +1964,8 @@ local function burn_place(obs, s)
   end
   return at(s.burn2) < at(s.burn) and s.burn2 or s.burn
 end
+-- The bodies about us, but not while the ground burns where one of them fell (raid/rot.lua).
+function loot_bodies(obs) return not include("raid/rot").near(obs) and camp.loot(obs) end
 local function clear_off(obs, foes)
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
@@ -2118,6 +2120,11 @@ local function clear_off(obs, foes)
       if close.d < close.reach ^ 2 then from, yards = close.u, close.reach + 3
       elseif role == "tank" or role == "damage" and MELEE[obs.class] then keep_off = true end      -- no blade goes in: it waits outside until one is left
     end
+  end
+  -- Where one fell whose body poisons the ground: out of it before anything else (raid/rot.lua).
+  do
+    local place, far = include("raid/rot").from(obs)
+    if place then from, yards = place, far end
   end
   -- One who spins: away from it, whoever we are; only a tank it looks at stays (raid/spin.lua).
   if not from then
@@ -4619,7 +4626,7 @@ local function lead_inside(obs, foes)
   if not stop then
     if not r.done then r.done = true finish(obs, "route done") end
     set_phase(obs, "ready")
-    return camp.loot(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+    return loot_bodies(obs) or camp.consume(obs, true) or combat.upkeep(obs)
   end
   if memory.gear_stop ~= memory.stop and stop.boss > 0 then
     local wait, gear = raise.bot(obs)
@@ -4871,7 +4878,7 @@ local function lead_inside(obs, foes)
   end
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
-  if tank.rest(obs) or not march and (shielded(obs) or camp.loot(obs) or buffs.run(obs)) then return end
+  if tank.rest(obs) or not march and (shielded(obs) or loot_bodies(obs) or buffs.run(obs)) then return end
   -- Several who stamp before a boss' door: all behind first, then one is woken from the first place (raid/guards.lua).
   local before = stop.guards and stop.guards.first and rawget(wb, "foes") and include("raid/guards").next(stop.guards, wb.foes(150) or {})
   if before then
@@ -6211,7 +6218,7 @@ local function follow(obs, foes)
     if raise.run(obs, place_in(data.members, me)) then return end
     -- The boss's body is opened meanwhile: Ossirian lay seven minutes with all he had, fifteen of us alive
     -- about him, because our leader was dead 175 yards off (30 Dec 03:39:54 to 03:46:38).
-    if role ~= "healer" and camp.loot(obs) then return end
+    if role ~= "healer" and loot_bodies(obs) then return end
     if camp.consume(obs, true) or combat.upkeep(obs) then return end
     -- But with no boss by the body: a healer goes and raises him. He died eighty
     -- yards ahead of us at a Flesh Hunter and lay four minutes, nobody coming (24 Dec 16:42).
@@ -6401,7 +6408,7 @@ local function follow(obs, foes)
     return
   end
   if o.phase == "ready" then
-    if shielded(obs) or camp.loot(obs) then return end
+    if shielded(obs) or loot_bodies(obs) then return end
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if field.gap(obs, o) > 16 then return go(obs, combat.spot(obs, o, 10)) end
@@ -6631,6 +6638,7 @@ function decide(obs)
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
   local seat = obs.map == here.map and include("raid/throne").of(here.stops)
+  if not obs.dead and not obs.ghost then include("raid/rot").note(obs, foes) end
   -- He on the throne cannot be harmed while his waves come (the guides): he is nobody's foe.
   for i = seat and #foes or 0, 1, -1 do if foes[i].entry == seat.talk then table.remove(foes, i) end end
   -- A kind let be (five fights, nothing killed) is no foe while it is: we walk on under its blows.
