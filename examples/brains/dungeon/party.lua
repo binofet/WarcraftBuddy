@@ -5425,13 +5425,17 @@ local function past(obs, d, text)
 end
 
 -- A door the instance opens on a death (instances.lua `opened_by`) whose
--- creature still lives: shut by design, not a way that stays shut.
+-- creature still lives: shut by design, not a way that stays shut. Where it
+-- takes more deaths than one, a list: shut until the last of them.
 local doors   -- with `opens_later`, which only it uses, in a block of their own: Lua allows this file 200 local names
 do
 local function opens_later(o)
   local by = here.opened_by
   local entry = by and (by[o.entry] or by[o.name or ""])
-  return entry ~= nil and not (memory.run.down and memory.run.down[entry])
+  for _, e in ipairs(type(entry) == "table" and entry or { entry }) do
+    if not (memory.run.down and memory.run.down[e]) then return true end
+  end
+  return false
 end
 
 -- One that a stop of the row opens with a thing we carry (`with`) or with a

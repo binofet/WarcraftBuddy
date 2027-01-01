@@ -116,6 +116,7 @@ broken = false
 -- Every row: both ends given, a step's length, and who walked it.
 for _, g in ipairs(travel.gaps) do
   local d = math.sqrt((g.out.x - g.into.x) ^ 2 + (g.out.y - g.into.y) ^ 2 + (g.out.z - g.into.z) ^ 2)
-  expect((d < 25 or g.enter and g.leave) and type(g.walked) == "string" and g.walked ~= "" and type(g.map) == "number" and g.name, g.name .. ": within a step or a portal, and walked by " .. tostring(g.walked), d)
+  if g.trial then expect(type(g.dive) == "table" and travel.gap_to({ map = g.map, x = g.out.x, y = g.out.y, z = g.out.z, tick = 1 }, g.into) == false, g.name .. ": a trial is no way of a resident's")
+  else expect((d < 25 or g.enter and g.leave) and type(g.walked) == "string" and g.walked ~= "" and type(g.map) == "number" and g.name, g.name .. ": within a step or a portal, and walked by " .. tostring(g.walked), d) end
 end
 if bad > 0 then error(bad .. " wrong") end
