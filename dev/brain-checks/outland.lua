@@ -243,7 +243,15 @@ start("alliance", 61, 0, 2269, -5345) kept = { outland = true }
 run(20)
 memory.stats.deaths = 1
 run(2)
-expect(has("not to Outland: killed on the way") and not out.on(), "killed on the way: not on into it", table.concat(said, " | "))
+expect(out.on() and not has("not to Outland"), "killed once on the way: on", table.concat(said, " | "))
+memory.stats.deaths = 2
+run(2)
+expect(has("not to Outland: killed twice on the way") and not out.on(), "twice: not on into it", table.concat(said, " | "))
+start("horde", 61, 0, -11004, -3300) kept = { outland = true }
+run(2)
+o.map, o.x, o.y, memory.stats.deaths = 1, 1633, -4439, 1
+run(5)
+expect(has("to Outland: first the Orgrimmar-Grom'gol zeppelin"), "carried home over the sea by the stone: the ship again", table.concat(said, " | "))
 start("alliance", 61, 0, -11004, -3300) kept = { outland = true }
 refuse = function(p) return p.x == -11909 end
 run(400)

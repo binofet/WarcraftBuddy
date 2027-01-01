@@ -321,7 +321,11 @@ function M.step(obs, walk)
   end
   if s.stage == "stair" or s.stage == "word" or s.stage == "node" then return stage(s, nil) and false end      -- carried off: by the stone
   if obs.map ~= 0 and obs.map ~= 1 then return aboard and road(obs, s, us, walk) or false end      -- a battleground: after it
-  if not aboard and (memory.stats and memory.stats.deaths or 0) > (s.deaths or 0) then return fail(obs, "killed on the way") end
+  -- Twice, as mount.lua's trips and those for a lesson (lessons_away.lua). Zulmir, 62, fell once to players in Stranglethorn and
+  -- gave it up (1 Jan 2027). After the first the way is asked anew: the spirit healer or the stone may have set us down far off.
+  local fell = (memory.stats and memory.stats.deaths or 0) - (s.deaths or 0)
+  if not aboard and fell >= 2 then return fail(obs, "killed twice on the way") end
+  if not aboard and fell ~= (s.fell or 0) then s.fell, s.route, s.leg = fell, nil, nil end
   if s.stage == "road" then return road(obs, s, us, walk) end
   if apart(obs, PORTAL) > apart(us.by, PORTAL) then return fail(obs, "carried off from the portal") end
   if s.stage == "giver" then return giver(obs, s, us, walk) end
