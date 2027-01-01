@@ -2123,7 +2123,10 @@ local function staying_caller(obs, foes)
     local fighting = {}
     for _, u in ipairs(foes) do fighting[u.guid] = true end
     local others = 0
-    for _, u in ipairs(obs.units or {}) do
+    -- Those beyond a full list too: from far off the ones beside it are the last to be shown. (Ragdan's five, the Sunken
+    -- Temple, 1 January 2027, 16:06:45, from the recording: a High Priest 49 yards off, a Deathwalker idle ten yards from
+    -- him, and seventeen creatures nearer to us. "Going to him", our place moved there, 65 yards forward; nine on us, four dead.)
+    for _, u in ipairs(field.idle(obs)) do
       if u.hostile and not u.dead and not fighting[u.guid] and u.guid ~= best.guid and
          type(u.x) == "number" and field.gap(u, best) < 25 then others = others + 1 end
     end
@@ -6366,6 +6369,9 @@ local function to_far(obs, why, sure)
           end
         end
         if type(fw.zi) ~= "number" or fw.zi < 1 or fw.zi > #heights then fw.zi = 1 end
+        -- Halted first: a way planned for longer than a moment counts as taken, and its "no path" comes later and unsaid,
+        -- with the old walk still going on. Standing, we ask again.
+        if obs.moving and not fw.sent then wb.stop() end
         local ok, why = wb.move_to(m.x, m.y, heights[fw.zi])
         if ok then fw.sent = true end      -- refused, the old walk goes on: asked again
         if not ok and why and string.find(why, "no path", 1, true) then fw.zi = fw.zi % #heights + 1 end

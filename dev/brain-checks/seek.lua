@@ -51,6 +51,7 @@ local function scene(off, opt)
   local x, to, least = x0, nil, 999
   local refused = not opt.refuse
   wb.move_to = function(tx, ty)
+    if not refused and math.abs(tx - (x0 - off)) < 1 and opt.refuse == "late" then refused = true return true end      -- taken, and no way found later: nothing changes
     if not refused and math.abs(tx - (x0 - off)) < 1 then refused = true return false, "no path: the destination is not on walkable ground" end
     to = tx moves[#moves + 1] = tx return true
   end
@@ -104,6 +105,10 @@ expect(at_word > 100 and later < at_word - 60, "on the road when the word comes:
 at_word, later = nil, nil
 least = scene(400, { ticks = 300, from = 200, role = "damage", refuse = true, see = function(t, d) if t == 216 then at_word = d elseif t == 290 then later = d end end })
 expect(at_word > 100 and later < at_word - 60, "the first order refused: given again", tostring(at_word) .. " " .. tostring(later))
+-- Taken, and no way found a moment later, which nobody tells us: the old walk is over all the same (Uther's reading of PR 2128).
+at_word, later = nil, nil
+least = scene(400, { ticks = 300, from = 200, role = "damage", refuse = "late", see = function(t, d) if t == 216 then at_word = d elseif t == 290 then later = d end end })
+expect(at_word > 100 and later < at_word - 60, "the first order taken and no way found later: given again", tostring(at_word) .. " " .. tostring(later))
 -- Dead on our way to it: we stand, for its frame is the ghost's; up again, to it.
 local at_death, at_up
 least = scene(600, { ticks = 2400, dies = 200, up = 600, till = 200, see = function(t, d) if t == 210 then at_death = d elseif t == 590 then at_up = d end end })
