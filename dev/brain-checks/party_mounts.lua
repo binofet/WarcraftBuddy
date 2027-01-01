@@ -85,6 +85,18 @@ A = setup({ x = 0, y = -4600, skill = 150, book = { 6654, 23250 }, partial = tru
 r, goes = errand(A, { ragmir = { saddle = 8 } }, 5)
 expect(r == false and #goes == 0, "no whole way: not walked", r)
 
+A = setup({ x = -853, y = -4885, race = 2, skill = 150, book = { 6654, 23250 } })
+r = errand(A, { ragmir = { saddle = 8 } }, 700)
+local held = r
+r = errand(A, { ragmir = { saddle = 8 } }, 40)
+expect(held == true and r == false, "one who never comes to the counter: waited for three minutes, then on", tostring(held) .. " " .. tostring(r))
+r, goes = errand(A, { ragmir = { saddle = 8 } }, 40)
+expect(r == false and #goes == 0, "and not gone back to before the next run", #goes)
+A = setup({ x = -853, y = -4885, race = 2, skill = 150, book = { 6654, 23250 } })
+errand(A, { ragmir = { saddle = 8 }, ragtok = { saddle = 8 } }, 600)
+r = errand(A, { ragmir = { saddle = 0 }, ragtok = { saddle = 8 } }, 600)
+expect(r == true, "one of two is done: the other has its three minutes", r)
+
 -- ---- Riding beside the leader.
 A = setup({ skill = 150, book = { 6654, 23250 } })
 me.led = true
