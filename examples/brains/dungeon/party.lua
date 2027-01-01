@@ -6369,6 +6369,9 @@ local function to_far(obs, why, sure)
           end
         end
         if type(fw.zi) ~= "number" or fw.zi < 1 or fw.zi > #heights then fw.zi = 1 end
+        -- Halted first: a way planned for longer than a moment counts as taken, and its "no path" comes later and unsaid,
+        -- with the old walk still going on. Standing, we ask again.
+        if obs.moving and not fw.sent then wb.stop() end
         local ok, why = wb.move_to(m.x, m.y, heights[fw.zi])
         if ok then fw.sent = true end      -- refused, the old walk goes on: asked again
         if not ok and why and string.find(why, "no path", 1, true) then fw.zi = fw.zi % #heights + 1 end
