@@ -114,6 +114,27 @@ expect(not memory.chance.quit, "no party shown at all: on", memory.chance.quit)
 step(sea(1004, 1, { "Healo", "Mago", "Lokko" }), "Tanko")
 expect(memory.chance.quit == "roga left the party on the way", "one who was in it and left: given up", memory.chance.quit)
 
+-- one who never set out (Rinhil's five, 27 Dec: "waiting for pirmir", seventeen hours)
+do
+  local THREE = { "Healo", "Mago", "Lokko" }
+  local function sail(at, map, mates, sec, since)
+    go("Tanko")
+    step(sea(1000, 1), "Tanko")   -- (all in one group here only to have the way over the sea begun)
+    memory.chance.with = nil
+    memory.crossing = { key = "dm", word = "go", at = at, since = (since or 1001) * 4 }
+    step(sea(1001, 1, THREE), "Tanko") step(sea(sec or 1400, map, mates or THREE), "Tanko")
+    return memory.chance.quit
+  end
+  local quit = sail({}, 0)
+  expect(quit == "roga never set out with us", "over the sea, and one never heard and never in the group: given up", quit)
+  expect(memory.chance.over and word("part roga_never_set_out"), "the others are told, and part", table.concat(told, " | "))
+  expect(sail({}, 0, {}) ~= nil, "nobody ever came: given up", memory.chance.quit)
+  expect(sail({ roga = { s = "coming", time = 1100 } }, 0) == nil, "heard once, silent since: waited for", memory.chance.quit)
+  expect(sail({}, 1) == nil, "ourselves not over yet: on", memory.chance.quit)
+  expect(sail({}, 0, nil, 1400, 1390) == nil, "ten seconds after a restart: not judged yet", memory.chance.quit)
+  expect(sail({}, 0, ALL) == nil, "in the group and silent, off line it may be: waited for", memory.chance.quit)
+end
+
 -- beaten outside
 do
   go("Tanko")
@@ -138,6 +159,27 @@ do
   memory.chance.crowded = "players of the other side by our bodies"
   step(sea(1001, 0), "Healo")
   expect(word("giveup players_of_the_other_side_by_our_bodies"), "a member with players by its body: told to the leader", table.concat(told, " | "))
+end
+
+-- the run begun, and its leader killed outside by one far above us (Seldan's five on the way back to Gnomeregan, 28 Dec: out for 21 hours)
+do
+  local function killed(began, map, by, me)
+    go(me or "Tanko")
+    step(sea(1000, began and 36 or 0, nil, 1), me or "Tanko")
+    memory.died = { tick = 1, map = map, by = by }
+    local o = sea(1100, map, nil, 1) o.dead = true
+    step(o, me or "Tanko")
+    return memory.chance.quit
+  end
+  expect(killed(true, 0, true) == "killed outside by one far above us", "by one far above us on the way back: given up", memory.chance.quit)
+  expect(not memory.chance.over, "not parted while dead", memory.chance.over)
+  memory.died = nil
+  step(sea(1130, 0, nil, 1), "Tanko")
+  expect(memory.chance.over and word("all part killed_outside_by_one_far_above_us"), "up again: parted, the others told", table.concat(told, " | "))
+  expect(not killed(true, 0, nil), "by one of our own level: on", memory.chance.quit)
+  expect(not killed(true, 36, true), "inside: on", memory.chance.quit)
+  expect(not killed(false, 0, true), "before the run began: on", memory.chance.quit)
+  expect(not killed(true, 0, true, "Healo"), "a member: the leader's to say", memory.chance.quit)
 end
 
 -- the gear on again before we part: the whole policy, the piece in the bags

@@ -16,9 +16,11 @@ local M = {}
 local quest = include("quest")
 local travel = include("travel")
 
--- Off for both sides since 27 Dec: of 122 quests carried over in the first two hours 109 were given up on the spot, with
--- 37 deaths. Mended since; tried on a few by name first ("sea trips on", M.input).
-M.sides = M.sides or {}
+-- On for the Horde since 28 Dec: of 114 trips (27 Dec, 17:48, to 28 Dec, 03:14) 102 landed and 96 were home again, 120
+-- quests handed in. In the hour from setting out 1.24 quests against 0.51 of their like who stayed, the experience about the
+-- same (50 trips compared); somebody died on 16, 13.5 to be expected, but after landing on 9 against 4.7: counted on.
+-- The Alliance's harbours are not looked at yet. A word to one goes before it: "sea trips on", "sea trips off" (M.input).
+M.sides = M.sides or { horde = true }
 local HOUR = 14400
 -- Yards of the straight line a second, fights, rests and bends in it: the middle one of 1,128 journeys of newcomers to
 -- quest places over 1,000 yd off that arrived and flew nowhere (26 Dec; quartiles 3.35 and 6.64).
@@ -28,8 +30,37 @@ local PACE = 4.78
 local RIDE = 181
 local MAPS = { 0, 1, 530 }
 
-local function store_on() return type(memory.over_sea) == "table" and memory.over_sea.trial == true end
-local function goes(side) return M.sides[side] or store_on() end
+-- The switch by word outlives a restart: in the character's own store, read back once when the memory is empty. (The restarts
+-- of 28 Dec, 01:05 on, had switched the trips off in one group after the other, and the count went on without them.)
+local function told()
+  if type(memory.over_sea) ~= "table" then memory.over_sea = {} end
+  local s = memory.over_sea
+  if s.trial == nil and not s.read then
+    local k = rawget(wb, "kept") and wb.kept()
+    s.read = true
+    if type(k) == "table" and type(k.sea_trips) == "boolean" then
+      s.trial = k.sea_trips
+      wb.log("quest trips over the sea: " .. (s.trial and "on" or "off") .. ", as before the restart")
+    end
+  end
+  return s.trial
+end
+local function keep_switch(on)
+  memory.over_sea.read = true
+  if not (rawget(wb, "kept") and rawget(wb, "keep")) then return end
+  local k = wb.kept()
+  k = type(k) == "table" and k or {}
+  if k.sea_trips == on then return end
+  k.sea_trips = on
+  wb.keep(k)                                       -- it replaces the whole table: read first, then written
+end
+-- A resident keeps to its own town: only by the word.
+local function goes(side, resident)
+  local word = told()
+  if word ~= nil then return word end
+  return M.sides[side] == true and not resident
+end
+M.goes = goes              -- for dev/brain-checks/sea_switch.lua
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 local function store()
   if type(memory.over_sea) ~= "table" then memory.over_sea = {} end
@@ -128,7 +159,7 @@ local function free(obs)
     for _, k in ipairs({ ... }) do t = type(t) == "table" and t[k] or nil end
     return t
   end
-  if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() then return false end
+  if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() or include("outland").on() then return false end
   if of("quest", "trip") or of("mount", "trip") or of("errands", "far") or of("errands", "job", "trip") or of("trades", "job", "far") then return false end
   if of("travel", "sail") or of("travel", "tunnel") or of("jump", "ride") or travel.island(obs) or travel.homing(obs) then return false end
   if of("errands", "broken") or of("errands", "ragged") then return false end       -- the mender first
@@ -195,6 +226,8 @@ local function outcomes(key, level)
   end
   return killed, paid, me
 end
+
+M.free = free              -- outland.lua begins no journey either from the middle of something
 
 function M.choose(obs, side)
   local s, us = store(), travel.side(obs)
@@ -280,15 +313,16 @@ function M.fallen(obs, route)
   return true
 end
 
-function M.landed(obs, route, town)
+function M.landed(obs, route, town, resident)
   local s, us = store(), travel.side(obs)
+  local on = goes(us, resident)
   s.list, s.back = nil, nil
   s.by = type(route.name) == "string" and route.name or nil          -- the ride we came by
   -- (One who set out before the switch went off still hands in and comes home by the stone.)
-  if not goes(us) and type(route.hand_in) ~= "table" then return end
+  if not on and type(route.hand_in) ~= "table" then return end
   local list, has, rate = {}, {}, own(obs)
   for _, t in ipairs(type(route.hand_in) == "table" and route.hand_in or {}) do list[#list + 1], has[t.id] = t, true end
-  if goes(us) and rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
+  if on and rate and town and (obs.map == 0 or obs.map == 1 or obs.map == 530) then
     for _, t in ipairs(finished(obs, us, obs.map)) do
       local more = (apart(obs, t) + apart(t, town) - apart(obs, town)) / PACE
       -- (With nothing earned in the last hour no way is too far: Bondan, off at Grom'gol, set out on foot for the
@@ -305,9 +339,16 @@ end
 -- Over there with something to hand in, or with the way home still open: no inn there becomes our home (life.lua).
 function M.away() return type(memory.over_sea) == "table" and (type(memory.over_sea.list) == "table" or memory.over_sea.back) and true or false end
 function M.input(text)
+  if include("journey").input(text) then return true end      -- "tell rides on", "tell rides all", "tell rides off"
+  if text == "on deck" or text == "below deck" then      -- where we stand on a ship from now on (ride.lua, DECK)
+    memory.on_deck = text == "on deck" or nil
+    wb.log("aboard a ship: " .. text)
+    return true
+  end
   local want = string.match(text, "^sea trips (o[nf]+)$")
   if want ~= "on" and want ~= "off" then return false end
-  store().trial = want == "on" or nil              -- one on the way comes home all the same
+  store().trial = want == "on"              -- one on the way comes home all the same
+  keep_switch(want == "on")
   wb.log("quest trips over the sea: " .. want)
   return true
 end

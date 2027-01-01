@@ -79,16 +79,21 @@ local function due(obs, pack)
 end
 
 -- True while the pull waits for it to pass, ninety seconds at most.
-function M.wait(obs, pack, say)
+-- `bars` (one_wait.lua): asked when it would wait; true: not this time.
+function M.wait(obs, pack, say, bars)
+  -- Another place is another wait only once there was a fight. A pack that walks
+  -- itself is somewhere else each time: Sevdan's five stood in Scholomance from
+  -- 10:59 to 12:20 (2026-12-28), the ninety seconds begun anew each time.
+  local fought = type(memory.run) == "table" and memory.run.last_fight or 0
   local w = memory.round_wait
   if type(w) ~= "table" or type(w.n) ~= "number" or type(w.tick) ~= "number" or type(w.x) ~= "number" or type(w.y) ~= "number" or obs.tick < w.tick or
-     obs.tick - w.tick > KEEP or gap(w, pack[1]) > 15 then w = nil end
+     obs.tick - w.tick > KEEP or gap(w, pack[1]) > 15 and w.fought ~= fought then w = nil end
   local r, n = due(obs, pack)
   if not r then return false end
-  w = w or { n = 0 }
+  w = w or { n = 0, fought = fought }
   memory.round_wait = w
   w.x, w.y, w.tick = pack[1].x, pack[1].y, obs.tick
-  if w.n >= MOST then return false end
+  if w.n >= MOST or bars and bars() then return false end
   w.n = w.n + 1
   if w.n == 1 then
     say(obs, string.format("waiting: %s and %d with it walk a round past %s: pulled when they have gone by, ninety seconds at most", r.name or "a patrol", n - 1,

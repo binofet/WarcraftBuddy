@@ -154,11 +154,19 @@ end
 -- A boss's body is ours to open and no slot is free: it stays closed, for good
 -- (Azshir, dg4a, 2026-12-26 07:55:14, by two of the five). One slot is made;
 -- what lies on him is not known yet, so the cheapest goes, whatever it sells for.
-function M.body(obs, items, drink, run, boss)
+-- A raid's five gives one grey piece, the cheapest, and nothing else: what is white may be
+-- cloth, food or a reagent of the raid's (Thrall, the owner's word, 2026-12-28).
+function M.grey(obs, items, drink)
+  local item, why = M.junk(obs, items, drink)
+  if why == "grey" then return item, why end
+end
+
+function M.body(obs, items, drink, run, boss, raid)
   if obs.free_slots ~= 0 or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or obs.tick % 4 ~= 0 or (wb.trade and wb.trade()) then return end
   for _, u in ipairs(obs.units or {}) do
     if u.dead and u.lootable and boss(u) then
-      local item, why = M.old(obs, items, drink, run, math.huge)
+      local item, why
+      if raid then item, why = M.grey(obs, items, drink) else item, why = M.old(obs, items, drink, run, math.huge) end
       if item then
         wb.log(string.format("bags: %d %s thrown away to open %s (%s)", item.count or 1, item.name or tostring(item.entry), u.name or "a boss", why))
         wb.destroy(item.guid)

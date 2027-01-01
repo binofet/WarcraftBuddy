@@ -86,9 +86,14 @@ bolt = "press 7 686 Shadow Bolt (Rank 1) on f13000004508f06a: %s"
 online("Ann", presses="press 6 430 Drink on 0: launched (hit 1, missed 0) after 5 ms\n" + bolt % "launched (hit 1, missed 0) after 2218 ms")
 rc, out = run("watch", "Cid", tmp + "/log")
 assert rc == 0 and out.startswith("born: ") and "casts: Shadow Bolt (Rank 1), seen 0 s" in out, out
+seal = "press 1 21084 Seal of Righteousness on 8e2: %s after 27 ms"         # all that Maerwyn, a paladin of level 1, had cast (29 Dec)
+online("Ann", presses=seal % "launched (hit 1, missed 0)")
+rc, out = run("watch", "Cid", tmp + "/log")
+assert rc == 0 and "casts: Seal of Righteousness, seen 0 s" in out, out
 birth.WB = wb
 for said in ("no presses yet", "press 1 8690 on 0: launched (hit 1, missed 0) after 9975 ms", "press 6 430 Drink on 0: launched (hit 1, missed 0) after 5 ms",
-             "press 3 8690 Hearthstone on 0: launched (hit 1, missed 0) after 9978 ms", bolt % "failed (server reason 12 bad target) after 5 ms", bolt % "started (1700 ms cast)"):
+             "press 3 8690 Hearthstone on 0: launched (hit 1, missed 0) after 9978 ms", bolt % "failed (server reason 12 bad target) after 5 ms", bolt % "started (1700 ms cast)",
+             seal % "failed (server reason 12 bad target)"):
     online("Ann", presses=said)                                       # the four of 26 Dec had pressed only their hearthstones
     try: birth.casts("Cid", 0)
     except SystemExit as e: assert e.code == 1

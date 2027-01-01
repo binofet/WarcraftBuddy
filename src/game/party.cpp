@@ -58,12 +58,19 @@ bool Party::apply_member_stats(ByteView body, bool full) {
   Reader r(body);
   if (full) r.u8();
   uint64_t guid = r.packed_guid();
-  uint32_t mask = r.u32();
   PartyMember scratch;
-  PartyMember* m = nullptr;
+  PartyMember* m = &scratch;
   for (PartyMember& candidate : members)
     if (candidate.guid == guid) m = &candidate;
-  PartyMember next = m ? *m : scratch;
+  return read_member_stats(body, full, &guid, m);
+}
+
+bool Party::read_member_stats(ByteView body, bool full, uint64_t* guid, PartyMember* m) {
+  Reader r(body);
+  if (full) r.u8();
+  *guid = r.packed_guid();
+  uint32_t mask = r.u32();
+  PartyMember next = *m;
   if (mask & 0x001) next.online = r.u16() & 1;
   if (mask & 0x002) next.health = r.u32();
   if (mask & 0x004) next.max_health = r.u32();
@@ -80,7 +87,7 @@ bool Party::apply_member_stats(ByteView body, bool full) {
   // Auras and pet state follow; nothing after this point is needed here.
   if (!r.ok()) return false;
   next.has_stats = true;
-  if (m) *m = std::move(next);
+  *m = std::move(next);
   return true;
 }
 

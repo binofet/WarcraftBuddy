@@ -98,8 +98,26 @@ local function heal(c, who)
   return c.cast("Gift of the Naaru", who) or c.cast("Lesser Healing Wave", who) or c.cast("Healing Wave", who)
 end
 
+-- The healer of a five (memory.healing, dungeon/chance.lua): whoever is worst hurt of those who lack all that the
+-- heal gives, by the spell's own figure, so nothing of it is lost. The quick one for who is under half, as below:
+-- it costs more for what it gives.
+local function tend(c)
+  local o = c.obs
+  local worst, least
+  local function look(who, u)
+    local part = u.health / math.max(u.max_health, 1)
+    if (not least or part < least) and not c.fills("Healing Wave", u.max_health - u.health + 1) then worst, least = who, part end
+  end
+  look("self", o)
+  for _, u in ipairs(o.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and u.distance <= 38 and c.sees(u) ~= false then look(u, u) end
+  end
+  return worst ~= nil and (c.cast("Healing Wave", worst) or c.cast("Lesser Healing Wave", worst)) or false
+end
+
 function M.support(c)
   local who = c.hurt(0.5)
+  if not who and memory.healing and c.known("Healing Wave") and not c.has("Ghost Wolf") then return tend(c) end
   if not who then return false end
   if c.has("Ghost Wolf") then return not (flagged(c) and c.obs.moving) and leave(c) end
   return heal(c, who)

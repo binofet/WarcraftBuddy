@@ -85,4 +85,32 @@ for tick = 1, 6 do decide(obs_of(50000 + tick, "0000000000000401", 5, { dead = t
 local words = 0
 for _, t in ipairs(told) do if string.find(string.lower(t), "degdan: fell 34", 1, true) then words = words + 1 end end
 expect(words == 1, "the dead one tells the leader, once", table.concat(told, " | "))
+
+-- All dead while nothing came from the realm, and ghosts at the graveyard of another map when it does (Degdan's five,
+-- Zul'Farrak, 2026-12-30 14:02:38: "deaths=1 wipes=0").
+n = run({ [5] = "hi 0 healer 1 0 0 0 0 0 - 0", [6] = "fell 34" })
+expect(n == 1, "last heard alive inside, now dead outside: the run's, once", n)
+n = run({ [5] = "fell 34", [6] = "hi 0 healer 1 0 0 0 0 0 - 0" })
+expect(n == 1, "the word first: once", n)
+n = run({ [5] = "hi 0 healer 0 0 0 0 0 0 - 0", [12] = "hi 0 healer 1 0 0 0 0 0 - 0", [13] = "fell 0" })
+expect(n == 0, "walked out alive and died there: not the run's", n)
+local function away(name, class, from)
+  base(name)
+  memory.phase, memory.on_map, memory.arrived, memory.now = "fight", from, 0, 12500
+  memory.run = { n = 9, at = 0, last_fight = 0, pulls = 48, down = {} }
+  memory.stop, memory.since, memory.fighting = 5, 1000, 12400
+  local other = name == "Degdan" and "Degmir" or "Degdan"
+  on_message(string.lower(other), "hi " .. from .. " healer 0 0 0 1 0 0 - 0")
+  for tick = 1, 30 do
+    local o = obs_of(50000 + tick, name == "Degdan" and "0000000000000300" or "0000000000000401", class, { map = 0, ghost = true, health = 1, in_combat = false })
+    o.party[1] = { name = other, guid = "0000000000000402", in_view = false, online = true, health = 1, max_health = 900, power = 0, max_power = 1500, power_type = 0, level = 25, dead = true }
+    if tick == 16 then on_message(string.lower(other), "fell " .. from) end
+    decide(o)
+  end
+end
+away("Degdan", 1, 34)
+expect(memory.run.deaths == 2, "the leader and the healer, both seen dead outside: two deaths", memory.run.deaths)
+expect(memory.run.wipes == 1, "all down: one wipe", memory.run.wipes)
+away("Degmir", 5, 34)
+expect(table.concat(told, "|"):lower():find("degdan: fell 34", 1, true), "the member tells the map it fell on", table.concat(told, " | "))
 if bad > 0 then error("failed: " .. bad) end

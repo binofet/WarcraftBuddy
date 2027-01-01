@@ -45,16 +45,27 @@ base("Husdan")
 for t = 1, 200 do tick(t, 2, "Husdan", "Berbel") if memory.crossing then break end end
 for t = 201, 230 do tick(t, 2, "Husdan", "Berbel") end
 expect(has(said, "crossing: to The Deadmines by the Orgrimmar-Grom'gol zeppelin"), "a Horde leader: to the ship", table.concat(said, " | "))
-expect(has(told, "berbel: cross dm go") and has(walked, "1354 -4643"), "says so, and walks to the tower", table.concat(told, " | ") .. " " .. table.concat(walked, ","))
+expect(has(told, "berbel: cross dm go") and has(walked, "1362 -4636"), "says so, and walks to the tower", table.concat(told, " | ") .. " " .. table.concat(walked, ","))
 base("Berbel")
 for t = 1, 40 do
   if t % 10 == 5 then on_message("Husdan", "cross dm go") end
   tick(t, 2, "Berbel", "Husdan")
 end
-expect(has(walked, "1354 -4643") and has(told, "husdan: crossat dm coming"), "a member told so: the same, and tells the leader where it is", table.concat(walked, ",") .. table.concat(told, "|"))
+expect(has(walked, "1362 -4636") and has(told, "husdan: crossat dm coming"), "a member told so: the same, and tells the leader where it is", table.concat(walked, ",") .. table.concat(told, "|"))
 base("Husdan")
 for t = 1, 200 do tick(t, 1, "Husdan", "Berbel") end
 expect(not has(said, "crossing:"), "an Alliance leader: no ship", "")
+-- The Horde to the Scarlet Library: over by the zeppelin, and from the tower in Tirisfal on foot to its door.
+base("Husdan", "smlib")
+for t = 1, 230 do tick(t, 2, "Husdan", "Berbel") end
+expect(has(said, "by the Undercity-Orgrimmar zeppelin") and not has(said, "PLACE US"), "the Library: to the ship, no placement asked", table.concat(said, " | "))
+base("Husdan", "smlib")
+memory.on_map = 0
+MAP = 0
+wb.path = function(x, y, z) return { length = 1635, points = { { x, y, z or 0 } } } end
+for t = 1, 200 do tick(t, 2, "Husdan", "Berbel", { x = 2066.8, y = 290.2, z = 97.0 }) end
+MAP = nil
+expect(has(walked, "2871 -820") and not has(said, "PLACE US") and not has(said, "crossing:"), "at the tower in Tirisfal: on foot to the door", table.concat(walked, ",") .. " | " .. table.concat(said, " | "))
 -- The Alliance to Ragefire Chasm, by land: together to where we undress, not to the door; the word is given there.
 base("Guxdan", "rfc")
 for t = 1, 200 do tick(t, 1, "Guxdan", "Nusbel", { x = -956.7, y = -3754.7, z = 5.3 }) end

@@ -38,6 +38,7 @@ local function base(name, extra)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  include("instances").instances.gnomer.outside.cut_off = "the door is under the hill, its lift not on the walking map"   -- the mark its row had until by_lift.lua: the rule is for doors that have it
   if not (extra and extra.no_input) then on_input("instance stocks") end
   memory.woke, memory.inside = "used", true
 end
@@ -119,8 +120,8 @@ do
   run(1401, 1500, false)
   expect(memory.instance == "sfk", "the round over: the other instance is taken", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-400))
 end
--- 2g. A lead's order names the instance ("instance wc"): never another in
---     its stead, asked again every five minutes; and so after a restart.
+-- 2g. A lead's order names the instance ("instance wc"): asked for five minutes, then the next one
+--     we can reach (Thrall, 28 Dec: Degdan's five stood fifteen hours); the wait begins anew after a restart.
 do
   local function run(from, to)
     for tick = from, to do
@@ -137,16 +138,20 @@ do
   memory.woke, memory.inside = "used", nil
   memory.phase, memory.stop = "travel", 1
   memory.on_map, memory.arrived = 0, 0
-  run(1, 2600)
-  expect(memory.instance == "wc" and count_said("a lead's order names it, we keep it") >= 2 and not has("instead"),
-         "a lead's order: the instance kept, asked again every five minutes, never another", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-500))
+  run(1, 1100)
+  expect(memory.instance == "wc" and count_said("a lead's order names it; place us at its door, please; in five minutes the next one we can reach") == 1 and not has("instead of"),
+         "a lead's order: the instance kept while we ask", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-500))
   expect(type(kept) == "table" and kept.ordered == "wc", "the order is kept beside the instance", kept and tostring(kept.ordered))
+  run(1101, 1400)
+  expect(memory.instance == "sfk" and has("not placed in 5 minutes: Shadowfang Keep instead of Wailing Caverns"), "not placed: the next one we can reach", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-500))
+  expect(kept.assigned == "sfk" and kept.ordered == nil, "and that is kept, as no order", tostring(kept.assigned) .. " " .. tostring(kept.ordered))
+  kept = { assigned = "wc", ordered = "wc" }
   base("Ragdan", { keep_kept = true, no_input = true, move_to = NOPATH })
   memory.woke, memory.inside = "used", nil
   memory.phase, memory.stop = "travel", 1
   memory.on_map, memory.arrived = 0, 0
-  run(1, 1500)
-  expect(memory.instance == "wc" and not has("instead"), "after a restart: still the ordered instance", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-300))
+  run(1, 1100)
+  expect(memory.instance == "wc" and not has("instead of"), "after a restart: still the ordered instance", tostring(memory.instance) .. " | " .. table.concat(said, " | "):sub(-300))
 end
 -- 2d. Asking and standing, the party gone: the others are invited all the same.
 do

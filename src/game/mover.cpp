@@ -2,7 +2,9 @@
 
 #include "data/transports.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "base/log.h"
 #include "net/opcodes.h"
@@ -59,15 +61,23 @@ float flat_distance(const Vec3& a, const Vec3& b) {
 
 }  // namespace
 
-void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map) {
+void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map, bool aboard) {
+  // Put somewhere without the ship: the ride is over, or a second later we say again that we are at sea.
+  if (ride_guid_ && !aboard) leave_transport();
+  if (!deck_.empty()) {
+    // Carried to another map in the middle of a walk on deck: nothing is said, for our place on the old map is no more.
+    deck_.clear();
+    deck_paced_ = ashore_wanted_ = false;
+    if (hooks_.finished) hooks_.finished(false, "moved by the server");
+  }
   if (moving()) end(false, "moved by the server");
   loop_.cancel(land_timer_);
   land_timer_ = 0;
   guid_ = guid;
-  position_ = position;
+  position_ = told_ = position;
   orientation_ = orientation;
   flags_ = new_map ? 0 : flags_ & moveflag::kRoot;
-  if (ride_guid_) flags_ |= moveflag::kOnTransport;   // Carried to another map, still aboard.
+  if (ride_guid_) flags_ |= moveflag::kOnTransport;   // Moved together with it.
   last_ms_ = Loop::clock_ms();
   carry_.spline = {};
   carry_end_ms_ = 0;
@@ -87,6 +97,10 @@ void Mover::carry(const Entity& self) {
   const Spline path = self.spline;   // Empty: the server stopped us where we are.
   // Held from here, so that whoever hears the walk end cannot begin another
   // under the carry.
+  if (seat_ >= 0) {   // Out of the seat: the server puts us down beside the vehicle.
+    leave_transport();
+    spline_done(path.id, path.duration_ms);
+  }
   carry_.position = from;
   carry_.spline = path;
   if (moving()) end(false, "moved by the server");
@@ -130,12 +144,16 @@ bool Mover::held() {
 
 void Mover::reset() {
   loop_.cancel(ride_timer_);
-  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr;
+  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr, seat_ = -1;
+  loop_.cancel(done_timer_);
+  done_timer_ = 0;
   loop_.cancel(timer_);
   loop_.cancel(land_timer_);
   timer_ = land_timer_ = 0;
   bool was_moving = moving();
   path_.clear();
+  deck_.clear();
+  deck_paced_ = ashore_wanted_ = false;
   next_ = 0;
   guid_ = 0;
   flags_ = 0;
@@ -156,8 +174,8 @@ void Mover::write_info(Writer& w) const {
   w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
   if (flags_ & moveflag::kOnTransport) {
     write_packed(w, ride_guid_);
-    w.f32(ride_offset_.x).f32(ride_offset_.y).f32(ride_offset_.z).f32(0);
-    w.u32(hooks_.ticks()).u8(0xff);   // Transport time; no seat.
+    w.f32(ride_offset_.x).f32(ride_offset_.y).f32(ride_offset_.z).f32(ride_facing_);
+    w.u32(hooks_.ticks()).u8(static_cast<uint8_t>(seat_));   // Transport time; 0xff: no seat.
   }
   // A swimmer states its pitch; the server reads it whenever the flag is set, and drops
   // the whole packet as malformed without it.
@@ -169,7 +187,7 @@ void Mover::write_info(Writer& w) const {
 }
 
 void Mover::report() {
-  if (guid_ && path_.empty()) send_move(op::MSG_MOVE_HEARTBEAT);
+  if (guid_ && !moving()) send_move(op::MSG_MOVE_HEARTBEAT);
 }
 
 float Mover::pace() const {
@@ -192,6 +210,7 @@ void Mover::send_move(uint16_t opcode) {
   write_packed(w, guid_);
   write_info(w);
   if (hooks_.send(opcode, w)) ++packets_sent_;
+  told_ = position_;
   if (sent_any_ && !ride_guid_) {
     float d = std::fabs(std::remainder(orientation_ - sent_facing_, 2.0f * 3.14159265f));
     if (d > 2.0f) turned_ms_[turned_at_++ % turned_ms_.size()] = Loop::clock_ms();
@@ -211,6 +230,11 @@ unsigned Mover::about_turns(uint64_t ms) const {
 }
 
 float Mover::remaining_yards() const {
+  if (!deck_.empty()) {
+    float left = 0;
+    for (size_t i = deck_next_; i < deck_.size(); ++i) left += distance(i == deck_next_ ? ride_offset_ : deck_[i - 1], deck_[i]);
+    return left;
+  }
   if (path_.empty()) return 0;
   float total = distance(position_, path_[next_]);
   for (size_t i = next_ + 1; i < path_.size(); ++i) total += distance(path_[i - 1], path_[i]);
@@ -227,6 +251,12 @@ void Mover::advance() {
   uint64_t now = Loop::clock_ms();
   uint64_t elapsed = now - last_ms_;
   last_ms_ = now;
+  if (seat_ >= 0) {
+    Vec3 at;
+    float turn = 0;
+    if (ride_where_(&at, &turn)) orientation_ = ride_facing_, position_ = to_world(at, turn, ride_offset_, &orientation_);
+    return;
+  }
   if (!carry_.spline.path.empty()) {
     position_ = carry_.position_at(now);
     if (!carry_.spline.active(now)) {
@@ -235,6 +265,7 @@ void Mover::advance() {
     }
     return;
   }
+  if (!deck_.empty() && !rooted() && deck_advance(static_cast<float>(elapsed) / 1000.0f)) turned_ = true;
   if (path_.empty() || rooted() || elapsed == 0) return;
   float budget = pace() * static_cast<float>(elapsed) / 1000.0f;
   while (next_ < path_.size()) {
@@ -262,16 +293,22 @@ void Mover::advance() {
   }
 }
 
-void Mover::schedule() {
-  loop_.cancel(timer_);
-  timer_ = 0;
-  if (path_.empty()) return;
+uint64_t Mover::report_every() const {
   // Eighty characters each reporting ten times a second to eighty onlookers stalled the realm
   // (Alterac, 21 Dec 2026: 63 connections lost a match at 100 ms, none at 400). Past 12 players in
   // view the interval doubles, past 25 it is four times, never under 400 ms there.
   uint64_t delay = heartbeat_ms_;
   if (uint32_t crowd = hooks_.crowd ? hooks_.crowd() : 0; crowd > 25) delay = std::max<uint64_t>(delay * 4, 400);
   else if (crowd > 12) delay = std::max<uint64_t>(delay * 2, 200);
+  return delay;
+}
+
+void Mover::schedule() {
+  if (!deck_.empty()) return ride_tick();   // A walk on deck is told by the ride's own timer.
+  loop_.cancel(timer_);
+  timer_ = 0;
+  if (path_.empty()) return;
+  uint64_t delay = report_every();
   float speed = pace();
   if (!rooted() && speed > 0) {
     // Wake exactly at the next waypoint when it comes before the heartbeat.
@@ -417,35 +454,166 @@ bool Mover::follow(std::vector<Vec3> path) {
 }
 
 bool Mover::board(uint64_t transport, const Vec3& offset, std::function<bool(Vec3*, float*)> where) {
-  if (!placed() || held() || !where) return false;
+  if (!placed() || held() || !where || seat_ >= 0) return false;
   if (moving()) end(false, "boarding");
   ride_guid_ = transport;
   ride_offset_ = offset;
   ride_where_ = std::move(where);
+  // We go on facing as we stood on land. Said to face the bow for one message, the viewers' camera swung round with us.
+  Vec3 at;
+  float turn = 0;
+  ride_facing_ = 0;
+  if (ride_where_(&at, &turn)) ride_facing_ = orientation_, to_offset(at, turn, position_, &ride_facing_);
   flags_ = (flags_ & moveflag::kRoot) | moveflag::kOnTransport;
   ride_tick();
   return true;
 }
 
+// Says where we are on the transport: once a second standing, as often as on land while we walk.
 void Mover::ride_tick() {
+  loop_.cancel(ride_timer_);
   ride_timer_ = 0;
   if (!ride_guid_) return;
+  if (!deck_.empty()) advance();
   Vec3 at;
   float facing = 0;
-  if (ride_where_(&at, &facing)) {
-    position_ = to_world(at, facing, ride_offset_);
-    orientation_ = facing;
+  const bool known = ride_where_(&at, &facing);
+  if (known) {
+    orientation_ = ride_facing_;
+    position_ = to_world(at, facing, ride_offset_, &orientation_);
     last_ms_ = Loop::clock_ms();
-    send_move(op::MSG_MOVE_HEARTBEAT);
   }
-  ride_timer_ = loop_.after(1000, [this] { ride_tick(); });
+  uint64_t delay = 1000;
+  if (!deck_.empty() && deck_next_ >= deck_.size()) {
+    bool off = std::exchange(ashore_wanted_, false);
+    // A transport that has sailed meanwhile is not stepped off: the pier is behind us.
+    const bool lies = known && distance(at, ashore_from_) < kArriveEpsilon;
+    if (off && lies) {
+      leave_transport();
+      position_ = ashore_;
+      return end(true, "arrived");
+    }
+    end(!off, off ? "the transport has sailed" : "arrived");
+    if (!ride_guid_ || ride_timer_) return;   // Whoever heard of the end has already ordered the next.
+  } else if (known) {
+    send_move(turned_ && !deck_.empty() ? op::MSG_MOVE_SET_FACING : op::MSG_MOVE_HEARTBEAT);
+    turned_ = false;
+  }
+  if (!deck_.empty()) {
+    delay = report_every();
+    // Exactly at the next point when that comes before the report.
+    if (float speed = pace(); !rooted() && speed > 0)
+      delay = std::min(delay, static_cast<uint64_t>(flat_distance(ride_offset_, deck_[deck_next_]) / speed * 1000.0f) + 1);
+  }
+  ride_timer_ = loop_.after(delay, [this] { ride_tick(); });
+}
+
+bool Mover::deck_advance(float seconds) {
+  float budget = pace() * seconds;
+  bool passed = false;
+  while (deck_next_ < deck_.size()) {
+    const Vec3& target = deck_[deck_next_];
+    const float leg = flat_distance(ride_offset_, target);
+    if (budget + kArriveEpsilon < leg) {
+      const float t = budget / leg;
+      ride_offset_.x += (target.x - ride_offset_.x) * t;
+      ride_offset_.y += (target.y - ride_offset_.y) * t;
+      ride_offset_.z += (target.z - ride_offset_.z) * t;
+      break;
+    }
+    budget -= leg;
+    ride_offset_ = target;
+    if (++deck_next_ >= deck_.size()) break;
+    passed = true;
+    if (flat_distance(ride_offset_, deck_[deck_next_]) > kArriveEpsilon) ride_facing_ = heading(ride_offset_, deck_[deck_next_]);
+  }
+  return passed;
+}
+
+bool Mover::deck_walk(std::vector<Vec3> path, const Vec3* ashore) {
+  if (!placed() || !ride_guid_ || path.empty() || held() || rooted()) return false;
+  auto usable = [](const Vec3& p) { return std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f; };
+  for (const Vec3& p : path)
+    if (!usable(p)) return false;
+  if (ashore && !usable(*ashore)) return false;
+  Vec3 at;
+  float facing = 0;
+  if (!ride_where_(&at, &facing)) return false;
+  if (!deck_.empty()) {   // Another way than the one we are on: without a stop in between.
+    deck_.clear();
+    if (hooks_.finished) hooks_.finished(false, "replaced");
+    if (!ride_guid_ || !deck_.empty()) return false;
+  }
+  last_ms_ = Loop::clock_ms();
+  deck_ = std::move(path);
+  deck_next_ = 0;
+  turned_ = false;
+  ashore_wanted_ = ashore != nullptr;
+  if (ashore) ashore_ = *ashore, ashore_from_ = at;
+  for (const Vec3& p : deck_)
+    if (flat_distance(ride_offset_, p) > kArriveEpsilon) {
+      ride_facing_ = heading(ride_offset_, p);
+      break;
+    }
+  orientation_ = ride_facing_;
+  position_ = to_world(at, facing, ride_offset_, &orientation_);
+  if (!walking()) {
+    flags_ |= moveflag::kWalking;
+    deck_paced_ = true;
+    send_move(op::MSG_MOVE_SET_WALK_MODE);
+  }
+  send_move(op::MSG_MOVE_SET_FACING);
+  flags_ |= moveflag::kForward;
+  send_move(op::MSG_MOVE_START_FORWARD);
+  loop_.cancel(ride_timer_);
+  ride_timer_ = loop_.after(1, [this] { ride_tick(); });
+  return true;
+}
+
+void Mover::leave_transport() {
+  loop_.cancel(ride_timer_);
+  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr, seat_ = -1;
+  flags_ &= ~moveflag::kOnTransport;
+}
+
+void Mover::sit(uint64_t vehicle, int8_t seat, const Vec3& offset, float facing, uint32_t spline, uint64_t ms,
+                std::function<bool(Vec3*, float*)> where) {
+  if (!placed() || seat < 0 || !where) return;
+  if (moving()) end(false, "seated by the server");
+  leave_transport();
+  order("seated");
+  carry_.spline = {};
+  carry_end_ms_ = 0;
+  ride_guid_ = vehicle, seat_ = seat, ride_offset_ = offset, ride_facing_ = facing, ride_where_ = std::move(where);
+  flags_ = (flags_ & moveflag::kRoot) | moveflag::kOnTransport;
+  advance();
+  // The root came before the seat, and our answer to it still spoke of the ground: the server keeps our last word,
+  // and takes our place on the vehicle from it.
+  send_move(op::MSG_MOVE_HEARTBEAT);
+  spline_done(spline, ms);
+}
+
+// Into a seat and out of it the server moves us along a path and waits to hear that it is over: until then it
+// passes no root or unroot of ours on to those who watch us.
+void Mover::spline_done(uint32_t id, uint64_t after_ms) {
+  loop_.cancel(done_timer_);
+  done_timer_ = loop_.after(after_ms + 1, [this, id] {
+    done_timer_ = 0;
+    if (!placed()) return;
+    advance();
+    Writer w(64);
+    write_packed(w, guid_);
+    write_info(w);
+    w.u32(id);
+    hooks_.send(op::CMSG_MOVE_SPLINE_DONE, w);
+  });
 }
 
 void Mover::alight(const Vec3& at) {
+  if (!ride_guid_ || seat_ >= 0) return;
+  if (!deck_.empty()) end(false, "off the transport");
   if (!ride_guid_) return;
-  loop_.cancel(ride_timer_);
-  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr;
-  flags_ &= ~moveflag::kOnTransport;
+  leave_transport();
   position_ = at;
   last_ms_ = Loop::clock_ms();
   send_move(op::MSG_MOVE_HEARTBEAT);
@@ -457,13 +625,28 @@ void Mover::end(bool arrived, const std::string& why) {
   path_.clear();
   next_ = 0;
   free_ = false;
+  deck_.clear();
+  ashore_wanted_ = false;
   flags_ &= ~moveflag::kForward;
   send_move(op::MSG_MOVE_STOP);
+  if (std::exchange(deck_paced_, false) && walking()) {
+    flags_ &= ~moveflag::kWalking;
+    send_move(op::MSG_MOVE_SET_RUN_MODE);
+  }
   if (hooks_.finished) hooks_.finished(arrived, why);
 }
 
 void Mover::stop(const std::string& why) {
   if (!moving()) return;
+  if (!deck_.empty()) {
+    advance();
+    Vec3 at;
+    float facing = 0;
+    if (ride_where_(&at, &facing)) orientation_ = ride_facing_, position_ = to_world(at, facing, ride_offset_, &orientation_);
+    end(false, why);
+    if (ride_guid_ && !ride_timer_) ride_tick();
+    return;
+  }
   advance();
   end(false, why);
 }
@@ -471,12 +654,19 @@ void Mover::stop(const std::string& why) {
 void Mover::face(float orientation) {
   if (!placed() || !std::isfinite(orientation) || held()) return;   // Held: the server would ignore it.
   advance();
+  if (Vec3 at; ride_guid_) {   // Aboard: it is kept in the transport's frame, so that it holds as the transport turns.
+    float turn = 0;
+    if (!deck_.empty()) return;   // On the way we face the way.
+    ride_facing_ = orientation;
+    if (ride_where_(&at, &turn)) to_offset(at, turn, position_, &ride_facing_);
+  }
   orientation_ = orientation;
   send_move(op::MSG_MOVE_SET_FACING);
 }
 
 bool Mover::walk(bool on) {
   if (!placed() || held()) return false;
+  deck_paced_ = false;   // The pace is now somebody's choice, and a walk on deck leaves it alone.
   if (walking() == on) return true;
   advance();  // Distance already covered was covered at the old pace.
   flags_ = on ? flags_ | moveflag::kWalking : flags_ & ~moveflag::kWalking;
@@ -595,6 +785,8 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
     loop_.cancel(timer_);
     timer_ = 0;
     path_.clear();
+    deck_.clear();
+    deck_paced_ = ashore_wanted_ = false;
     if (hooks_.finished) hooks_.finished(false, "knocked back");
   }
   jump_ms_ = 0;

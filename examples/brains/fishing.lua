@@ -16,6 +16,8 @@
 -- water to fish in is known and the pole and the lesson are had or to be had near by; it looks a few points a tick,
 -- so ask it every tick while the time is free. Ten minutes at a time (M.SPELL), then none for fifty (M.PAUSE).
 -- Not to be asked where one is no guest: in a dungeon, a battleground, on the enemy's ground.
+-- For a place known beforehand (world/docks.lua): spot ({ x, y, z, map, face, key }: straight to it, nothing is looked for),
+-- calm (true: the town's own guards keep the peace, so nobody of the other side near by ends it; a blow does).
 --
 -- The fishermen, who are switched on, and that is kept over a restart:
 --
@@ -35,14 +37,7 @@ local M = {}
 
 local SKILL, POLES = 356, 20                            -- the skill line; the kind of weapon
 local POLE, POLE_COST = 6256, 23
--- Where fishing folk stand by quiet water, and the skill from which nothing gets away there. Each side finds only its
--- own: the client leaves out who is our enemy.
-local WATERS = { [5493] = 75, [5494] = 75, [1651] = 25,  -- the canals of Stormwind; the lake by Goldshire
-  [5690] = 25,                                           -- Brightwater Lake in Tirisfal; not the Undercity's slime near by
-  [4156] = 75, [4222] = 75 }                             -- Darnassus
--- Not the ponds of Orgrimmar (3332, 3333) and Thunder Bluff (3028, 3029): no place was found at either (26 Dec), and one
--- walked 3,259 yards for it. "fish look" said to somebody there tells what the client knows of the water.
-local FAR = 3500                                         -- yards to a water, a teacher or a seller
+local FAR = 3500                                         -- yards to a teacher or a seller
 local AROUND = 48                                        -- yards about such a one in which a place is looked for
 local LESSONS = { [0] = { 0, 100 }, [75] = { 50, 500 }, [150] = { 125, 10000 } }     -- by the cap: from which skill, and the price
 local FAILS = 3                                          -- refusals before a place is given up
@@ -65,6 +60,7 @@ local function store()
   end
   s.bad, s.later = s.bad or {}, s.later or {}            -- an older store may lack them
   s.stat = s.stat or { casts = 0, bites = 0, things = 0 }
+  s.went, s.experience = s.went or {}, s.experience or {}   -- where this one has fished, and what it pulled in there
   return s
 end
 local function keep(s)
@@ -317,11 +313,17 @@ local function lines(p, a)
   return n
 end
 
+-- What a water is known by: its key (a place found by looking round, or read from the board), else the entry of its
+-- pool, else where it lies. Never nil: a water with a key and no entry stopped the whole tick here, again and again
+-- (Drahil, 28 and 29 Dec 2026: "attempt to concatenate a nil value", 29,910 times, standing still).
+local function wkey(w) return tostring(w.key or w.entry or string.format("%.0f %.0f", w.x or 0, w.y or 0)) end
+
 -- A few points a tick, from the middle outward: the first place from where every line would lie in water, else the best
 -- of all. The place; nil while looking; false when there is none.
 local function look(obs, s, water)
   local l = s.look
-  if not l or l.entry ~= water.entry then l = { entry = water.entry, i = 0 } s.look = l end
+  local wk = wkey(water)
+  if not l or l.entry ~= wk then l = { entry = wk, i = 0 } s.look = l end
   for _ = 1, 3 do
     local ring, turn = math.floor(l.i / 16) + 1, l.i % 16
     if ring * 4 > (water.around or AROUND) then s.look = nil return l.best or false end
@@ -378,24 +380,86 @@ survey = function(obs, s)
       or string.format("no water the client knows within %d yd", AROUND + 20)))
 end
 
-local function water_near(obs, s, o)
-  local best, least
-  for entry in pairs(WATERS) do
-    local p = not waits(s, obs, "water " .. entry) and (wb.spawns(entry, 1) or {})[1]
-    if p and (p.distance or 0) <= FAR and (not least or p.distance < least) and o.friend[entry] and o.safe({ x = p.x, y = p.y, z = p.z, map = obs.map }) then
-      best, least = { entry = entry, x = p.x, y = p.y, z = p.z, map = obs.map }, p.distance
+local BOARD = "fishing"
+
+-- Lower is better: a water another is standing at now, then one too hard for me yet, then one I have been to, then the
+-- nearest. The board tells where the others have been; this one's own memory tells where it has been and what it pulled.
+local function rank_less(a, b)
+  for i = 1, 4 do if a[i] ~= b[i] then return a[i] < b[i] end end
+  return false
+end
+
+-- What was caught, and where, goes on a board all the fishermen can read, so the
+-- next one need not search: it takes a water already known to hold fish.
+local function known_water(obs, s, o)
+  if not wb.posters then return nil end
+  local limit = o.near or FAR
+  local skill = level() or 0
+  local best, best_rank
+  for _, name in ipairs(wb.posters(BOARD) or {}) do
+    local note = {}
+    if wb.posted then note = wb.posted(BOARD, name) or {} end
+    local w = note.water
+    if type(w) == "table" and w.key and w.map == obs.map      -- a note water of the old shape, without a key, is not taken: the round looks for one
+      and not waits(s, obs, "water " .. (w.key or ""))
+      and not (o.safe and not o.safe(w)) then
+      local d = apart(obs, w)
+      if d <= limit then
+        local wk = w.key or ""
+        local ex = s.experience[wk] and s.experience[wk][skill]
+        local rank = {
+          (name ~= (wb.name or "") and note.at and obs.time - note.at < M.SPELL) and 1 or 0,   -- another is standing there now
+          (ex and ex.fish + ex.junk > 0 and ex.junk >= ex.fish) and 1 or 0,                    -- too hard for me here yet
+          s.went[wk] and 1 or 0,                                                               -- this one has been here
+          d,
+        }
+        if not best_rank or rank_less(rank, best_rank) then best, best_rank = w, rank end
+      end
     end
   end
   return best
 end
 
+-- Water is found by the client's own sight of it, not by a list of creatures who stand beside it: wb.water tells for a
+-- point in the water or at most a yard above it, felt for downwards from where one stands. A few points a tick as
+-- `look` and `survey` do, the rings growing from where one is until water is found; where one moves, the search begins
+-- anew. A water that is no good -- one waited out, or ground that is not safe -- is passed by and the search goes on.
+-- Any water will do: a lake, a river, the sea, a harbour.
 local function find_water(obs, s, o)
-  o.friend = {}
-  for _, p in ipairs(wb.services(0x40, 0, 60) or {}) do o.friend[p.entry] = true end
-  for _, p in ipairs(wb.sellers(POLE, 30) or {}) do o.friend[p.entry] = true end
-  local p = water_near(obs, s, o)
-  if not p then later(s, obs, "water", 20, "none we know within " .. FAR .. " yd") end
-  return p
+  if not (wb.water and wb.walkable) then return nil end
+  local ws = s.wsearch
+  if ws and ws.map ~= obs.map then ws = nil end
+  if not ws or (ws.x - obs.x) ^ 2 + (ws.y - obs.y) ^ 2 > 400 then      -- moved more than 20 yd: look round anew
+    ws = { map = obs.map, x = obs.x, y = obs.y, z = obs.z, i = 0 } s.wsearch = ws
+  end
+  if ws.found and not ws.found.key then ws.found = nil end              -- a water kept from before keys: dropped, and looked for anew (Voktok, 29 Dec: memory survives a reload)
+  if ws.found and (waits(s, obs, "water " .. ws.found.key) or o.safe and not o.safe(ws.found)) then ws.found = nil end
+  if ws.found then return ws.found end
+  local known = known_water(obs, s, o)
+  if known then ws.found = known return known end
+  local limit = o.near or FAR
+  for _ = 1, 3 do
+    local ring, turn = math.floor(ws.i / 16) + 1, ws.i % 16
+    if ring * 4 > limit then
+      later(s, obs, "water", 20, "no water within " .. limit .. " yd")
+      return nil
+    end
+    ws.i = ws.i + 1
+    local x, y = ws.x + math.cos(turn * math.pi / 8) * ring * 4, ws.y + math.sin(turn * math.pi / 8) * ring * 4
+    for down = 0, 20, 2.5 do
+      local depth, top = wb.water(x, y, ws.z - down)
+      if type(depth) == "number" then
+        local key = string.format("%.0f %.0f", x, y)
+        if not waits(s, obs, "water " .. key) then        -- a water waited out is passed by, as known_water passes it
+          ws.found = { x = x, y = y, z = top or ws.z - down, map = obs.map, far = ring * 4, key = key }
+          say(string.format("water %d yd off at %.0f %.0f, found by looking round", ring * 4, x, y))
+          return ws.found
+        end
+        break
+      end
+    end
+  end
+  return nil
 end
 
 -- ---------------------------------------------------------- the line
@@ -438,6 +502,7 @@ local function line(obs, s)
     if s.line ~= b.guid then
       s.line, s.out = b.guid, obs.tick
       if s.spot then s.spot.fails, s.spot.held = 0, true end
+      if s.water then s.went[s.water.key or ""] = obs.tick end   -- this one has been to this water
       show(obs, s)
       say(string.format("the line is out, %.0f yd off", apart(obs, b)))
     end
@@ -452,7 +517,27 @@ local function line(obs, s)
   if s.pulled then
     if taking(obs) and obs.tick - s.pulled < 40 or obs.tick - s.pulled < 6 then return true end
     local skill, most = level()
-    say(string.format("caught %s; skill %d of %d, line %d", gained(obs, s), skill or 0, most, s.stat.casts))
+    local caught = gained(obs, s)
+    say(string.format("caught %s; skill %d of %d, line %d", caught, skill or 0, most, s.stat.casts))
+    if s.water then
+      local wk = s.water.key or ""
+      local ex = s.experience
+      local e = ex[wk]
+      if not e then e = {} ex[wk] = e end
+      local sk = skill or 0
+      local rec = e[sk]
+      if not rec then rec = { fish = 0, junk = 0 } e[sk] = rec end
+      if caught == "nothing" then                     -- a fish that got away, or nothing at all: too hard for me here yet
+        rec.junk = rec.junk + 1
+        -- And this water is left alone for a while; not a listed place (docks.lua, whose water has the place's own key).
+        if not (s.spot and s.spot.key == wk) then later(s, obs, "water " .. wk, 60, "nothing caught there") end
+      else
+        rec.fish = rec.fish + 1
+      end
+      if wb.post then                                 -- this water and its catch go on the board for the next fisherman
+        wb.post(BOARD, { water = { x = s.water.x, y = s.water.y, z = s.water.z, map = s.water.map, key = s.water.key }, caught = caught, at = obs.time })
+      end
+    end
     s.pulled, s.line = nil, nil
     if s.watched then
       if not s.seen then say(string.format("a camera has had it%s", s.wait and string.format(", %.0f s over the time", (obs.time or s.wait) - s.wait) or "")) end
@@ -484,7 +569,10 @@ local function line(obs, s)
   return false
 end
 
-local function enemy(obs)
+-- calm: nobody is counted, a blow ends it. In a neutral town every one of the other side is "hostile" (31 Dec: 55 of each
+-- side in Booty Bay), and so are their pets, which are no players: a warlock's hound by the teacher sent them off again.
+local function enemy(obs, calm)
+  if calm then return nil end
   for _, u in ipairs(obs.units or {}) do
     if u.hostile == true and not u.dead and (u.distance or 99) <= CLEAR and (u.is_player or (u.level or 0) < 0 or (u.level or 0) > (obs.level or 1) - 10) then return u end
   end
@@ -492,7 +580,7 @@ end
 
 local function work_line(obs, s, o)
   if obs.dead or obs.ghost or obs.in_combat then return false end
-  if not (wb.bobber and wb.water and wb.walkable and wb.sellers and wb.services and wb.spawns) then return false end
+  if not (wb.bobber and wb.water and wb.walkable and wb.sellers and wb.services) then return false end
   o = o or {}
   o.safe = o.safe or function() return true end
   -- From the one kind of fishing to the other: another water.
@@ -502,7 +590,7 @@ local function work_line(obs, s, o)
   s.asked = obs.tick
   if line(obs, s) then return true end
   local function done() s.asked = nil return false end     -- nothing for us now: the weapon comes back
-  if (o.left or 3600) < 60 or enemy(obs) then return done() end
+  if (o.left or 3600) < 60 or enemy(obs, o.calm) then return done() end
   if s.job then s.doing = "errand" return errand(obs, s, o) end
 
   -- The lesson, then the pole.
@@ -551,27 +639,26 @@ local function work_line(obs, s, o)
   local spot = s.spot
   if spot and spot.map ~= obs.map then s.spot, spot = nil, nil end       -- a place that takes the line is kept
   if not spot then
-    if s.water and (s.water.map ~= obs.map or not o.water and not WATERS[s.water.entry] or waits(s, obs, "water " .. s.water.entry)) then s.water = nil end
+    if s.water and (s.water.map ~= obs.map or waits(s, obs, "water " .. wkey(s.water))) then s.water = nil end
     if not s.water and o.water then
-      if waits(s, obs, "water " .. o.water.entry) then return done() end      -- looked all round already
+      if waits(s, obs, "water " .. wkey(o.water)) then return done() end      -- looked all round already
       s.water = o.water
     elseif not s.water then
       if waits(s, obs, "water") then return done() end
       s.water = find_water(obs, s, o)
       if not s.water then return done() end
-      say(string.format("to the water by %s, %.0f yd; none gets away there from a skill of %d", wb.creature_name and wb.creature_name(s.water.entry) or s.water.entry,
-        apart(obs, s.water), WATERS[s.water.entry]))
+      say(string.format("to the water %.0f yd off at %.0f %.0f, found by looking round", apart(obs, s.water), s.water.x, s.water.y))
     end
     s.doing = "to the water"
     if apart(obs, s.water) > AROUND then
-      if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. s.water.entry, 60, "cannot get there") s.water = nil end
+      if work.go(obs, s, s.water, 8) == "stuck" then later(s, obs, "water " .. wkey(s.water), 60, "cannot get there") s.water = nil end
       return true
     end
     if obs.moving then wb.stop() return true end
     local p = o.spot
     if p and waits(s, obs, "place " .. p.key) then p = nil end
     p = p or look(obs, s, s.water)
-    if p == false then later(s, obs, "water " .. s.water.entry, 60, "no place to fish from") s.water = nil return true end
+    if p == false then later(s, obs, "water " .. wkey(s.water), 60, "no place to fish from") s.water = nil return true end
     if not p then return true end
     s.spot = p
     say(string.format("a place %.0f yd off at %.0f %.0f %.0f, %d of %d lines would lie in water", apart(obs, p), p.x, p.y, p.z, p.lines or LINES, LINES))
@@ -631,6 +718,27 @@ local function hobby_store(obs)
   return s, h
 end
 
+-- Copper for what is lacking of the lesson and the pole; 0 with both.
+function M.cost(obs)
+  local _, _, pole = hands(obs)
+  return (level() and 0 or LESSONS[0][2]) + (pole and 0 or POLE_COST)
+end
+-- The pause after a hobby: still on? And begun now, for one whose hour came to nothing.
+function M.pausing(obs)
+  local _, h = hobby_store(obs)
+  return h.rest ~= nil and obs.time < h.rest and h.rest - obs.time <= M.PAUSE
+end
+function M.pause(obs)
+  local _, h = hobby_store(obs)
+  if not M.pausing(obs) then h.rest = obs.time + M.PAUSE end
+end
+-- A place given up a while ago (three casts refused, or no way to it).
+function M.shut(obs, key)
+  local s = store()
+  return waits(s, obs, "place " .. key) or waits(s, obs, "water " .. key)
+end
+M.POLE = POLE
+
 -- Whether there is water to fish in within o.near, and pole and lesson had or to be had there.
 function M.may(obs, o)
   o = o or {}
@@ -638,14 +746,17 @@ function M.may(obs, o)
   if not (wb.bobber and wb.water and wb.walkable and wb.sellers and wb.services) then return false end
   local s, h = hobby_store(obs)
   local near = o.near or NEAR
-  if h.rest and obs.time < h.rest and h.rest - obs.time <= M.PAUSE then return false end
+  if M.pausing(obs) then return false end
   if h.till and (obs.time >= h.till or h.till - obs.time > M.SPELL) then
     h.till, h.at, h.spot, h.rest = nil, nil, nil, obs.time + M.PAUSE
     say("enough for now")
     return false
   end
-  if (o.left or 3600) < 60 or obs.free_slots < 2 or enemy(obs) then return false end
+  if (o.left or 3600) < 60 or obs.free_slots < 2 or enemy(obs, o.calm) then return false end
   if h.till then return true end                         -- at it
+  if o.spot and not (h.spot and h.spot.key == o.spot.key) then
+    h.at, h.spot, h.none, h.able = { key = o.spot.key, x = o.spot.x, y = o.spot.y, z = o.spot.z, map = o.spot.map }, o.spot, nil, nil
+  end
   if h.at and apart(obs, h.at) > near then h.at, h.spot, h.none = nil, nil, nil end          -- moved on: looked at anew
   if h.none then return false end
   if not h.spot then
@@ -662,7 +773,7 @@ function M.may(obs, o)
     local reach = { near = near, safe = o.safe or function() return true end }
     local _, _, pole = hands(obs)
     local skill = level()
-    local money, cost = obs.money or 0, (skill and 0 or LESSONS[0][2]) + (pole and 0 or POLE_COST)
+    local money, cost = obs.money or 0, M.cost(obs)
     h.able = (cost == 0 or money - (o.keep or 0) >= cost) and
              (skill ~= nil or nearest(obs, s, wb.services(0x40, 0, 60), reach) ~= nil) and
              (pole ~= nil or nearest(obs, s, wb.sellers(POLE, 30), reach, true) ~= nil)
@@ -680,7 +791,7 @@ function M.hobby(obs, o)
     say("some fishing to pass the time")
   end
   -- What is not had by now is not had: no going round and round for it.
-  local used = work_line(obs, s, { near = o.near or NEAR, left = math.min(o.left or 3600, h.till - obs.time + 60), keep = o.keep, safe = o.safe, water = h.at, spot = h.spot })
+  local used = work_line(obs, s, { near = o.near or NEAR, left = math.min(o.left or 3600, h.till - obs.time + 60), keep = o.keep, safe = o.safe, calm = o.calm, water = h.at, spot = h.spot })
   if not used and not obs.in_combat then h.till, h.at, h.spot, h.able, h.rest = nil, nil, nil, nil, obs.time + M.PAUSE end
   return used
 end

@@ -93,7 +93,7 @@ def main():
     assert c.nm('pal') == "Owner's companion" and c.nm('walker') == 'Walker'
     assert c.nm('Boss') == 'Owner' and statsd.group_of('owner-alliance.log') == 'owner'
     c.write_history()
-    out = ''.join(open(tmp + '/data/site/data/' + f).read() for f in os.listdir(tmp + '/data/site/data'))
+    out = ''.join(open(os.path.join(d, f)).read() for d, _, fs in os.walk(tmp + '/data/site/data') for f in fs)     # the pulls of each day too
     assert '"Pal"' not in out, 'a companion is named in the data files'
     assert tmp not in out and '/home/' not in out, 'a path is in the data files'
     eco = json.load(open(tmp + '/data/site/data/economy.json'))['hours']
@@ -131,6 +131,13 @@ def main():
     assert [(r['instance'], r['start'], bool(r.get('end')), [b[1] for b in r['bosses']]) for r in two['runs'] if r['instance']] == [
         ('The Deadmines', int(stamp('2026-01-01', '20:00:00')), True, ['First Boss']), ('The Deadmines', int(stamp('2026-01-01', '21:30:00')), False, []),
         ('The Stockade', int(stamp('2026-01-02', '18:00:00')), True, ['Second Boss'])], two['runs']
+    # a run's pulls are not in dungeons.json but in the file of its day, under its group, leader and start; the figures of them are
+    for r in two['runs']:
+        assert 'fights' not in r and (r['pulls'] > 0) == bool(r['day']), r
+        if r['pulls']:
+            got = json.load(open(tmp + '/data/site/data/pulls/%s.json' % r['day']))['%s|%s|%d' % (r['grp'], r.get('leader', ''), r['start'])]
+            assert len(got) == r['pulls'] and all(len(x) == 2 for x in got) and r['pull'] == round(sum(x[1] for x in got) / len(got), 1), (r, got)
+    assert any(r['pulls'] for r in two['runs']), two['runs']
     assert [(b['dungeon'], b['boss'], b['into_median']) for b in two['bosses']] == [('The Deadmines', 'First Boss', 1200), ('The Stockade', 'Second Boss', 1200)], two['bosses']
     wj = json.load(open(tmp + '/data/site/data/world.json'))
     assert 'Boss' not in json.dumps(wj) and 'boss' not in json.dumps(wj['pvp'])
@@ -232,6 +239,54 @@ def main():
     assert ends and lv['last_run'][0] == max(ends) and lv['last_run'][1] in ('clear', 'ended') and 'finished' in lv['last_run'][3], (lv['last_run'], ends)
     assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
     assert lv['step'] == statsd.STEP, lv
+    # other machines: one seen now with its characters, one silent for ten minutes, one file that is no JSON
+    os.makedirs(tmp + '/machines')
+    for n, at in (('a', 1000), ('b', 400)): json.dump({'name': n, 'at': at, 'threads': 16, 'busy': 0.1, 'rows': [{'character': 'X'}, {'state': 'in_world'}]}, open(tmp + '/machines/%s.json' % n, 'w'))
+    open(tmp + '/machines/c.json', 'w').write('{')
+    got = c.others(1030, tmp + '/machines/*.json')
+    assert [(m['name'], m['seen'], m['busy'], len(m['rows'])) for m in got] == [('a', True, 0.1, 1), ('b', False, None, 0)], got
+    # everybody is put on the machine that plays them, once; a machine that cannot be seen keeps its name and how many lived there
+    far = lambda n, at, **k: json.dump({'name': n, 'at': at, 'threads': 16, 'busy': 6.0, 'cpu': 5.0, 'mem_mb': 200, 'programs': 2, **k}, open(tmp + '/machines/%s.json' % n, 'w'))
+    far('a', 1000, names=['ann', 'bob', 'gone'], rows=[]); far('b', 400, names=['cat', 'dan']); far('d', 1000, rows=[{'character': 'Eve', 'state': 'in_world'}, {'character': 'Ann', 'state': 'in_world'}])
+    ms = c.others(1030, tmp + '/machines/*.json'); rows, own = c.share([{'character': n} for n in ('Ann', 'Bob', 'Zoe')], ms, 1030)
+    assert [r['character'] for r in rows] == ['Ann', 'Bob', 'Zoe', 'Eve'] and own == {'zoe'} and c.asleep == {'cat', 'dan'}, (rows, own, c.asleep)
+    assert [(m['name'], m['seen'], m['chars'], m['lives'], m['cpu'], m['at']) for m in ms] == [('a', True, 2, 3, 5.0, 1000), ('b', False, 0, 2, None, 400), ('d', True, 1, 2, 5.0, 1000)], ms
+    assert not any(k in m for m in ms for k in ('names', 'rows', 'asleep')), ms      # no list of names goes to the page
+    c.began = 0; c.heard = {'ann': 100000 - 60, 'bob': 100000 - 7200}
+    assert c.logged({'ann', 'bob', 'zoe'}, 100000) == 1
+    # costs are added up over the machines that play; with one of them unknown there is no total; an old reading was one machine's
+    m1, m2, m3 = {'name': 'A', 'chars': 300, 'cpu': 6.0, 'mem_mb': 900, 'programs': 9}, {'name': 'B', 'chars': 100, 'cpu': 2.0, 'mem_mb': 300, 'programs': 3}, {'name': 'C', 'chars': 0, 'cpu': None, 'mem_mb': None}
+    assert statsd.players([m1, m2, m3]) == {'chars': 400, 'cpu': 8.0, 'mem_mb': 1200, 'programs': 12}
+    assert statsd.players([m1, {**m2, 'cpu': None}])['cpu'] is None and statsd.players(None, 400, 7.0, 1000, 9) == {'chars': 400, 'cpu': 7.0, 'mem_mb': 1000, 'programs': 9}
+    # the charts are marked where the set of machines that play changed, not at a gap of a few minutes
+    line = [(i, None) for i in range(3)] + [(i, [m1, m3]) for i in range(3, 10)] + [(i, [m1, m2, m3]) for i in range(10, 25)] + [(i, [m1, m3]) for i in range(25, 30)] + [(i, [m1, m2]) for i in range(30, 45)] + [(i, [m1]) for i in range(45, 60)]
+    assert [(t, x.split(' ')[0], 'plays no' in x) for t, x in statsd.machine_marks(line)] == [(3, 'From', False), (10, 'B', False), (45, 'B', True)], statsd.machine_marks(line)
+    assert statsd.machine_marks([(i, None) for i in range(9)]) == []
+    # the history keeps old values as they were and adds each machine's from now on
+    for i, ms in enumerate([[], [{**m1, 'seen': True}, {**m2, 'seen': True}], [{**m1, 'seen': True}, {**m2, 'seen': False, 'chars': 0, 'cpu': None}]]):
+        c.db.execute('insert into samples(ts, online, cpu, mem_mb, procs, in_combat, dead, j) values(?,?,?,?,?,?,?,?)', (t9 + 600 + 60 * i, 400, 6.0, 900, 9, 0, 0, json.dumps({'machines': ms, 'levels': {}, 'classes': {}, 'races': {}, 'kinds': {}, 'sides': {}, 'maps': {}})))
+    c.db.commit(); c.write_history(); c.write_live({}); h = json.load(open(tmp + '/data/site/data/history.json'))
+    assert [(x[2], x[10]) for x in h['samples'] if x[0] >= t9 + 600] == [(6.0, 6.0), (6.0, 8.0), (6.0, 6.0)], h['samples'][-3:]
+    assert [x[1:] for x in h['machines']['B']] == [[100, 2.0, 300], [None, None, 300]] and len(h['machines']['A']) == 2, h['machines']
+    assert json.load(open(tmp + '/data/site/data/live.json'))['players'] == {'chars': 300, 'cpu': 6.0, 'mem_mb': 900, 'programs': 9}
+    # a log fetched from another machine: read like any other, only what is new, and again from the start when it was begun anew there
+    bin_ = tmp + '/bin'; os.makedirs(bin_); far_log = tmp + '/there.log'
+    with open(bin_ + '/ssh', 'w') as f: f.write('#!/bin/sh\nfor a; do :; done\nexec sh -c "$a"\n')      # runs the command here
+    os.chmod(bin_ + '/ssh', 0o755); os.environ['PATH'] = bin_ + ':' + os.environ['PATH']
+    json.dump([{'ssh': ['nowhere'], 'from': far_log, 'to': 'lab3-alliance.far.log'}, {'ssh': ['nowhere'], 'from': far_log + '.none', 'to': 'lab3-horde.far.log'}], open(tmp + '/far.json', 'w'))
+    now = time.strftime('%H:%M:%S'); say = lambda how, *texts: open(far_log, how).writelines('%s.000 INF Farwalker: lua: handing in quest %s\n' % (now, t) for t in texts)
+    copy = tmp + '/data/far/lab3-alliance.far.log'; quests = lambda: c.db.execute("select sum(quests) from world where grp='lab3'").fetchone()[0]
+    say('w', 1, 2); c.fetch(tmp + '/far.json'); c.follow(); assert quests() == 2
+    say('a', 3); c.fetch(tmp + '/far.json'); c.fetch(tmp + '/far.json'); c.follow(); assert quests() == 3 and open(copy).read() == open(far_log).read()
+    say('w', 4); c.fetch(tmp + '/far.json'); c.follow(); assert quests() == 4 and open(copy).read() == open(far_log).read()
+    # lines that arrive late, after newer ones, are not from tomorrow
+    clock = time.time; time.time = lambda: stamp('2026-01-04', '12:00:00')
+    with open(tmp + '/run/hw-horde.log', 'w') as f: f.writelines('%s.000 INF Latecomer: lua: handing in quest 9\n' % t for t in ('10:00:00', '11:59:00', '11:00:00', '11:59:30'))
+    os.utime(tmp + '/run/hw-horde.log', (stamp('2026-01-04', '11:59:30'),) * 2)
+    c.start_day = lambda path: 20260104        # as when the file has been followed since the morning
+    c.follow(); time.time = clock; del c.start_day
+    got = [r[0] * statsd.BUCKET for r in c.db.execute("select bucket from world where grp='hw'")]
+    assert len(got) == 3 and max(got) == stamp('2026-01-04', '11:50:00'), got
     # started where there is nothing to read it says so and stops, before it writes anything
     empty = tmp + '/empty/'; os.makedirs(empty + 'local/run'); os.makedirs(empty + 'build')
     assert 'no logs' in statsd.nothing_to_read(empty + 'local/run/', empty)
@@ -240,6 +295,20 @@ def main():
     with open(empty + 'build/wb', 'w') as f: f.write('#!/bin/sh\n')
     os.chmod(empty + 'build/wb', 0o755)
     assert statsd.nothing_to_read(empty + 'local/run/', empty) is None
+    # The raiders' pictures: no folder is no error; what is newer is copied, nothing but pictures and their list goes to the site.
+    pics = statsd.Collector.__new__(statsd.Collector); pics.data = tmp + '/pics/'
+    pics.portraits(); assert not os.path.exists(pics.data)
+    os.makedirs(pics.data + 'portraits')
+    def write(f, text, age):
+        with open(pics.data + 'portraits/' + f, 'w') as g: g.write(text)
+        os.utime(pics.data + 'portraits/' + f, (time.time() - age,) * 2)
+    for f in ('ana-full.webp', 'ana-turn.webp', 'portraits.json', '.ana-full.part', 'notes.log'): write(f, 'old', 60)
+    pics.portraits()
+    there = pics.data + 'site/data/portraits/'
+    assert sorted(os.listdir(there)) == ['ana-full.webp', 'ana-turn.webp', 'portraits.json']
+    write('ana-full.webp', 'new', -60); write('ana-turn.webp', 'older', 3600)
+    pics.portraits()
+    assert open(there + 'ana-full.webp').read() == 'new' and open(there + 'ana-turn.webp').read() == 'old'
     print('statsd: all checks pass')
 
 

@@ -31,11 +31,13 @@ local errands = include("errands")
 local supply = include("supply")
 local enchants = include("enchants")
 local market = include("market")
-include("trades").picks = true          -- a craft for whoever has a place free (workshop.lua, Malfurion)
+include("trades").picks, include("trades").ranks = true, true      -- a craft for whoever has a place free (workshop.lua, Malfurion), and over the sea for its next rank
 local glance = include("world/glance")
 local far_lessons = include("world/far_lessons")
 local unreleased = include("world/unreleased")
 local combat = include("combat")
+local chance = include("dungeon/chance")   -- a dungeon with four more, called from the board (company.lua)
+local in_dungeon_run = false
 local artisan = include("artisan")
 local fishing = include("fishing")
 local ride = include("ride")
@@ -120,8 +122,9 @@ end
 -- And once under way to the riding trainer (mount.lua), it is seen through: no watch, queue
 -- or alchemist's half hour takes it over. A watch would have walked us home, or on another
 -- map had us stand still for the shift.
+-- So is a five called together from the board (company.lua), from the call to its end.
 local function on_trip()
-  return type(memory.mount) == "table" and type(memory.mount.trip) == "table"
+  return include("company").on() or include("outland").on() or type(memory.mount) == "table" and type(memory.mount.trip) == "table"
 end
 
 local INNKEEPER = 0x10000
@@ -254,11 +257,29 @@ local function town_by_quests(obs)
 end
 -- One who became a resident later in life (k.resident.converted): its town is a matter of its level. The first
 -- residents' is Southshore or Tarren Mill, whatever their level: their guard, their fights and their calls are there.
+-- Asked for each tick, and wb.kept() builds the whole of what we keep: remembered, and looked up again only when
+-- converted() below, the one place that writes it, has done so.
 local function came_later()
-  local k = wb.kept and wb.kept() or {}
-  return type(k.resident) == "table" and k.resident.converted ~= nil
+  local s = store()
+  if s.later == nil then
+    local k = wb.kept and wb.kept() or {}
+    s.later = type(k.resident) == "table" and k.resident.converted ~= nil
+  end
+  return s.later
 end
 
+-- The most quests for our level at one town of a land, by the same table: here and over the sea counted alike.
+local function most_in(obs, map, y)
+  local most, unreached = 0, store().unreached or {}
+  for entry, row in pairs(town_quests[ALLIANCE_RACE[obs.race] and "alliance" or "horde"] or {}) do
+    if row[3] == map and land(map, row[4]) == land(map, y) and entry ~= TRAP and not unreached[entry] then most = math.max(most, quests_at(obs, entry)) end
+  end
+  return most
+end
+
+-- Over the sea only to more quests than the best town here has, so nobody comes back for the same reason: from 18:50 on 27 Dec
+-- Valmir (54) sailed between Theramore and Menethil some 200 times, and Kerzin (60) flew between Orgrimmar and the Undercity, both
+-- sides "no ground" by the inns of their own side, with fourteen quests at Gadgetzan and sixteen at Light's Hope.
 -- Nothing here for our level, and a proven boat or zeppelin leaves for another map: no town is taken on this one, the
 -- ride is, and the town is chosen where it lands. Valgor (49) and Kelgor (58) have their stone in the Exodar, and the
 -- isles end at 20 (26 Dec). True while it uses the tick. A fight or a death on the way is life.lua's.
@@ -266,11 +287,12 @@ local function way_off(obs)
   ride.side = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
   if ride.resting(obs) then return nil end
   local best
+  local here = most_in(obs, obs.map, obs.y)
   for _, r in ipairs(ride.ROUTES) do
     for _, far in ipairs({ r.a, r.b }) do
       if far.map ~= obs.map then
         local w = ride.route(obs, far.map)
-        if w and (not best or apart(obs, w.from) < apart(obs, best.from)) then best = w end
+        if w and most_in(obs, far.map, w.to.y) > here and (not best or apart(obs, w.from) < apart(obs, best.from)) then best = w end
       end
     end
   end
@@ -302,6 +324,9 @@ local function off_the_map(obs)
       if unit.targeting_me and unit.hostile and not unit.dead then return false end
     end
   end
+  -- A lift on the way to the pier is no boat: ride.lua takes whatever carries us for its own, and Valtok and Valgor stood on
+  -- the Great Lift waiting for Theramore (27 and 28 Dec, once from 12:41 until past 14:29). Off it by lifts.lua's rule first.
+  if include("lifts").aboard(obs) then return true end
   local state = route.orb and by_orb(obs, route) or not route.orb and ride.step(obs, route, travel.to)
   if state ~= "there" and state ~= "failed" then return true end
   wb.log(state == "there" and "resident: across by the " .. route.name .. ": a town here" or "resident: the " .. route.name .. " came to nothing: again in half an hour")
@@ -331,6 +356,16 @@ local function keep_home(inn)
   wb.keep(k)
 end
 
+-- A house moved to (move_house) is meant, and nothing here sends us off again within the rest between two moves. After that
+-- it is looked at like any other home: Valdan (57), shut out of Gadgetzan on 27 Dec at 20:36, moved to Theramore, which
+-- has no quest past 45, and had not fought one creature there by 04:50. Ten of 27 who came later lived so on 28 Dec, in a
+-- town without a quest for their level.
+local MOVE_REST = 21600                           -- seconds between two moves
+local function settled(obs, inn)
+  if type(inn.moved) ~= "number" then return true end
+  return type(obs.time) == "number" and (obs.time < inn.moved or obs.time - inn.moved >= MOVE_REST)
+end
+
 local function town(obs)
   local s = store()
   if not s.inn and not s.kept_read then
@@ -344,10 +379,21 @@ local function town(obs)
       if k.resident.home == i.entry then s.home_done = true end
     end
   end
+  -- Come to Outland to stay (outland.lua): the town is chosen anew over here, by the quests for our level.
+  if include("outland").settled(obs) and s.inn then
+    wb.log(string.format("resident: %s left for Outland: a home here", s.inn.name))
+    s.inn, s.home_done, s.home_kept, s.bound, s.arrived, s.barren, s.stretch = nil, nil, nil, nil, nil, nil, nil
+    keep_inn(nil)
+    if rally then rally.about = nil end
+  end
   -- Once a level, and once more for each new rule.
   if s.inn and obs.level and s.inn_level ~= obs.level then
     if came_later() then s.inn_checked = nil end
     s.inn_level = obs.level
+  end
+  -- And once when the rest after a move is over.
+  if s.inn and type(s.inn.moved) == "number" and s.moved_seen ~= s.inn.moved and came_later() and settled(obs, s.inn) then
+    s.moved_seen, s.inn_checked = s.inn.moved, nil
   end
   -- A whole stretch of questing from this home (days.lua) and no quest done: the town is looked at once more.
   local own, days_n = came_later() and s.home_done and lineage.record(), type(s.days) == "table" and s.days.n
@@ -365,9 +411,9 @@ local function town(obs)
     local why
     if not ours(obs, s.inn.faction, s.inn.name) and not (came_later() and takes_us(obs, s.inn.entry)) then
       why = "is the other side's inn"
-    elseif came_later() and type(s.inn.moved) ~= "number" and select(2, fitting_town(obs)) and way_off(obs) then
+    elseif came_later() and settled(obs, s.inn) and select(2, fitting_town(obs)) and way_off(obs) then
       why = string.format("gives nothing to one of %d", obs.level)
-    elseif came_later() and type(s.inn.moved) ~= "number" and (quests_at(obs, s.inn.entry) == 0 or s.barren and quests_at(obs, s.inn.entry) <= #(obs.quests or {})) and
+    elseif came_later() and settled(obs, s.inn) and (quests_at(obs, s.inn.entry) == 0 or s.barren and quests_at(obs, s.inn.entry) <= #(obs.quests or {})) and
            (select(2, town_by_quests(obs)) or 0) > quests_at(obs, s.inn.entry) then
       -- None there, or some by the data and none done (Kerbel, Varbel and Varzin at Tarren Mill: one or two by the data,
       -- none done in one to three hours; Varmir did four in under two, from the Undercity, 26 Dec). Each move is to a town
@@ -432,7 +478,6 @@ end
 -- move is kept with the inn (k.resident.inn.moved), so the six hours hold across one.
 local SHUT_WINDOW, SHUT_BUCKET = 10800, 600       -- seconds: three hours, in ten-minute buckets
 local SHUT_HALF = 90                              -- minutes of the three hours
-local MOVE_REST = 21600                           -- seconds between two moves
 
 -- A town we cannot reach (Thrall, 25 Dec; the owner: a resident need not keep living where it
 -- cannot): not bound there yet, and every way to it refused for an hour, four times or more,
@@ -827,6 +872,7 @@ local function guard_hearth()
   guarded = true
   wb.resident_use_item = rawget(wb, "resident_use_item") or wb.use_item
   wb.use_item = function(guid, ...)
+    if in_dungeon_run then return wb.resident_use_item(guid, ...) end      -- the party's stone, and `memory` is the party's then
     local s = store()
     if not (s.bound or (s.inn and at_home(s.inn))) then
       for _, item in ipairs(memory.shown and memory.shown.items or {}) do
@@ -995,12 +1041,27 @@ local function convalesce(obs, inn, away)
         wb.log(string.format("resident: sick, home %.0f yd off: to %s, %.0f yd, to wait it out", apart(obs, inn), c.near.name, c.near.distance))
       end
     end
+    -- A leave on and nothing else near: home by the stone all the same, to wait in the inn. Of those who waited where they
+    -- were 48 of 100 were killed before the sickness passed (441 times), of those who took the stone home though players had
+    -- killed them near a town within the hour 15 (1,156 times; Rexxar's count of all logs to 27 Dec). Zagbel sat it out
+    -- four times that evening among trolls and died eight times in 47 minutes; its stone was ready at the first of them.
+    -- Well again it is sent off anew (off_again). Within WALK on foot, so that the stone is not spent on a few steps: the
+    -- healer of Tarren Mill sets one down 57 yd from the inn. Who walked home so soon after such deaths: 15 of 100 too
+    -- (1,373 times; nearer to home than those who waited, so part of it is the distance).
+    if away and not c.near and (not inn.map or inn.map == obs.map) and apart(obs, inn) <= WALK then
+      far = false
+      if not c.walk then
+        c.walk = true
+        wb.log(string.format("resident: sick, away for the hour and nothing else near: home to %s all the same, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+      end
+    end
+    if far and away and not c.near and hearth(obs, c, inn, "away for the hour and nothing else near, home %.0f yd off") then return true end
     local dest = c.near or inn
     local state = (far and not c.near) and "far" or travel.to(obs, dest, c.near and 8 or 25)
     if state == "going" then return true end
     -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
     -- hearthstone, as a person would, once it is bound here and the stone is ready.
-    if state ~= "there" and state ~= "far" and not away and hearth(obs, c, inn, "no way home on foot") then return true end
+    if state ~= "there" and state ~= "far" and (not away or c.walk) and hearth(obs, c, inn, "no way home on foot") then return true end
     if state ~= "there" then
       c.no_way = true
       local left = sickness_left(obs)
@@ -1189,6 +1250,7 @@ local function converted(obs, now, party)
   s.converted_done = c.kills ~= nil or not rawget(wb, "honor")
   if had and not h then return end
   r.converted, k.resident = c, r
+  s.later = nil
   wb.keep(k)
   wb.log(string.format("resident: converted at level %d with %d copper, %s kills and %s honor before", c.level or 0, c.money or 0, tostring(c.kills or "unknown"), tostring(c.honor or "unknown")))
 end
@@ -1436,10 +1498,47 @@ local function steps(obs)
   return "life"
 end
 
+-- Called to a dungeon, or in one: out of a battleground's queue, or an invitation would hold a seat
+-- that nobody takes. A match under way is played out.
+local function out_of_queues(obs)
+  if obs.tick % 8 ~= 0 or in_field(obs) or not (include("company").on() or chance.on()) then return end
+  for _, f in ipairs(obs.battlefields or {}) do
+    if f.status == "queued" or f.status == "invited" then
+      wb.log("resident: out of the queue, a dungeon calls")
+      wb.bg_leave(f.type)
+    end
+  end
+end
+
+-- In a dungeon with four more the whole tick is the party's, as in alliance.lua and horde.lua. Without this
+-- each run a resident was called to was over in its first tick (29 Dec, 00:08 to 00:28: 25 of 25). True: it had the tick.
+local function dungeon(obs)
+  if memory.resting or in_field(obs) or not chance.on() then return false end
+  local c = memory.company
+  if store().runs_driven ~= true then
+    store().runs_driven = true
+    -- Begun before this file drove any: its five went home long ago.
+    if type(c) == "table" and type(c.run) ~= "table" then
+      wb.log("resident: a dungeon run that nobody drove is put away")
+      chance.drop()
+      return false
+    end
+  end
+  memory.shown = obs
+  lineage.step(obs)
+  in_dungeon_run = true
+  local ok, why = pcall(chance.tick, obs)
+  in_dungeon_run = false
+  if not ok then error(why, 0) end
+  return true
+end
+
 -- While our own call says run, which step took each tick: a line when it changes
 -- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
 function decide(obs)
   unreleased.step(obs)
+  out_of_queues(obs)
+  if dungeon(obs) then return end
   -- Emotes (emotes.lua, Jaina, #669): a cheer, a wave, a joke in town. It never takes the
   -- tick and presses no spell; a fault in it is said once and costs no tick either.
   local fine, why = pcall(emotes.tick, obs)
@@ -1485,6 +1584,7 @@ function on_input(text)
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
   if far_lessons.input(text) then return end
+  if include("outland").input(text) then return end                            -- "outland on", "outland off"
   if glance.input(text) then return end                                        -- "glance now", "glance 20", "glance off"
   if include("brawl_ground").input(text) then return end                 -- "brawl <map> <x> <y> <z> ...", "brawl off"
   if fishing.input(text) then return end                                       -- "fish on", "fish off", "fish now"
@@ -1546,8 +1646,9 @@ function on_input(text)
   end
 end
 
-function on_invite(name) include("band").invited(name) end
+function on_invite(name) if chance.invite(name) then return end include("band").invited(name) end
 function on_message(peer, text)
+  if chance.message(peer, text) then return end
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
   if include("water").heard(peer, text) then return end

@@ -55,7 +55,7 @@ local function foe(guid, entry, name, x, y, extra)
   return u
 end
 -- The leader in a fight under way `secs` seconds, at 0 0, the anchor beside him.
-local function fight(units, secs, mem)
+local function fight(units, secs, mem, map)
   memory.phase, memory.stop, memory.since = "fight", 1, 39000
   memory.on_map, memory.arrived = 90, 0
   memory.run = { n = 16, at = 1, last_fight = 0, pulls = 29, down = {} }
@@ -68,7 +68,7 @@ local function fight(units, secs, mem)
     memory.call_still[u.guid] = u.moving and 0 or 12
   end
   for k, v in pairs(mem or {}) do if k ~= "late" then memory[k] = v end end
-  local o = { tick = 40000, time = 10000, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
+  local o = { tick = 40000, time = 10000, guid = ME, map = map or 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
               power_type = 1, base_mana = 0, level = 28, class = 1, money = 10000, free_slots = 20, items = {}, units = units, party = {}, errands = {},
               presses = {}, auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
   local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
@@ -260,7 +260,7 @@ memory.seen[BOT].far = 30
 said, moved = {}, nil
 memory.caller_went = nil
 memory.call_still = { [BOT] = 12 }
-decide({ tick = 40001, time = 10000.25, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
+decide({ tick = 40001, time = 10000.25, guid = ME, map = map or 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
          power_type = 1, base_mana = 0, level = 28, class = 1, money = 10000, free_slots = 20, items = {}, party = {}, errands = {}, presses = {}, auras = {},
          objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false,
          units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) } })
@@ -715,6 +715,22 @@ expect(memory.target == W1, "he 32 yards off, the Warder beside us: the Warder",
 base()
 fight({ lord(8000), warder(W1, 1), warder(W2, -1) }, 20, { target = W1 })
 expect(memory.target == W1, "a dungeon whose row does not say it: the usual order", tostring(memory.target))
+-- One with whom all it called go (Landslide and his Shardlings, Maraudon, 29 December 2026): it first, though each has little left.
+local function mara() base() include("instances").instances.gnomer.last_blow = include("instances").instances.mara.last_blow end
+local function slide(health, x) return foe(LORD, 12203, "Landslide", x or 4, 0, { health = health, max_health = 14500 }) end
+local function shard(g, y, health) return foe(g, 11783, "Theradrim Shardling", 3, y, { health = health or 1848, max_health = 1848 }) end
+mara()
+fight({ slide(12177), shard(W1, 1), shard(W2, -1), shard(SMALL, 3) }, 20, { target = W1 })
+expect(memory.target == LORD and has("all it called go with it"), "Landslide at 84%, three Shardlings: him", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+mara()
+fight({ slide(12177), shard(W1, 1, 300), shard(W2, -1) }, 20, { target = LORD })
+expect(memory.target == LORD, "on him already, one Shardling nearly down: him still", tostring(memory.target))
+mara()
+fight({ slide(12177, 32), shard(W1, 1) }, 20, { target = W1 })
+expect(memory.target == W1, "he 32 yards off, a Shardling beside us: the Shardling", tostring(memory.target))
+mara()
+fight({ shard(W1, 1), shard(W2, -1) }, 20, { target = W1 })
+expect(memory.target == W1, "Shardlings without him: the usual order", tostring(memory.target))
 base()
 include("instances").instances.gnomer.last_blow = "x"
 fight({ lord(8000), warder(W1, 1) }, 20, { target = W1 })
@@ -751,6 +767,16 @@ base()
 local fine, err = pcall(step, { runner(3, 200) }, 400)
 expect(fine and not include("ran_off").known(6223), "kept of another shape: no error", err)
 kept = nil
+-- Zul'Farrak, Ragdan's five, 30 December 2026, 03:29:13: Sezz'ziz stood 27 yards from the anchor, "hangs back", at 7% nobody
+-- went after him, and trolls came beside him two by two for three minutes: 21 at once, all five dead. Gone to, and the head.
+base()
+on_input("instance zf")
+memory.woke, memory.inside = "used", true
+local SEZZ, NEK = "f130001c6b00aa01", "f130001e7400aa02"
+fight({ foe(NEK, 7796, "Nekrum Gutchewer", 3, 0), foe(SEZZ, 7275, "Shadowpriest Sezz'ziz", 24, 0) }, 5, { target = NEK, on_map = 209 }, 209)
+expect(memory.target == SEZZ and moved and moved.x > 20 and memory.anchor and memory.anchor.x > 20,
+       "a boss who has others come while he lives: gone to, the anchor with us, not kept to our place",
+       tostring(memory.target) .. " " .. tostring(moved and moved.x) .. " " .. table.concat(said, " | "))
 -- What the table says is what ours have seen: nothing that only a script names.
 base()
 local t = include("callers")

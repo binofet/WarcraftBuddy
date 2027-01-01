@@ -814,7 +814,8 @@ local function match(obs, field)
     if friend and obs.time >= friend.at and obs.time - friend.at < 6 then carrier = friend end
   end
   -- The thief within reach is everybody's target.
-  if thief_unit and thief_unit.distance < 45 then W.duty = "hunt" return hunt(obs, field, mine, thief_unit, foes, team) end
+  W.in_sight = thief_unit ~= nil and thief_unit.distance < 45
+  if W.in_sight then W.duty = "hunt" return hunt(obs, field, mine, thief_unit, foes, team) end
 
   local duty = duty_of(obs, team, carrier, ours, theirs, mine)
   W.duty = duty
@@ -839,17 +840,21 @@ end
 -- played in which state of a match and how it ended. The values duty_of
 -- chooses by (GUARDS, ESCORT_HEALERS, ESCORT_FIGHTERS, PARTY, PATIENCE, STORM,
 -- STORM_PATIENCE, the 220 yards of "our half") were set by hand and never
--- measured: these lines are what they will be measured with.
+-- measured: these lines are what they will be measured with. A hunt that
+-- duty_of did not choose, but the thief's coming within reach, reads "hunt (in
+-- sight)"; to the rest of the play both are "hunt".
 local FLAG_WORD = { [HOME] = "home", [CARRIED] = "carried", [GROUND] = "ground" }
 local function note_duty(obs)
-  if W.duty == W.duty_told then return end
+  local duty = W.duty
+  if duty == "hunt" and W.in_sight then duty = "hunt (in sight)" end
+  if duty == W.duty_told then return end
   local mine = alliance(obs.race)
   local ours, theirs = wb.world_state(FLAG_STATE[mine]) or HOME, wb.world_state(FLAG_STATE[not mine]) or HOME
   local known = 0
   for _ in pairs(W.team) do known = known + 1 end
-  wb.log(string.format("duty %s, was %s: ours %s, theirs %s, %d known", tostring(W.duty), tostring(W.duty_told),
+  wb.log(string.format("duty %s, was %s: ours %s, theirs %s, %d known", tostring(duty), tostring(W.duty_told),
                        FLAG_WORD[ours] or "home", FLAG_WORD[theirs] or "home", known))
-  W.duty_told = W.duty
+  W.duty_told = duty
 end
 
 function M.play(obs)

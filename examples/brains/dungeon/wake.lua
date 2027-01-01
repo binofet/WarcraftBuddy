@@ -50,6 +50,35 @@ function M.leave(obs, foes)
   return out, left
 end
 
+-- Nor does a pet go to such a one. Whoever of us shoots it from our ground has sent the pet at it, some forty yards
+-- into its camp. (Zul'Farrak, a Sandfury Shadowcaster at 1660 902 with three Witch Doctors nine to eleven yards from it:
+-- Ragdan's five, 28 December 2026, 13:47:10 and 16:12:51, Tuldan's, 29 December, 18:18:43 and 21:00:54: "shooting back at" it two
+-- seconds in, and at 7 to 12 seconds all three had joined, on none of us, while it had 94 to 98% of its health.)
+-- It goes where one of ours stands beside it already, and at one that summons while it lives: that one is gone to.
+function M.wakes(obs, u)
+  if not placed(u) or (u.distance or 0) <= BESIDE then return false end
+  local kind = include("callers")[u.entry]
+  if type(kind) == "table" and kind.how == "summons" then return false end
+  for _, m in ipairs(obs.party or {}) do
+    if m.in_view and not m.dead and placed(m) and field.gap(m, u) <= BESIDE then return false end
+  end
+  for _, i in ipairs(not_in_it(obs, { u })) do
+    if i.hostile and not i.dead and field.gap(u, i) <= CALL and math.abs((u.z or 0) - (i.z or 0)) < 10 then return true, i end
+  end
+  return false
+end
+-- Our own pet, as we are about to strike `u`: kept at our side if it would wake others there.
+function M.pet(obs, u, say)
+  if obs.class ~= 3 and obs.class ~= 9 or not rawget(wb, "pet") or not wb.pet() then return false end
+  local wakes, by = M.wakes(obs, u)
+  if not wakes or not include("class").pet_stay(obs) then return false end
+  if memory.pet_waits ~= u.guid then
+    memory.pet_waits = u.guid
+    say(obs, string.format("the pet stays with us: %s, %.0f yards off, stands by %s, who is not in the fight", u.name or "?", u.distance or 0, by.name or "another"))
+  end
+  return true
+end
+
 -- Nothing at hand, and what is on us is still on its way: the tank waits for
 -- it where it stands, when nobody else notices us here and somebody would
 -- where it is. (The Cathedral, 2026-12-26 15:25:22: a Wizard came at us, the
@@ -61,7 +90,13 @@ end
 -- (The Deadmines, 2026-12-26 20:06 to 20:36: a Defias Taskmaster "moving" at
 -- every look and 59.8 yards off at each; the five waited for it half an hour,
 -- and a second five for another one from 20:20.)
+-- Another place is one it has walked to: a second's walk from the last, by the
+-- game's own pace (2.5 yards a second), within that second and a half.
+-- (Scholomance, 2026-12-28 13:17:47 to past 13:26: an Unstable Corpse behind a
+-- corner trembled between 24.5 and 24.7 yards from the tank, a new place at
+-- every look; the five waited for it.)
 local COOLDOWN = 1.5
+local WALK = 2.5
 -- `came`: they came at us, no pull of ours. Then whoever of them still runs to us
 -- is let come, others by it or not: we keep where the healer sees us. (Ragdan,
 -- Razorfen Downs, 2026-12-26 23:13:16, recording dgh-rfd-pk1: the second gong,
@@ -85,7 +120,12 @@ function M.await(obs, foes, say, came)
     local since = a.at[u.guid]
     if type(a.was) ~= "table" then a.was = {} end
     local was = a.was[u.guid]
-    local moved = type(was) ~= "table" or was[1] ~= u.x or was[2] ~= u.y
+    if type(a.from) ~= "table" then a.from = {} end
+    local from = a.from[u.guid]
+    if type(from) ~= "table" and type(was) == "table" then from = { x = was[1], y = was[2] } end
+    if type(from) == "table" then a.from[u.guid] = from end
+    local moved = not (type(from) == "table" and placed(from) and field.gap(from, u) < WALK)
+    if moved then a.from[u.guid] = { x = u.x, y = u.y } end
     a.was[u.guid] = { u.x, u.y, u.distance }
     if type(a.near) ~= "table" then a.near = {} end
     if type(was) ~= "table" or type(was[3]) ~= "number" or type(a.near[u.guid]) ~= "number" or a.near[u.guid] > obs.time or u.distance < was[3] then a.near[u.guid] = obs.time end

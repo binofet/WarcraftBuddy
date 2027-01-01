@@ -111,9 +111,13 @@ end
 -- carry it on. Mertok, Wyntok and Fustok (Dwarf hunters) held 6084, the
 -- second step: 6064 was done, its giver "offered nothing", and two such
 -- posts closed the chain for every Dwarf (Tirion, 24 Dec).
-local function underway(obs, chains)
+-- Only one that teaches what we want and do not know: Gordan (49) held 1718, done, of the chain to a stance it had, and
+-- was never sent for Defensive Stance (29 Dec 2026).
+local function underway(obs, s, chains, cls)
+  local want = {}
+  for _, teach in ipairs(M.WANT[cls] or {}) do want[teach] = not s.done[teach] and not knows(obs, s, teach) end
   for _, c in ipairs(chains) do
-    for _, q in ipairs(obs.quests or {}) do
+    for _, q in ipairs(want[c.teach] and obs.quests or {}) do
       if steps(c)[q.id] then return true end
     end
   end
@@ -261,6 +265,25 @@ local function to_ender(obs, s, chains)
   return best
 end
 
+-- An unfinished step of such a chain whose creature comes only when a thing is used (quest.callers): a trip to that
+-- thing. Eight Horde warriors of 45 to 61 held 1819, Ulag the Cleaver, and searched for one who stands nowhere, five
+-- minutes in every hour; Zuldan got him on 29 Dec 2026 by rising from the dead beside the mausoleum.
+local function to_work(obs, s, chains, cls)
+  local side = travel.side and travel.side(obs) or "horde"
+  local best
+  for _, q in ipairs(obs.quests or {}) do
+    if not q.complete and not q.failed and not (s.handin_off[q.id] and obs.tick < s.handin_off[q.id]) and underway({ tick = obs.tick, quests = { q } }, s, chains, cls) then
+      for _, p in ipairs(quest.callers(q.id) or {}) do
+        local d = reach(obs, side, p, { spawns = 0, far = 0, hot = 0 })
+        if d and (not best or d < best.d) then
+          best = { head = q.id, work = q.id, teach = 0, entry = p.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
+        end
+      end
+    end
+  end
+  return best
+end
+
 -- The quest to ask for in a chain and who gives it: its head; or its last quest
 -- when we have done all before it, whose head's giver has nothing for us.
 local function asks(obs, s, c)
@@ -304,7 +327,7 @@ end
 
 local function give_up(obs, s, why)
   local t = s.trip
-  if t.handin then s.handin_off[t.handin] = obs.tick + 14400 else s.tried[t.head] = true end
+  if t.handin or t.work then s.handin_off[t.handin or t.work] = obs.tick + 14400 else s.tried[t.head] = true end
   wb.log(string.format("class trip for quest %d gave up: %s", t.head, why))
   s.trip = nil
 end
@@ -338,6 +361,13 @@ function M.step(obs, go)
         s.trip = nil
         return false
       end
+    elseif t.work then
+      local q = in_log(obs, t.work)
+      if not q or q.complete then
+        wb.log(string.format("class trip: quest %d %s", t.work, q and "done" or "gone"))
+        s.trip = nil
+        return false
+      end
     elseif in_log(obs, t.head) then
       wb.log(string.format("class trip: quest %d taken", t.head))
       s.tried[t.head], s.taken[t.teach], s.trip = true, t.head, nil
@@ -361,6 +391,11 @@ function M.step(obs, go)
     -- At the giver, the half minute for an offer ends it whatever talking
     -- says (Zagdan, Orc, at Brill's Undead chain: held 34 minutes by a talk
     -- that never ended, then "forty minutes").
+    if t.work and t.there then                         -- used, and whom it brings is fought before we are asked (life.lua)
+      if obs.tick - t.there > WAIT then give_up(obs, s, "used, and nobody to fight came") return false end
+      quest.gather(obs)
+      return true
+    end
     if t.there and obs.tick - t.there > WAIT then
       s.noway[t.entry] = obs.tick + 14400
       if not t.handin then close_for_race(obs, s, t.head) end
@@ -369,17 +404,31 @@ function M.step(obs, go)
     end
     -- A taker under water: down to it once we are over it (sunken.lua). 9501's, Aqueous, stands 77 yd under the sea by the
     -- Draenei's isles: Galgor (31) swam to the spot over it, was "stuck" there and gave up, five times on 27 Dec.
+    -- obs.units ends at 60 yd (contract.h, kViewYards), so from the surface it is not seen: down by its place (t.under) till
+    -- it is. Puxgor, 28 Dec, 05:39: the client had it at 88 yd, marked, and we never went down.
+    local places, seen = {}, false
     for _, u in ipairs(t.handin and obs.units or {}) do
-      if u.entry == t.entry and not u.dead and not u.hostile and u.quest == "reward" and sunken().depth(u) then
-        local no = type(memory.quest) == "table" and type(memory.quest.no_take) == "table" and memory.quest.no_take[u.guid]
-        local how = type(no) == "number" and obs.tick < no and "no" or sunken().down(obs, u)      -- (up for want of breath: no)
-        if how == "going" then return true end
-        if how == "there" then return quest.talk_to(obs, u) and true or false end
-        if how == "no" then
-          s.noway[t.entry] = obs.tick + 14400
-          give_up(obs, s, "no way down to the ender")
-          return false
-        end
+      if u.entry == t.entry then
+        seen = true
+        if not u.dead and not u.hostile and u.quest == "reward" and sunken().depth(u) then places[#places + 1] = u end
+      end
+    end
+    if t.handin and not seen and t.x and t.z then
+      local place = { guid = "place:" .. t.entry, entry = t.entry, name = wb.creature_name and wb.creature_name(t.entry), x = t.x, y = t.y, z = t.z }
+      if sunken().depth(place) then places[1] = place end
+    end
+    for _, u in ipairs(places) do
+      local none = type(memory.quest) == "table" and type(memory.quest.no_take) == "table" and memory.quest.no_take or {}
+      local no = none[u.guid] or t.under and none[t.under]
+      local how = type(no) == "number" and obs.tick < no and "no" or sunken().down(obs, u)      -- (up for want of breath: no)
+      if how == "there" and not seen then how = "no" end                                        -- its place, and it is not there
+      if how == "going" and seen then t.under = u.guid end
+      if how == "going" then return true end
+      if how == "there" then return quest.talk_to(obs, u) and true or false end
+      if how == "no" then
+        s.noway[t.entry] = obs.tick + 14400
+        give_up(obs, s, "no way down to the ender")
+        return false
       end
     end
     if not t.there then t.walked = (t.walked or 0) + 1 end
@@ -433,10 +482,6 @@ function M.step(obs, go)
   for teach in pairs(LAST) do
     if s.done[teach] and not knows(obs, s, teach) then s.done[teach] = nil end
   end
-  local all = true
-  for _, teach in ipairs(M.WANT[cls] or {}) do
-    if not s.done[teach] and not knows(obs, s, teach) then all = false end
-  end
   retract(obs, s, chains)
   local back = to_ender(obs, s, chains)
   if back then
@@ -447,7 +492,14 @@ function M.step(obs, go)
       back.handin, back.entry, back.x, back.y, back.d))
     return true
   end
-  if underway(obs, chains) and not all then why[1] = "a class chain under way" say() return false end
+  local work = to_work(obs, s, chains, cls)
+  if work then
+    work.at, work.deaths = obs.tick, 0
+    s.trip = work
+    wb.log(string.format("class trip set out for the work of quest %d: thing %d at %.0f %.0f, %.0f yd", work.work, work.entry, work.x, work.y, work.d))
+    return true
+  end
+  if underway(obs, s, chains, cls) then why[1] = "a class chain under way" say() return false end
   for _, teach in ipairs(M.WANT[cls] or {}) do
     if s.done[teach] then why[#why + 1] = teach .. " done"
     elseif s.taken[teach] then why[#why + 1] = teach .. " taken"

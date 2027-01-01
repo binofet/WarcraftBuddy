@@ -118,6 +118,10 @@ class Caster {
   // the reply cannot be told apart from an earlier press's.
   void settle(Press& press, Press::Stage stage, uint64_t now_ms);
   void trim();
+  // A channel message cut short: what is there is read, the cut is logged once.
+  bool channel_cut(uint32_t opcode, ByteView body);
+  // A totem message cut short: what is there is read, the cut is logged once.
+  bool totem_cut(uint32_t opcode, ByteView body);
 
   World& world_;
   Send send_;
@@ -128,6 +132,8 @@ class Caster {
   std::unordered_map<uint32_t, uint32_t> launches_;
   std::unordered_set<uint32_t> known_;
   uint32_t replaced_ = 0;
+  bool channel_cut_warned_ = false;  // A cut-off channel message is logged once, not every time.
+  bool totem_cut_warned_ = false;    // A cut-off totem message is logged once, not every time.
   std::unordered_map<uint32_t, uint64_t> cooldown_until_;
 };
 

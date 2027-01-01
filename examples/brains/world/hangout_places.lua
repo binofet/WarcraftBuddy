@@ -65,6 +65,7 @@ return {
     chair = { "drink", "drink", "joke", "laugh", "talk", "toast", "nod", "chuckle" },
     keeper = { "drink", "toast", "joke", "laugh", "cheer", "talk" },
     fire = { "talk", "joke", "laugh", "drink", "toast", "sing" },
+    floor = { "drink", "drink", "joke", "laugh", "talk", "toast", "nod", "chuckle" },      -- no chair there: on the ground
   },
   acts = {
     chair = { "drink", "drink", "eat", "laugh", "talk", "nod", "toast", "chuckle" },

@@ -119,8 +119,8 @@ function M.step(obs, foes, sleeper, leash, say)
     return nil, true
   end
   if q.tries <= 3 then
-    say(obs, string.format("%.0f seconds and no blow on either side, %s %.0f yards off: %d others by it and no place to fight it from; to it after three minutes", stood,
-                           foe.name or "?", foe.distance or 0, by))
+    say(obs, string.format("%.0f seconds and no blow on either side, %s %.0f yards off: %d others by it and no place to fight it from; %s", stood,
+                           foe.name or "?", foe.distance or 0, by, by > include("stand_off").MOST and "too many to go to it" or "to it after three minutes"))
   end
   return nil
 end

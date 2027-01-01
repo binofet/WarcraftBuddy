@@ -691,15 +691,35 @@ do
   decide(at(9002, INN.x + 200, INN.y))
   expect(dest == nil and reached == 1, "a leave on: no homecoming", tostring(dest))
   memory.resident.home_done = true
-  -- Sick, the stone ready, home 150 yd off and then 2,000 yd off: neither walked nor hearthed to.
-  for i, d in ipairs({ 150, 2000 }) do
-    start(THERE)
+  -- Sick, no other inn near: home 150 yd off on foot, 2,000 yd off by the stone (48 of 100 who waited in the open were
+  -- killed, 15 of those who went home: 27 Dec). Far off without a stone it waits where it is.
+  local function sick_at(tick, d, stones)
     wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = d } } end return {} end
-    local o = at(9010 + i, INN.x + d, INN.y)
-    o.auras, o.items = SICK, { stone }
+    local o = at(tick, INN.x + d, INN.y)
+    o.auras, o.items = SICK, stones
     decide(o)
-    expect(dest == nil and #uses == 0 and reached == 1 and memory.resident.sick.no_way == true, "a leave on, sick " .. d .. " yd from home: no walk and no stone, it waits where it is", #uses)
+    return memory.resident.sick
   end
+  start(THERE)
+  local c = sick_at(9010, 150, { stone })
+  expect(dest and dest.x == INN.x and #uses == 0 and not c.no_way, "a leave on, sick 150 yd from home: on foot, the stone is kept", #uses)
+  start(THERE)
+  local going = inc.travel.to
+  inc.travel.to = function(_, to) dest = to return "stuck" end
+  c = sick_at(9012, 150, { stone })
+  expect(#uses == 1 and not c.no_way, "no way there on foot: the stone", #uses)
+  start(THERE)
+  c = sick_at(9014, 150, {})
+  expect(#uses == 0 and reached == 1 and c.no_way == true, "no way and no stone: it waits where it is", #uses)
+  inc.travel.to = going
+  start(THERE)
+  c = sick_at(9016, 2000, { stone })
+  expect(dest == nil and #uses == 1 and uses[1] == stone.guid and not c.no_way, "a leave on, sick 2000 yd from home: by the stone, not on foot", #uses)
+  c = sick_at(9116, 5, { stone })
+  expect(dest == nil and #uses == 1 and c.arrived ~= nil and not c.no_way, "and there it stays till well", #uses)
+  start(THERE)
+  c = sick_at(9018, 2000, {})
+  expect(dest == nil and #uses == 0 and reached == 1 and c.no_way == true, "far off and no stone: no walk, it waits where it is", #uses)
   start(THERE)
   wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = THERE.x, y = THERE.y, z = 10, distance = 120 } } end return {} end
   local o = at(9020, THERE.x + 120, THERE.y)
@@ -1467,6 +1487,16 @@ do
     state = "riding"
     a = on(3, 49, 1, function(o) o.in_combat = true end)
     expect(rides == 3 and a == nil, "aboard, the far map already: still the boat's, no town asked for", tostring(a) .. " " .. rides)
+    -- A lift on the way to the pier, as wb.transports() shows one: ours to step off, not the boat to wait on.
+    local off, up = 0, false
+    put("transports", function() return { { guid = "1f", entry = 11898, lift = true, waiting = up, map = 1, x = -4665, y = -1828, z = up and 86 or -44, stops = {} } } end)
+    put("alight", function() off = off + 1 return true end)
+    on(3, 49, 1)
+    expect(rides == 0 and off == 0, "on a lift that moves: the boat is not asked, and we stand", rides .. " " .. off)
+    up = true
+    on(1, 49, 1)
+    expect(rides == 0 and off == 1, "it stands at a landing: off it", rides .. " " .. off)
+    for _, k in ipairs({ "transports", "alight" }) do put(k, function() return {} end) end
     state = "there"
     ground = { [-7158] = { 40, 45 } }
     put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)
@@ -1492,6 +1522,17 @@ do
     tired, state = false, "going"
     local b = on(3, 49, 530)
     expect(a == nil and b == nil and during <= 1 and rides >= 2, "refused: waits its rest out, then the boat again", during .. " " .. rides)
+    -- Both sides of the sea "no ground" by our own side's inns (Valmir, 54, 27 Dec: some 200 crossings): the side whose
+    -- best town has more quests by the published data, and no way back from there.
+    local MENETHIL = { entry = 1464, x = -3828, y = -832, z = 10, distance = 100 }
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { TANARIS } or {} end)
+    ground, state, tired, memory = { [-7158] = { 40, 43 }, [-3828] = { 20, 30 } }, "going", false, {}
+    a = on(3, 54, 1)
+    expect(a == 7733 and rides == 0, "54, nothing but Gadgetzan's fourteen quests: it stays, no boat", tostring(a) .. " " .. rides)
+    put("services", function(f) return (f == 0x10000 or f == 0x2000) and { MENETHIL } or {} end)
+    memory = {}
+    a = on(3, 54, 0)
+    expect(a == nil and rides >= 1 and memory.resident.off.to.map == 1, "from the other side: across once", tostring(a) .. " " .. rides)
     ride.step, ride.resting = step, resting
     -- A town by level that nobody walks to: the ship off the tree, then the next best town.
     local FEATHER = { entry = 7736, x = -4382, y = 3289, z = 14, distance = 14000 }
@@ -1527,6 +1568,29 @@ do
     expect(got[1] == 7744, "came later, 49, in Southshore: not a quest there, so Aerie Peak", tostring(got[1]))
     expect(got[2] == 2352, "one of the first residents stays, whatever its level", tostring(got[2]))
     expect(got[3] == 2352, "came later, 35: Southshore has quests: it stays", tostring(got[3]))
+    -- A house moved to when the town was closed (Valbel, 52, Aerie Peak to Southshore): kept for the six hours' rest between two
+    -- moves, then looked at like any other, without a new level or a load.
+    do
+      put("kept", function() return { resident = { converted = { at = 1 } } } end)
+      local function moved(level, came)
+        if not came then put("kept", function() return {} end) end
+        memory = { resident = { set_out = true, inn_checked = 6, inn_level = level, home_done = true, bound = true, arrived = 5,
+                                inn = { entry = 2352, map = 0, x = SOUTH.x, y = SOUTH.y, z = SOUTH.z, name = "Innkeeper Anderson", moved = 100000 } } }
+      end
+      local function when(time, level)
+        live(2, -1081, -398, function(o) o.map, o.level, o.race, o.time = 0, level, 1, time end)
+        return memory.resident.inn and memory.resident.inn.entry
+      end
+      moved(49, true)
+      local soon, late = when(100000 + 21000, 49), when(100000 + 21700, 49)
+      expect(soon == 2352 and late == 7744, "moved house, no quest there: it stays six hours, then the town with quests", tostring(soon) .. " " .. tostring(late))
+      moved(35, true)
+      expect(when(100000 + 21700, 35) == 2352 and memory.resident.inn.moved == 100000, "moved to a town with quests for its level: it stays", "")
+      moved(49, true)
+      expect(when(5000, 49) == 7744, "the machine started anew since, its clock behind: rested", "")
+      moved(49, false)
+      expect(when(100000 + 21700, 49) == 2352, "one of the first residents stays where it moved", "")
+    end
     -- Forty-five: Southshore four by the data, Aerie Peak twelve. It goes only after a whole stretch of questing with none done.
     local function stretches(kind, done_after, held)
       local log = {}
@@ -1630,6 +1694,65 @@ do
   expect(asked > 0, "at home: to the mailbox as before", asked)
   tr.to = to
   life.decide, memory = was, mem
+end
+
+-- A dungeon with four more, called from the board (company.lua): the whole tick is the party's (chance.lua).
+do
+  local ch, mem, life = include("dungeon/chance"), memory, include("life")
+  local was = { ch.tick, ch.message, ch.invite, life.decide }
+  local ticks, lifes, heard, kept = 0, 0, 0, nil
+  rawset(wb, "kept", function() return kept end) rawset(wb, "keep", function(k) kept = k end)
+  local FIVE = { "sordan", "b", "c", "d", "e" }
+  life.decide = function() lifes = lifes + 1 end
+  local function start(company)
+    ticks, lifes = 0, 0
+    memory = { resident = { kept_read = true, home_done = true, inn_checked = 6, inn_level = 30 }, company = company }
+    kept = { chance = { names = FIVE, key = "mara" }, other = 1 }
+    memory.dungeon_memory = { chance = { names = FIVE, key = "mara" } }
+  end
+  ch.tick = function() ticks = ticks + 1 wb.use_item(stone.guid) end
+  start({ run = { quest = 1, at = 1 } })
+  memory.shown = { items = { stone } }
+  local had = #uses
+  for t = 20000, 20009 do local o = at(t, 0, 0) o.items = { stone } decide(o) end
+  expect(ticks == 10 and lifes == 0, "a run on: every tick is the party's, none life's", ticks .. " " .. lifes)
+  expect(#uses == had + 10, "and the party's hearthstone is not held back", #uses - had)
+  ch.message = function() heard = heard + 1 return true end ch.invite = function() heard = heard + 1 return true end
+  on_message("b", "hi") on_invite("b")
+  expect(heard == 2, "its words and invitations too", heard)
+  ch.message, ch.invite = was[2], was[3]
+  local o = at(20010, 0, 0) memory.resting = true decide(o)
+  expect(ticks == 10, "held by order: held", ticks)
+  memory.resting = nil
+  local left = {}
+  rawset(wb, "bg_leave", function(kind) left[#left + 1] = kind end)
+  local function queued(tick, status, map) local q = at(tick, 0, 0) q.map = map or 0 q.battlefields = { { type = 2, status = status } } decide(q) end
+  queued(20016, "queued") queued(20017, "queued") queued(20024, "invited")
+  expect(#left == 2, "in a run: out of the queue, and no to an invitation", #left)
+  queued(20032, "in_progress")
+  expect(#left == 2, "a match under way is not left", #left)
+  local own = memory
+  start({}) memory.dungeon_memory, kept = nil, {}
+  queued(20040, "queued")
+  expect(#left == 2, "no run and no call: the queue is its own", #left)
+  local co = include("company") local on = co.on co.on = function() return true end
+  queued(20048, "queued")
+  expect(#left == 3, "called, on the way to the meeting: out of it", #left)
+  co.on, memory = on, own
+  rawset(wb, "bg_leave", nil)
+  -- Left over from before: put away once, and the next one is driven.
+  start({})
+  decide(at(20020, 0, 0))
+  expect(ticks == 0 and not ch.on() and kept.chance == nil and kept.other == 1, "a run nobody drove: put away, the rest of the file kept", ticks .. " " .. tostring(ch.on()))
+  memory.dungeon_memory = { chance = { names = FIVE, key = "mara" } } memory.company.run = { quest = 1, at = 1 }
+  decide(at(20021, 0, 0))
+  expect(ticks == 1, "the next run: driven", ticks)
+  start(nil) memory.dungeon_memory = nil
+  decide(at(20030, 0, 0))
+  expect(ticks == 1, "after a restart, from the file: driven", ticks)
+  ch.tick, ch.message, ch.invite, life.decide = was[1], was[2], was[3], was[4]
+  rawset(wb, "kept", nil) rawset(wb, "keep", nil)
+  memory = mem
 end
 
 if bad > 0 then error(bad .. " wrong") end

@@ -31,7 +31,37 @@ local function find(obs)
 end
 
 -- On which side of the leaf: true or false.
-local function side(l, p) return (l[6] - l[4]) * (p.y - l[5]) - (l[7] - l[5]) * (p.x - l[4]) > 0 end
+local function line(l, p) return (l[6] - l[4]) * (p.y - l[5]) - (l[7] - l[5]) * (p.x - l[4]) > 0 end
+
+-- Before the leaf or behind it. The line it lies in goes on across the whole country: behind
+-- is only what is no farther from the leaf than the portal, or our meeting place there, and
+-- a click's reach more. (Sevdan's five, out of the Scholomance to a smith, 2026-12-28. The
+-- smith 141 yards off lies beyond that line: 03:35:00 to 03:40:05 four went through and the
+-- leader, with the key, clicked by himself and stood while it fell shut. Then he crossed
+-- the line on the road, 100 yards from the door, was "behind it" for the four, and they
+-- waited for him at every step of the way.)
+local inner   -- { side, depth }, set at each step
+local function side(l, p)
+  if not inner then return line(l, p) end
+  return line(l, p) == inner.side and shut_doors.leaf_off(l, p) <= inner.depth
+end
+
+-- Does it stand at the door? By the same measure as our own stop before it: three to
+-- four yards from the door's own place, which lies beside the leaf. (Ragdan's five,
+-- 2026-12-27 20:20:47: Ragtok 3.8 yards from the door and 4.04 from its leaf, "waiting
+-- for Ragtok" for five minutes.)
+local function at_it(l, door, p)
+  return shut_doors.leaf_off(l, p) <= CLICK or (p.x - door.x) ^ 2 + (p.y - door.y) ^ 2 <= CLICK * CLICK
+end
+
+-- Drinking, eating, at a body or in a fight: it stands there and does not go when the
+-- door opens. (The same five, 20:20:29: Ragsyn drank, three yards before the open door.)
+local function held_up(obs, m)
+  local u = m.unit and obs.units and obs.units[m.unit]
+  if u and type(u.unit_flags) == "number" and math.floor(u.unit_flags / 0x80000) % 2 == 1 then return true end
+  local h = type(memory.heard) == "table" and memory.heard[string.lower(m.name or "")]
+  return type(h) == "table" and type(h.time) == "number" and (memory.now or 0) - h.time < 15 and h.busy == true
+end
 
 -- Does the way from here to there go through the leaf? nil: not known yet.
 local function crosses(obs, l, place)
@@ -77,7 +107,7 @@ local function where(obs, m, seen)
 end
 
 -- One tick at such a door on the way to `goal` ({ x, y, z }). `o`: go(obs, place,
--- why), say(obs, text), halt(). `inside`: the dungeon's map when that is where we are
+-- why), say(obs, text), halt(), and `portal` and `meet`, the row's. `inside`: the dungeon's map when that is where we are
 -- going, so whoever is in there already is through. `away`: to the side the goal is
 -- not on (a member sent off to the shops knows only the dungeon's own door).
 -- "busy": the tick is ours. "locked": all stand at it and nobody opened it.
@@ -86,9 +116,22 @@ function M.step(obs, goal, inside, o, away)
   if obs.dead or obs.ghost or obs.in_combat or type(goal) ~= "table" or type(goal.x) ~= "number" then return nil end
   local door, leaf = find(obs)
   if not door then return nil end
+  inner = nil
+  if type(o.portal) == "table" and type(o.portal.x) == "number" then
+    inner = { side = line(leaf, o.portal), depth = shut_doors.leaf_off(leaf, o.portal) + CLICK }
+    local meet = o.meet
+    if type(meet) == "table" and type(meet.x) == "number" and line(leaf, meet) == inner.side then inner.depth = math.max(inner.depth, shut_doors.leaf_off(leaf, meet) + CLICK) end
+  end
   local there = side(leaf, goal) ~= (away == true)
   local before = side(leaf, obs) ~= there
   if before then
+    -- On the way out no way is asked for, so the height is: from above the door's top
+    -- nobody walks through it. (Ouldan's five on their shop round, 2026-12-27 23:40: the
+    -- bridge of the Hellfire Citadel, nineteen yards over the top of the Shattered Halls'
+    -- locked door. Two of them crossed its line up there, were "through", and stood
+    -- five minutes waiting for the three on the other side.) Below it is another thing:
+    -- the Scholomance's portal lies nine yards under its door, down a stair.
+    if away and type(obs.z) == "number" and obs.z > leaf[9] then return nil end
     local on = away or crosses(obs, leaf, goal)
     if on == false then return nil end
     if on == nil then   -- the way not known yet: up to it no nearer
@@ -116,7 +159,7 @@ function M.step(obs, goal, inside, o, away)
       local p, map = where(obs, m, w.seen)
       if not (p and inside and map == inside) and (not p or map ~= obs.map or side(leaf, p) ~= there) then
         missing = missing or m.name or "one of us"
-        if not p or map ~= obs.map or shut_doors.leaf_off(leaf, p) > CLICK then close = false missing = m.name or missing end
+        if not p or map ~= obs.map or not at_it(leaf, door, p) or held_up(obs, m) then close = false missing = m.name or missing end
       end
     end
   end
@@ -134,7 +177,7 @@ function M.step(obs, goal, inside, o, away)
   end
   if not door.ready then
     w.open = w.open or obs.tick
-    w.at, w.all = nil, nil
+    w.at, w.all, w.n = nil, nil, 0   -- it does open: the tries begin anew for whoever is left
     if not before then if obs.moving and side(leaf, obs) == there and shut_doors.leaf_off(leaf, obs) > CLICK then o.halt() end return "busy" end
     -- Only where we get through before it falls shut again.
     local left = leaf[10] - (obs.tick - w.open) / 4

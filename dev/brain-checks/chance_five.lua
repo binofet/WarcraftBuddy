@@ -92,6 +92,36 @@ expect(store.chance == nil and store.bars == 1, "nothing of it is kept")
 decide(obs_at(1002, 1))
 expect(left == 1, "parted once")
 
+-- who heals: said once by the one who does, and the leader's last line has the class, the deaths and the time dead
+do
+  local keep = store
+  store = nil
+  for class, what in pairs({ [5] = "priest", [7] = "shaman", [11] = "druid", [2] = "paladin" }) do
+    start("Healo", "dungeon") party() on_input(FIVE)
+    for t = 0, 3 do local o = obs_at(1100 + t, 43, { "Tanko" }) o.class = class pcall(decide, o) end
+    local n = 0
+    for _, s in ipairs(said) do if s:find("heals this run, as a " .. what .. ", level 24", 1, true) then n = n + 1 end end
+    expect(n == 1, "the healer says it once: a " .. what, n)
+    expect((memory.healing == true) == (class ~= 5), "and only one who is no priest heals by the word", tostring(memory.healing))
+  end
+  start("Mago", "dungeon") party() on_input(FIVE)
+  for t = 0, 3 do local o = obs_at(1100 + t, 43, { "Tanko" }) o.class = 7 pcall(decide, o) end
+  expect(not heard("heals this run") and not memory.healing, "a shaman who is not the healer: neither")
+  start("Tanko", "dungeon") party() on_input(FIVE)
+  local function at(sec, map, dead)
+    local o = obs_at(sec, map, { "Healo", "Mago" })
+    o.party[2].dead = dead
+    o.units[1] = { guid = o.party[1].guid, name = "Healo", class = 7, is_player = true, hostile = false, dead = false, health = 900, max_health = 900, distance = 9, bearing = 0,
+      x = 9, y = 0, z = 0, level = 24, moving = false, power = 900, max_power = 1000, power_type = 0, unit_flags = 0 }
+    decide(o)
+  end
+  at(1200, 43) at(1201, 43, true) at(1211, 43, true) at(1212, 43) at(1213, 43, true) at(1214, 43)
+  memory.run.done, memory.run.down = true, { [1] = true }
+  at(1215, 1)
+  expect(heard("healed by healo, shaman of 24: wc, 1 bosses, 2 deaths, 12 s dead or a ghost"), "the leader's last line", said[#said])
+  store = keep
+end
+
 -- given up: three wipes, then five minutes of walking out in vain
 start("Tanko", "dungeon") party() on_input(FIVE)
 decide(obs_at(2000, 43, { "Healo" }))
@@ -134,6 +164,23 @@ on_message("Stranger", "giveup x") decide(obs_at(2901, 43, { "Healo" }))
 expect(not heard("given up"), "a stranger's word gives nothing up")
 on_message("Mago", "giveup no_way") decide(obs_at(2902, 43, { "Healo" }))
 expect(heard("given up (mago: no way), walking out"), "a member's does", said[#said])
+
+-- inside without our healer in the group (Huldan's five, Zul'Farrak, 30 December 2026, after a restart)
+do
+  local function quit(mates, map, again)
+    store = nil
+    start("Tanko", "dungeon") party() on_input(FIVE)
+    if again then start("Tanko", "dungeon") party() end   -- a restart: only what is kept
+    decide(obs_at(2950, map or 43, mates)) decide(obs_at(2951, map or 43, mates))
+    return memory.chance.quit
+  end
+  local gone = "our healer healo is not in our group any more"
+  expect(quit({ "Mago", "Roga" }, 43, true) == gone and heard("walking out"), "after a restart, in a group of three without the healer: given up", quit({ "Mago", "Roga" }, 43, true))
+  expect(quit({ "Mago", "Roga" }) == gone, "without a restart: the same", quit({ "Mago", "Roga" }))
+  expect(quit({ "Mago", "Healo" }) == nil, "the healer in it: on", quit({ "Mago", "Healo" }))
+  expect(quit({}, 43, true) == nil, "after a restart, the group not told yet: on", quit({}, 43, true))
+  expect(quit({ "Mago", "Roga" }, 1) == nil, "still gathering outside: on", quit({ "Mago", "Roga" }, 1))
+end
 
 -- never all at the door
 start("Tanko", "dungeon") party() on_input(FIVE)
@@ -270,9 +317,41 @@ chance = include("dungeon/chance")
 expect(chance.on(), "on again after a restart")
 chance.tick(obs_at(1000, 1))
 expect(memory == mine and mine.dungeon_memory.instance == "dm" and not heard("chance five: "), "and goes on", said[#said])
+-- what it has class.lua spare is gone with its turn: outside, a blow of ours asks nobody for its files
+include("dungeon/chance")
+local foe = obs_at(1001, 36, { "Healo" }) foe.in_combat = true
+foe.units = { { guid = "f1", entry = 1, name = "Defias Miner", x = 3, y = 0, z = 0, distance = 3, health = 500, max_health = 500, level = 18, unit_flags = 0x80000, target_guid = foe.guid, reaction = "hostile", dead = false, is_player = false, bearing = 0, facing = 0, casting = false,
+  hostile = true, attackable = true, target = foe.guid, auras = {} } }
+local seen
+local sparing = setmetatable({}, { __newindex = function(t, k, v) if k == "spared" and v then seen = true end rawset(t, k, v) end })
+local cls = include("class") setmetatable(cls, getmetatable(sparing))
+chance.tick(foe)
+expect(seen, "in a fight of the run it is asked", said[#said])
+expect(cls.spared == nil, "and outside it is not", tostring(cls.spared))
+setmetatable(cls, nil)
+-- the ways by ship are opened for the run's crossing alone: the holder's own word on them is back after each turn
+do
+  local ride, crossing = include("world/ride"), include("dungeon/crossing")
+  local step, asked = crossing.step, false
+  crossing.step = function() ride.side, ride.allow, asked = "alliance", true, true return false end
+  local off = {}
+  ride.side, ride.allow = nil, off
+  chance.tick(obs_at(1005, 0))
+  crossing.step = step
+  expect(asked and ride.allow == off and ride.side == nil, "rides opened for the crossing are the holder's again", tostring(asked) .. " " .. tostring(ride.allow) .. " " .. tostring(ride.side))
+end
 -- a policy that faults for ever does not keep the character
 wb.kept = function() return copy(store) end
 mine.dungeon_memory.heard = 5
 for t = 1, 25 do if chance.on() then chance.tick({ tick = t }) end end
 expect(not chance.on() and memory == mine, "twenty faults in a row: over", said[#said])
+-- who leads is the tank for the shops as well, in every run anew: its best arms are not sold (arms.lua)
+store = { bars = 1 }
+start("Tanko", "world")
+chance = include("dungeon/chance")
+expect(chance.begin({ "tanko", "healo", "mago", "lokko", "roga" }, "wc") == true and include("dungeon/camp").tank == true, "called by name, the leader is the tank for the shops",
+       tostring(include("dungeon/camp").tank))
+memory.dungeon_memory, store = nil, { bars = 1 }
+expect(chance.begin({ "healo", "tanko", "mago", "lokko", "roga" }, "wc") == true and include("dungeon/camp").tank == false, "and in a later run under another it is not",
+       tostring(include("dungeon/camp").tank))
 if bad > 0 then error(bad .. " wrong") end

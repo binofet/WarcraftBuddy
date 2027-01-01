@@ -56,6 +56,12 @@
 //                   u8 flags (1 remembered, 2 more pieces of this packet follow)
 //                   u16 opcode | u32 packet number | body, decrypted, without the wire header
 //                   guid = 0; time_ms = when it arrived or was sent
+//   more            u64 transport | f32 x y z orientation on it
+//                   f32 speeds[9] (walk run run_back swim swim_back flight flight_back turn pitch)
+//                   u64 rotation | u32 vehicle | u32 path progress
+//                   Follows its entity, for packet consumers only. With it they can build the packet that creates
+//                   the entity. Path progress is a boat's, zeppelin's or lift's clock at time_ms; without it a
+//                   game client draws the ship standing still and puts nobody on it. 0: not known.
 //
 // Packets go only to consumers that ask for them ("spectate on <path> packets",
 // "spectate record <file> packets"). Those get a stream of their own, with its
@@ -85,7 +91,7 @@ constexpr uint16_t kFlagSnapshot = 1;
 constexpr size_t kBatchHeader = 40, kRecordHeader = 24;
 enum Type : uint16_t {
   kSnapshotBegin = 1, kSnapshotEnd = 2, kEntity = 3, kMove = 4, kValues = 5, kAuras = 6,
-  kCast = 7, kCombat = 8, kDestroy = 9, kClear = 10, kPacket = 11,
+  kCast = 7, kCombat = 8, kDestroy = 9, kClear = 10, kPacket = 11, kMore = 12,
 };
 constexpr char kFileMagic[] = "WBSPEC1\n";
 constexpr uint8_t kPacketRemembered = 1, kPacketMore = 2;
@@ -140,7 +146,7 @@ class Spectator final : public WorldListener {
   void begin_batch(Writer& out, uint16_t flags, uint32_t seq) const;
   void add(uint16_t type, uint64_t time_ms, uint64_t guid, const Writer& payload);
   // The whole world as snapshot batches, each within one datagram.
-  std::vector<Bytes> snapshot(uint32_t seq) const;
+  std::vector<Bytes> snapshot(uint32_t seq, bool packets) const;
   // Stream 0 is everybody's; stream 1 carries the packets too.
   bool watched(int stream) const;
   void put(int stream, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView body);

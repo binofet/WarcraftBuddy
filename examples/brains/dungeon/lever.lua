@@ -11,6 +11,12 @@
 -- dead, whichever was lit last. One passed over before is lit from there
 -- (`use.fires`, all of the row): Guxdan's five, 2026-12-26 12:03:45, lit the
 -- last alone, the other three given up two hours before, and stood at the door.
+-- Or it frees one held in chains (`wakes`, his entry; Emberseer's altar, the
+-- upper Spire): pressed once, those who hold him come, and he after them. He
+-- stands there before and after, and the altar shows nothing of it: done when he
+-- is dead. Pressed again only if nothing at all has come.
+-- Or it makes them come for ever (`stills`; the Larva Spewer, Maraudon): struck
+-- until it is gone or can be struck no more, and on. It opens nothing.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -23,6 +29,10 @@ local AWAY = 480      -- ticks not at it: we fell and came back, a new try
 local PATROL = 480    -- ticks at the lever for that patrol to come, at most
 
 local QUIET = 60      -- ticks a fire burns with no fight, and its wave is taken for dead: they run fifty yards to us
+
+-- From the press to the first of his guards on us: seven seconds (Vendan's five,
+-- 2026-12-27 22:52:01 to 22:52:08, by the recording); twice that, and it did nothing.
+local WOKE = 56       -- ticks
 
 local NO_CLICK = 16   -- the flag of an object that cannot be selected now
 local function shown(obs, entry)
@@ -97,8 +107,16 @@ function M.pull(obs, stop, use)
   local lever, open
   local kept = memory.chore
   local click = type(kept) == "table" and kept.name == stop.name and type(kept.click) == "number" and kept.click or stop.click
+  local like = type(stop.like) == "table" and stop.like or nil   -- any of these will do (Zul'Farrak's cages)
+  local held = like and type(kept) == "table" and kept.name == stop.name and kept.guid or nil
+  local walled
   for _, o in ipairs(obs.objects or {}) do
-    if o.entry == click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
+    if like and like[o.entry] then   -- the one we are at; else the nearest that no other's door stands before
+      if not o.ready then open = true end
+      local w = include("shut_doors").between(o) and true or false
+      local nearer = not lever or (w ~= walled and walled) or (w == walled and (o.distance or 99) < (lever.distance or 99))
+      if o.guid == held or lever == nil or (lever.guid ~= held and nearer) then lever, walled = o, w end
+    elseif o.entry == click and (not lever or (o.distance or 99) < (lever.distance or 99)) then lever = o end
     if o.entry == stop.opens and not o.ready then open = true end
   end
   local t = memory.chore
@@ -111,15 +129,29 @@ function M.pull(obs, stop, use)
   -- dead at 17:46, the cells shut again, and "ten minutes since" the press
   -- before that; Broggok left behind his bars.)
   local last = type(t.last) == "number" and t.last or t.at
-  if t.first and lever and lever.ready and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
+  if t.first and lever and (lever.ready or stop.wakes) and not open and type(last) == "number" and (obs.tick - last > AWAY or obs.tick < last) then
+    t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, click = t.click }
+    memory.chore = t
+  end
+  -- He holds his place again after a wipe, however soon one of us stood up and
+  -- raised the rest there: a new try, not the ten minutes from the old press.
+  local wipes = memory.run and tonumber(memory.run.wipes) or 0
+  if stop.wakes and t.first and wipes > (tonumber(t.wipes) or 0) then
     t = { name = stop.name, begun = obs.tick, tries = 0, walk = 0, click = t.click }
     memory.chore = t
   end
   t.last = obs.tick
+  if like and lever and not walled then t.guid = lever.guid end
   local ready = lever and lever.ready
   if stop.brings then
     open = shown(obs, stop.brings)
     ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
+  end
+  if stop.wakes then
+    local down = memory.run and memory.run.down
+    open = type(down) == "table" and down[stop.wakes] and true or false
+    if t.first and obs.in_combat then t.came = true end
+    ready = lever and not (t.first and (t.came or obs.tick - (t.at or 0) < WOKE))
   end
   -- The boss behind the door is dead: it was open, seen or not. (Degdan, Uldaman,
   -- 2026-12-27 01:32:01 to 01:40: Ironaya came out through the Seal and died by the
@@ -129,6 +161,7 @@ function M.pull(obs, stop, use)
     return false
   end
   if open then use.say(obs, "done: " .. stop.name) return false end
+  if stop.stills and t.first and not ready then use.say(obs, "done: " .. stop.name) return false end
   if stop.lit and lever and not ready then
     if type(t.burns) ~= "number" or obs.tick < t.burns or obs.in_combat then t.burns = obs.tick end
     if not stop.opens and obs.tick - t.burns >= QUIET then use.say(obs, "done: " .. stop.name) return false end
@@ -148,7 +181,7 @@ function M.pull(obs, stop, use)
   local since = t.first
   if stop.brings then since = t.at or lever and not ready and t.begun or nil end
   if type(since) == "number" and obs.tick - since > WAIT then
-    use.say(obs, string.format("ten minutes since %s and %s: on without it", stop.name, stop.brings and "he has not come" or "the way is not open"))
+    use.say(obs, string.format("ten minutes since %s and %s: on without it", stop.name, (stop.brings or stop.wakes) and "he has not come" or "the way is not open"))
     return false
   end
   if stop.brings and lever and not ready and not t.first then
@@ -194,11 +227,23 @@ function M.pull(obs, stop, use)
     return true
   end
   local may, wants = use.may_use(obs, lever)
+  -- Its key in another's bag, or still in the body it came from: whoever has it opens it (key_holder.lua),
+  -- asked for as long as we rest at a lever at most. (Zul'Farrak's cages: the Executioner's Key goes to
+  -- whom the loot falls to.) Not a thing the row names (`with`): that one is made and carried by the leader (pieces.lua).
+  if not may and not stop.with and type(wants) == "string" and not string.find(wants, "a script", 1, true) then
+    if type(t.asked) ~= "number" or obs.tick < t.asked then t.asked = obs.tick end
+    if obs.tick - t.asked < REST then
+      memory.waited = obs.tick
+      include("key_holder").call(obs, lever, wants, function(text) use.say(obs, text) end)
+      return true
+    end
+  end
   if not may then
     use.say(obs, string.format("cannot do %s: it is locked, it wants %s", stop.name, tostring(wants)))
     return false
   end
   t.tries, t.at, t.first = t.tries + 1, obs.tick, t.first or obs.tick
+  t.wipes = wipes
   if stop.brings then t.rested, t.begun = nil, obs.tick end   -- rested again before the next
   use.say(obs, "pressing " .. stop.name)
   -- One that wants a thing used on it (`with`, its key): by that thing, as a player's click does.

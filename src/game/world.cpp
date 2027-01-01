@@ -177,6 +177,9 @@ Entity& World::create(uint64_t guid, ObjectType type, uint64_t now_ms) {
 }
 
 void World::remove(uint64_t guid, uint64_t now_ms) {
+  // A totem leaves the list whether or not its object was ever shown to us.
+  for (auto it = totems_.begin(); it != totems_.end();)
+    if (it->guid == guid) it = totems_.erase(it); else ++it;
   auto it = index_.find(guid);
   if (it == index_.end()) return;
   uint32_t at = it->second;
@@ -196,6 +199,7 @@ void World::clear(uint64_t now_ms) {
   entities_.clear();
   index_.clear();
   threat_.clear();
+  totems_.clear();
   counts_.fill(0);
   if (listener_) listener_->on_clear(now_ms);
 }
@@ -213,6 +217,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
     e->move_flags = info.flags;
     e->transport = info.transport;
     e->transport_offset = info.transport_offset;
+    e->transport_orientation = info.transport_orientation;
     for (float& speed : e->speeds) {
       speed = r.f32();
       if (!(speed >= 0) || !sane(speed)) return false;
@@ -273,8 +278,8 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
   if (flags & kHasLowGuid) r.u32();
   if (flags & kHasTarget) r.packed_guid();
   if (flags & kHasTransportTime) e->path_progress = r.u32(), e->path_progress_ms = Loop::clock_ms();
-  if (flags & kVehicle) r.skip(8);
-  if (flags & kRotation) r.u64();
+  if (flags & kVehicle) e->vehicle = r.u32(), r.f32();
+  if (flags & kRotation) e->rotation = r.u64();
   return r.ok();
 }
 
@@ -413,6 +418,7 @@ bool World::apply_player_move(ByteView body, uint64_t now_ms, bool landed) {
   e->move_flags = landed ? info.flags & ~(0xffu | moveflag::kSplineEnabled) : info.flags;
   e->transport = info.transport;
   e->transport_offset = info.transport_offset;
+  e->transport_orientation = info.transport_orientation;
   e->spline = {};
   ++stats_.moves;
   if (listener_) listener_->on_move(*e, now_ms);
@@ -433,26 +439,26 @@ void World::apply_self_move(uint64_t guid, const Vec3& position, float orientati
   if (listener_) listener_->on_move(*e, now_ms);
 }
 
-bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
-  Reader r(body);
-  uint64_t guid = r.packed_guid();
+bool World::read_monster_move(Reader& r, uint64_t now_ms, MonsterMove* move) {
   r.u8();
   Vec3 current = read_vec3(r);
   uint32_t id = r.u32();
   uint8_t kind = r.u8();
   if (!r.ok() || !sane(current)) return false;
 
-  Spline spline;
+  Spline& spline = move->spline;
+  spline = {};
   spline.id = id;
   spline.start_ms = now_ms;
-  float final_angle = 0;
-  bool has_final_angle = false;
+  move->from = current;
+  move->kind = kind;
+  move->has_final_angle = false;
   if (kind != kMoveStop) {
     if (kind == kMoveFacingSpot) r.skip(12);
     else if (kind == kMoveFacingTarget) r.u64();
     else if (kind == kMoveFacingAngle) {
-      final_angle = r.f32();
-      has_final_angle = true;
+      move->final_angle = r.f32();
+      move->has_final_angle = true;
     }
     spline.flags = r.u32();
     if (spline.flags & kSplineAnimation) r.skip(5);
@@ -484,6 +490,19 @@ bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
     for (const Vec3& p : spline.path)
       if (!sane(p)) return false;
   }
+  return true;
+}
+
+bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  MonsterMove move;
+  if (!read_monster_move(r, now_ms, &move)) return false;
+  const Vec3 current = move.from;
+  const uint8_t kind = move.kind;
+  const float final_angle = move.final_angle;
+  const bool has_final_angle = move.has_final_angle;
+  Spline& spline = move.spline;
 
   Entity* e = find_mutable(guid);
   if (!e) return true;
@@ -708,6 +727,75 @@ void World::end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launch
   if (listener_)
     listener_->on_cast({launched ? CastEvent::launched : CastEvent::failed, now_ms, guid, spell,
                         wire_id, 0});
+}
+
+void World::begin_channel(uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms) {
+  if (Entity* e = find_mutable(guid)) {
+    e->channeling_spell = spell;
+    // The server sends -1 for a channel with no end; 0 here is that "no end".
+    e->channeling_until_ms = duration_ms == 0xffffffffu ? 0 : now_ms + duration_ms;
+  }
+}
+
+void World::channel_update(uint64_t guid, uint32_t time_ms, uint64_t now_ms) {
+  Entity* e = find_mutable(guid);
+  if (!e || !e->channeling_spell) return;
+  if (time_ms == 0) {
+    e->channeling_spell = 0;
+    e->channeling_until_ms = 0;
+  } else {
+    e->channeling_until_ms = now_ms + time_ms;
+  }
+}
+
+void World::channeling(uint64_t guid, uint64_t now_ms, uint32_t* spell, double* left_s) const {
+  *spell = 0;
+  *left_s = -1;
+  const Entity* e = find(guid);
+  if (!e) return;
+  uint32_t s = e->u32(field::UNIT_CHANNEL_SPELL);
+  // The field's update has not reached us yet. Only until the end the server named: should the word that it is over
+  // ever be missed, nobody is taken to channel for good.
+  if (!s && e->channeling_until_ms > now_ms) s = e->channeling_spell;
+  if (!s) return;
+  *spell = s;
+  // The seconds come from the channel start we heard of, when it is this spell.
+  if (e->channeling_spell == s && e->channeling_until_ms != 0)
+    *left_s = std::max(0.0, static_cast<double>(static_cast<int64_t>(e->channeling_until_ms) -
+                                                static_cast<int64_t>(now_ms)) / 1000.0);
+}
+
+void World::begin_totem(uint8_t slot, uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms) {
+  // The server sends -1 for a duration with no end; 0 here is that "no end".
+  const uint64_t until = duration_ms == 0xffffffffu ? 0 : now_ms + duration_ms;
+  for (StandingTotem& t : totems_) {
+    if (t.slot != slot) continue;
+    t.guid = guid, t.spell = spell, t.until_ms = until;
+    t.placed = false, t.x = t.y = t.z = 0;   // The new totem's object has not been shown yet.
+    return;                                  // A new totem in the slot replaces the one that was.
+  }
+  StandingTotem t;
+  t.slot = slot, t.guid = guid, t.spell = spell, t.until_ms = until;
+  totems_.push_back(t);
+}
+
+std::vector<StandingTotem> World::totems(uint64_t now_ms) const {
+  std::vector<StandingTotem> out;
+  for (const StandingTotem& t : totems_) {
+    if (t.until_ms && t.until_ms <= now_ms) continue;   // The duration is spent.
+    StandingTotem shown = t;
+    shown.left_s = t.until_ms
+                      ? std::max(0.0, static_cast<double>(static_cast<int64_t>(t.until_ms) -
+                                                          static_cast<int64_t>(now_ms)) / 1000.0)
+                      : -1.0;
+    if (const Entity* e = find(t.guid))
+      if (e->has_position) {
+        shown.placed = true;
+        shown.x = e->position.x, shown.y = e->position.y, shown.z = e->position.z;
+      }
+    out.push_back(shown);
+  }
+  return out;
 }
 
 std::vector<const Entity*> World::units_near(const Vec3& origin, float radius,

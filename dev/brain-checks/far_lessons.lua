@@ -27,4 +27,22 @@ memory.errands = { far = { from = 0 } } ride.allow = { Dunbel = true }
 M.step(o, side) memory.errands.far = nil M.step(o, side)
 expect(type(ride.allow) == "table" and ride.allow.Dunbel, "what somebody else allowed stays")
 expect(not M.input("far lessons") and not M.input("glance now") and not M.input("far lessons no"), "other words are not ours")
+-- The word outlives a restart: the store is a stand-in that hands out copies and is replaced as a whole.
+local disk, writes, said = { other = 7 }, 0, 0
+local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
+wb = setmetatable({ name = "Zulgor", log = function(s) if s:find("as before the restart") then said = said + 1 end end,
+  kept = function() return copy(disk) end, keep = function(k) disk, writes = copy(k), writes + 1 return true end },
+  { __index = function() return function() end end })
+memory = {} M.step(o, side)
+expect(not errands.far_gate(o) and writes == 0, "nobody said anything: off, nothing written", writes)
+M.input("far lessons on") M.input("far lessons on")
+expect(disk.far_lessons == true and disk.other == 7 and writes == 1, "on: kept once, beside what others keep there", writes)
+memory = {} M.step(o, side) M.step(o, side)
+expect(memory.far_lessons and errands.far_gate(o) and said == 1, "after a restart: still on, said once", said)
+M.input("far lessons off")
+expect(not errands.far_gate(o) and disk.far_lessons == nil and disk.other == 7, "off: at once, and out of the store")
+memory = {} M.step(o, side)
+expect(not errands.far_gate(o), "after another restart: off")
+memory = { far_lessons = true } M.step(o, side)
+expect(errands.far_gate(o) and disk.far_lessons == true, "switched on before this rule: written at the first tick after the load")
 if bad > 0 then error(bad .. " wrong") end

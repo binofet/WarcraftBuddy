@@ -19,6 +19,7 @@ end
 
 -- An anchor may carry no height; then the flat distance is the answer.
 function M.gap(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" or not a.x or not b.x then error("field.gap without a place", 2) end   -- the line that asked, not this one
   local dx, dy, dz = a.x - b.x, a.y - b.y, a.z and b.z and a.z - b.z or 0
   return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
@@ -45,6 +46,14 @@ end
 function M.ours(obs)
   local set = { [obs.guid] = true }
   for _, m in ipairs(obs.party) do set[m.guid] = true end
+  -- Those of the place who fight beside us (the row's `beside`, set by party.lua): what strikes them is our fight. In a
+  -- fight only: in their cages they are nobody's.
+  local with = M.beside
+  if type(with) == "table" then
+    for _, u in ipairs(obs.units) do
+      if with[u.entry] and not u.hostile and not u.dead and (u.health or 0) > 0 and M.in_fight(u) then set[u.guid] = true end
+    end
+  end
   -- And our beasts and demons: what bites them fights us.
   local beasts = {}
   for _, unit in ipairs(obs.units) do
@@ -109,7 +118,12 @@ local SPIN = {}   -- by aura spell: false, or { reach, name, takes }
 -- the game's own data for those our logs have met (Fire Shields, Radiation,
 -- Disease Cloud). Any other is taken to strike each second, as most do.
 -- A stopgap: the next client build gives `periods`, and this list goes then.
-local EVERY = { [134] = 3, [184] = 3, [2601] = 3, [2602] = 3, [11350] = 3, [18968] = 3, [32749] = 3, [32751] = 3, [9769] = 3, [9798] = 3, [12627] = 3 }
+local EVERY = { [134] = 3, [184] = 3, [2601] = 3, [2602] = 3, [11350] = 3, [18968] = 3, [32749] = 3, [32751] = 3, [9769] = 3, [9798] = 3, [12627] = 3,
+                [16071] = 60 }   -- Curse of the Firebrand
+-- The same for effect `i` of any spell; nil where neither tells it.
+function M.every(spell, f, i)
+  return type(f) == "table" and type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or EVERY[spell]
+end
 -- One without an end lasts as long as the fight: 95 of 100 of our 18,744
 -- fights to 2026-12-26 were over in this many seconds.
 local FIGHT = 60
@@ -279,6 +293,12 @@ local NOBODY = { ["0000000000000000"] = true, ["0"] = true, [""] = true }
 -- reached the other. The moment any of ours is struck or in combat, or it
 -- loses health, it counts again.
 local STOOD = 88     -- ticks: twenty-two seconds
+-- Out of our sight or off us for a moment it is counted on, if we find it where it stood and
+-- unhurt; elsewhere, or hurt, it is counted anew. (Gardan's five, Scholomance: an Acolyte on
+-- another floor, on us at one end of a few steps and not at the other. Each time the fight was
+-- over and he went back, to the anchor or to rest, and each time the count began again: 467 fights
+-- of half a second, 32 to 80 s apart, 28 December 2026 22:08 to 02:53; some 180, two seconds
+-- apart, on the 29th, 13:34 to 13:53. Led aside by hand and standing still, he had the line after twenty-two seconds.)
 -- Our own doing is no wound: Bloodrage takes 53 health once a minute, and
 -- Guxdan pressed it all those 28 minutes; Life Tap turns health into mana.
 local RAGE = { [2687] = true, [29131] = true }
@@ -295,10 +315,11 @@ local function struck(obs, v)
   for _, m in ipairs(obs.party or {}) do if m.guid then health[m.guid], power[m.guid] = m.health, m.power end end
   if obs.guid then health[obs.guid], power[obs.guid] = obs.health, obs.power unit[obs.guid] = obs end
   for _, u in ipairs(obs.units or {}) do if u.is_player then unit[u.guid] = u end end
-  local hit = false
+  local hit, by = false, nil
   local blows = rawget(wb, "blows") and wb.blows(1)
   if type(blows) == "table" then
-    for _, b in ipairs(blows) do if b.kind ~= "heal" and health[b.to] ~= nil and health[b.by] == nil then hit = true end end
+    by = {}   -- who struck, where the client tells it
+    for _, b in ipairs(blows) do if b.kind ~= "heal" and health[b.to] ~= nil and health[b.by] == nil then hit = true if b.by then by[b.by] = true end end end
   else
     for guid, h in pairs(health) do
       local before = type(v.health) == "table" and v.health[guid]
@@ -307,7 +328,7 @@ local function struck(obs, v)
     end
   end
   v.power = power
-  return hit, health
+  return hit, health, by
 end
 -- One that is on us and never comes: it stood where it stood, struck none of
 -- ours, was not struck, and then we lost it from view by going farther from it
@@ -404,38 +425,98 @@ local function mended_itself(obs, ours)
   end
   return n.out
 end
+-- Those set aside that stay so in another's fight, or while one of us is still marked in combat for them: there where
+-- they were, unhurt, casting nothing, and by the client's word no blow of theirs. (Gardan's five, Scholomance,
+-- 29 Dec 2026: the Acolyte set aside at 13:53:40 was a fight again with the next real one, 13:57:20 and 13:58:31.)
+local function still_out(obs, v, by)
+  local keep = {}
+  if not by then return keep end
+  for guid, f in pairs(v.foes) do if type(f) == "table" and f.out and f.x and not by[guid] then keep[guid] = f f.gone = true end end
+  for _, u in ipairs(obs.units) do
+    local f = keep[u.guid]
+    if f then
+      if u.x ~= f.x or u.y ~= f.y or u.health ~= f.health or (u.casting_spell or 0) > 0 then keep[u.guid] = nil else f.gone = nil end
+    end
+  end
+  return keep
+end
+-- Our leader's word for those it has set aside: a member the creature holds in combat never comes to it by its own
+-- count. (The same five: three members "fighting Scholomance Acolyte" thirty yards behind, the leader waiting for them.)
+local WORD = 15       -- seconds a word holds, as any word of ours (far_body.lua)
+function M.told_aside(guid, time)
+  if type(memory.told_aside) ~= "table" then memory.told_aside = {} end
+  memory.told_aside[guid] = time
+end
+local function by_word(obs, v)
+  local told = memory.told_aside
+  if type(told) ~= "table" then memory.told_aside = nil return end
+  for _, u in ipairs(obs.units) do
+    local at = told[u.guid]
+    if type(at) == "number" and obs.time >= at and obs.time - at < WORD and not (type(v.foes[u.guid]) == "table" and v.foes[u.guid].out) then
+      v.foes[u.guid] = { since = obs.tick, health = u.health, x = u.x, y = u.y, out = true }
+    end
+  end
+  memory.told_aside = nil
+end
+-- The leader says it, every ten seconds while it has such a one in view.
+function M.tell_aside(obs, tell)
+  local v = memory.no_fight
+  if obs.tick % 40 ~= 0 or type(v) ~= "table" or type(v.foes) ~= "table" then return end
+  for guid, f in pairs(v.foes) do if type(f) == "table" and f.out and not f.gone then tell("aside " .. guid) end end
+end
+-- A member is marked in combat by the very creature that cannot come, so for it the mark says nothing while
+-- its leader is in no fight: then it counts as the leader does. `M.led`: the leader's order of this moment,
+-- set by party.lua for its members, nil for everybody else. (Gardan's five, Scholomance, 29 Dec 2026,
+-- 14:19:44 to 14:31:23: the leader out of combat and never having seen that Acolyte, "ready"; three
+-- members "fighting" it 31 yards behind him, and he waited for them.)
+-- And the leader himself, marked in combat by it (`M.led` is "lead" for him): nobody stands above him to say so, and
+-- he went to it for as long as it stood there. The twenty-two seconds were measured over whole fights, in combat and
+-- out of it, so they hold for him as they are, where the client tells the blows. Not for one that casts, nor for one we
+-- hold ourselves (stunned, confused, fleeing: a Banish of thirty seconds looks just so). Not in a raid: it names nobody.
+local PEACE = { ready = true, walk = true, leave = true }
+local function kept_still(unit)
+  for _, bit in ipairs(HELPLESS) do if type(unit.unit_flags) == "number" and flag(unit.unit_flags, bit) then return true end end
+  return false
+end
 -- Whether a creature is set aside; asked once a tick.
 local function set_aside(obs, ours)
   local v = memory.no_fight
   if type(v) ~= "table" or type(v.foes) ~= "table" or type(v.tick) ~= "number" or obs.tick < v.tick or obs.tick - v.tick > 40 then
     v = { foes = {} } memory.no_fight = v
   end
+  if v.map ~= obs.map then v.map, v.foes = obs.map, {} end   -- those of another map, out of sight for good
   if v.tick == obs.tick then return v.foes end
   v.tick = obs.tick
-  local hit, health = struck(obs, v)
+  local hit, health, by = struck(obs, v)
+  by_word(obs, v)
   v.out = never_came(obs, hit, ours)
   v.evades = mended_itself(obs, ours)
-  local hurt = obs.in_combat or hit
+  local led = PEACE[M.led or ""] == true
+  local alone = M.led == "lead" and by ~= nil and obs.in_combat
+  local hurt = obs.in_combat and not led and not alone or hit
   v.health = health
-  if hurt then v.foes = {} return v.foes end
+  if hurt then v.foes = still_out(obs, v, by) return v.foes end
   local seen = {}
   for _, unit in ipairs(obs.units) do
     if not unit.is_player and unit.target and health[unit.target] ~= nil then
       seen[unit.guid] = true
       local f = v.foes[unit.guid]
-      if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health then
-        v.foes[unit.guid] = { since = obs.tick, health = unit.health }
+      if type(f) ~= "table" or type(f.since) ~= "number" or type(unit.health) ~= "number" or type(f.health) ~= "number" or unit.health < f.health or
+         f.gone and (f.x ~= unit.x or f.y ~= unit.y) or alone and not f.out and ((unit.casting_spell or 0) > 0 or kept_still(unit)) then
+        v.foes[unit.guid] = { since = obs.tick, health = unit.health, x = unit.x, y = unit.y }
       else
-        f.health = unit.health
+        f.health, f.x, f.y, f.gone = unit.health, unit.x, unit.y, nil
         if not f.out and obs.tick - f.since >= STOOD then
           f.out = true
-          wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and us out of combat: it cannot come to us, we go on",
-                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4))
+          wb.log(string.format("DG %.1f no fight: %s, %.0f yards off, %.0f s with nobody struck and %s: it cannot come to us, we go on",
+                               obs.time, unit.name or tostring(unit.entry), unit.distance or 0, STOOD / 4, alone and "nothing we do reaching it" or obs.in_combat and "our leader in no fight" or "us out of combat"))
         end
       end
     end
   end
-  for guid in pairs(v.foes) do if not seen[guid] then v.foes[guid] = nil end end
+  for guid, f in pairs(v.foes) do
+    if not seen[guid] then if type(f) == "table" and f.x then f.gone = true else v.foes[guid] = nil end end
+  end
   return v.foes
 end
 
@@ -691,6 +772,7 @@ end
 -- notice from 35. Both at once, all five dead.)
 local FAR
 local function sees_from(u)
+  if u.roused then return 0 end   -- neutral until struck: it notices nobody (rouse.lua)
   FAR = FAR or include("notice_far")
   return FAR[u.entry or 0] or 20
 end

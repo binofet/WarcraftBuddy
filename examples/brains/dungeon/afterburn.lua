@@ -15,6 +15,11 @@ local M = {}
 
 local HEALS = { "Greater Heal", "Heal", "Lesser Heal", "Holy Light", "Healing Wave", "Healing Touch" }   -- as camp.care
 
+-- Seconds between two strikes, from the spell's own data, for a client that gives no `periods` yet: Curse of the
+-- Firebrand, 657 to 843 once a minute for five. (Nordan's five, the Lower Spire, 28 Dec 2026, 01:30:42 and 01:37:04:
+-- reckoned at one a second, 197,100 to come where at most five strikes were, and healed before anybody drank.)
+local EVERY = { [16071] = 60 }
+
 -- A harmful aura that takes health by and by: the longest left of them, and the
 -- seconds between two strikes where the client tells them.
 local function wound(guid)
@@ -26,7 +31,7 @@ local function wound(guid)
         local kind = ok and type(f) == "table" and type(f.auras) == "table" and f.auras[i]
         if (kind == 3 or kind == 53 or kind == 89) and (not left or a.remaining > left) then   -- damage by and by, a leech, damage by the hundredth
           left = a.remaining
-          every = type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or nil
+          every = type(f.periods) == "table" and type(f.periods[i]) == "number" and f.periods[i] > 0 and f.periods[i] or EVERY[a.spell]
           says = kind ~= 89 and type(f.points) == "table" and type(f.points[i]) == "number" and f.points[i] > 0 and f.points[i] or nil
         end
       end
@@ -42,7 +47,10 @@ local function ahead(obs, m)
   local left, every, says = wound(m.guid)
   if not left then memory.afterburn[m.guid] = nil return 0 end
   local b = memory.afterburn[m.guid]
-  if type(b) ~= "table" or type(b.hp) ~= "number" or type(b.time) ~= "number" or obs.time < b.time or obs.time - b.time > 1 then b = { hp = m.health } memory.afterburn[m.guid] = b end
+  if type(b) ~= "table" or type(b.hp) ~= "number" or type(b.time) ~= "number" or obs.time < b.time or obs.time - b.time > 1 then b = { hp = m.health, since = obs.time } memory.afterburn[m.guid] = b end
+  -- Another most health than a moment ago: a shape left or a blessing gone, no strike. (Nordan, a druid, the Lower Spire,
+  -- 28 Dec 2026, 01:22:04: 5,220 in bear form, 4,400 out of it, read as a wound of 820 "strikes" for five minutes.)
+  if b.most ~= m.max_health then b.most, b.hp = m.max_health, m.health end
   if m.health < b.hp then
     if b.struck then b.gap = obs.time - b.struck end
     b.struck, b.takes = obs.time, b.hp - m.health
@@ -51,8 +59,9 @@ local function ahead(obs, m)
   local takes = b.takes or says
   if not takes then return 0 end
   -- One strike seen and the time between two not known: taken as one a second,
-  -- the worst; the second strike tells it.
-  local gap = every or b.gap or 1
+  -- the worst; the second strike tells it. And no less than what has gone by without one.
+  local quiet = obs.time - (b.struck or type(b.since) == "number" and b.since or obs.time)
+  local gap = every or b.gap or math.max(1, quiet)
   local next_one = b.struck and math.max(0, b.struck + gap - obs.time) or 0
   return takes * math.ceil(left / gap), next_one + (math.ceil(m.health / takes) - 1) * gap
 end
@@ -66,6 +75,9 @@ function M.step(obs, camp)
   local worst, least, most, soon
   local function look(m, far)
     local takes, dies = ahead(obs, m)
+    -- Whole: no heal does anything for it yet; the next strike brings it back here. (The same five healed one at full
+    -- health from 01:22:04 to about 01:27, and nobody drank or went on.)
+    if type(m.max_health) == "number" and m.health >= m.max_health then return end
     if takes >= m.health and (not least or m.health < least) and (far == nil or wb.sight(m.guid) ~= false) then worst, least, most, soon = m, m.health, takes, dies end
   end
   look(obs)

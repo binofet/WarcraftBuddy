@@ -167,6 +167,21 @@ local function aloft(obs)
   return floor(obs, obs, obs.x, obs.y)
 end
 
+-- A straight walk over an arch goes in under its crown: the map's ground is then
+-- over our feet, and under them is nothing down to the storey below. The nearer of
+-- the two is ours. (Razorfen Kraul's bridge, 2080 1575, 2026-12-28 04:05:31: feet at
+-- 79.6, the bridge at 83.3, the floor at 45.6; the warlock was let down 34 yards and
+-- died alone. Stratholme, 3567 -3048, the day before: 131, 135.8 and 85.)
+-- `b`: the floor below. True: there is ground over our feet, nearer than that.
+local function under_crown(obs, b)
+  local up = STEP
+  while up < obs.z - b.z do
+    local x, y, z = wb.walkable(obs.x, obs.y, obs.z + up, STEP)
+    if x and flat({ x = x, y = y }, obs) <= 1 and z > obs.z and z - obs.z < obs.z - b.z then return z end
+    up = up + STEP
+  end
+end
+
 local FLIGHT = 201
 local function hovers(obs)
   for _, a in ipairs(wb.auras(obs.guid) or {}) do
@@ -228,6 +243,12 @@ function M.step(obs, use)
   if d == "thrown" then
     local b = aloft(obs)
     if b then
+      local crown = not hovers(obs) and under_crown(obs, b)
+      if crown then
+        use.say(obs, string.format("ground %.0f yards over our feet at %.0f %.0f %.0f, the floor below %.0f: on an arch, we stand", crown - obs.z, obs.x, obs.y, obs.z, obs.z - b.z))
+        memory.perched, memory.thrown_from, memory.sinking = nil, nil, nil
+        return false
+      end
       -- The walking map has holes in good floor, and wb.sight looks through them:
       -- there we stand, and do not hang. So first: does a way lead from the floor
       -- below back to where we stood before, and if not, from here? (Stratholme,

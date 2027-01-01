@@ -155,6 +155,26 @@ local function gone(obs, c, party)
   end
 end
 
+-- One of the five who never was on that way: we are over the sea ourselves, and
+-- that one has not said one word to us since "go", which each says every five
+-- seconds from wherever it is, nor ever been in our group. No run began there,
+-- and nobody waits for it. (27 Dec, 12:25 to 13:28, a load half in: with some of
+-- the called the run did not begin, and their leaders stood at Grom'gol, six of
+-- them, Rinhil's for seventeen hours: "waiting for pirmir".) Fifteen seconds
+-- after "go", or after a restart, the word is asked for: as long as one counts.
+local UNSAID = 60   -- ticks, crossing.lua's FRESH
+local function never(obs, c, party, here)
+  local x = memory.crossing
+  if not c.sea or c.began or type(x) ~= "table" or x.word ~= "go" or type(x.since) ~= "number" or obs.tick - x.since < UNSAID or
+     type(here.outside) ~= "table" or obs.map ~= here.outside.map then return nil end
+  local with = type(c.with) == "table" and c.with or {}
+  for _, m in ipairs(obs.party or {}) do with[string.lower(m.name or "")] = true end
+  for i = 2, #party do
+    local n = party[i]
+    if not with[n] and not (type(x.at) == "table" and x.at[n]) and not (type(memory.heard) == "table" and memory.heard[n]) then return n .. " never set out with us" end
+  end
+end
+
 -- All five down outside, on the far side of the sea: a defeat like one inside,
 -- once for each time. (Husdan's five, 2026-12-26: three at the mine, 09:38,
 -- 09:42 and 10:02, and no rule of ours would have sent them home.) Not on the stretch where
@@ -170,6 +190,26 @@ local function beaten(obs, c, party)
   c.down, c.lost = true, (type(c.lost) == "number" and c.lost or 0) + 1
   wb.log(string.format("DG %.1f chance five: all five down outside, defeat %d", obs.time, c.lost))
   return c.lost >= WIPES and "three defeats on the way" or nil
+end
+
+-- The run begun, and its leader killed outside by one far above us (party.lua's word for it, `died.by`): the way back leads through
+-- land that is not ours to walk. (Seven leaders in all our logs to 29 Dec 2026, all on the way back to Gnomeregan: two of the fives
+-- got there, after 71 and 242 minutes and three and four such deaths. Two others came to nothing, and the last three were still out
+-- after sixteen to twenty-one hours, with two, six and eight such deaths.)
+local function astray(inside)
+  local d = memory.died
+  return not inside and type(d) == "table" and d.by == true and "killed outside by one far above us" or nil
+end
+
+-- Inside, and in a group that our healer is not in: no run of ours any more. (One logged off stays in the group; and the
+-- group's list comes in one piece, so a list with anybody on it is the whole one. Nobody on it: not told yet.) Huldan's
+-- five, Zul'Farrak, 30 December 2026: back after a restart at 11:10:32, the dungeon still theirs by what is kept, in a group
+-- of three without the healer, who was off on other business; in by the door, and the tank dead in each of five fights, 11:14 to 11:28.
+local function unhealed(obs, party, inside)
+  local healer = party.healer
+  if not inside or type(healer) ~= "string" or healer == string.lower(wb.name or "") or type(obs.party) ~= "table" or #obs.party == 0 then return nil end
+  for _, m in ipairs(obs.party) do if string.lower(m.name or "") == healer then return nil end end
+  return "our healer " .. healer .. " is not in our group any more"
 end
 
 -- Undressed on the other side's land (enemy_ground.lua): the gear is on again
@@ -188,9 +228,11 @@ local function downs()
   return n
 end
 
+local healed_line   -- below
 local function over(obs, c, why, done)
   if c.over then return end
   c.over, c.done = why, done or false
+  memory.healing = nil
   -- The list of the fallen is the leader's alone; the others have its number
   -- by its word. (Peshil's five, the Deadmines, 2026-12-26 18:09:06: "7 bosses
   -- down" in the leader's log and record, "0" in the four others'.)
@@ -202,6 +244,46 @@ local function over(obs, c, why, done)
   if wb.keep then wb.keep(k) end
   include("crossing").drop()
   wb.log(string.format("DG %.1f chance five: over (%s), %s, %d bosses down", obs.time or 0, c.key, why, n))
+  healed_line(obs, c, n)
+end
+
+-- Who heals this run, and what became of us under that one: the healer says it once, and the leader counts for
+-- its last line, the priests' runs like the others', so that they can be set side by side. `memory.healing`: one who is
+-- no priest is the healer; its class file then heals and does not strike (classes/shaman.lua, party.lua).
+local CLASS = { [2] = "paladin", [5] = "priest", [7] = "shaman", [11] = "druid" }
+local function healed(obs, c, party, leading)
+  local ours = party.healer == string.lower(wb.name or "")
+  memory.healing = ours and obs.class ~= 5 or nil
+  if ours and not c.heals then
+    c.heals = true
+    wb.log(string.format("DG %.1f heals this run, as a %s, level %d", obs.time, CLASS[obs.class] or "class " .. tostring(obs.class), obs.level or 0))
+  end
+  if not leading then return end
+  local n = c.count
+  if type(n) ~= "table" or type(n.time) ~= "number" or obs.time < n.time then n = { time = obs.time, from = obs.time, deaths = 0, down = 0, lie = {} } c.count = n end
+  local dt = obs.time - n.time
+  n.time = obs.time
+  local function look(name, dead)
+    if dead and not n.lie[name] then n.deaths = n.deaths + 1 end
+    n.lie[name] = dead or nil
+    if dead then n.down = n.down + dt end
+  end
+  look(party[1], obs.dead or obs.ghost or false)
+  for _, m in ipairs(obs.party or {}) do
+    local name = string.lower(m.name or "")
+    local h = type(memory.heard) == "table" and memory.heard[name]
+    look(name, m.dead or type(h) == "table" and h.dead or false)
+    if name == party.healer then
+      n.level = m.level or n.level
+      if not n.class then for _, u in ipairs(obs.units or {}) do if u.guid == m.guid then n.class = u.class end end end
+    end
+  end
+end
+function healed_line(obs, c, bosses)
+  local n = c.count
+  if type(n) ~= "table" then return end
+  wb.log(string.format("DG %.1f chance five: healed by %s, %s of %s: %s, %d bosses, %d deaths, %.0f s dead or a ghost, all five together, in %.0f s", obs.time or 0, tostring(c.names[2]),
+                       CLASS[n.class] or "class unseen", tostring(n.level or "?"), c.key, bosses, n.deaths, n.down, n.time - n.from))
 end
 
 -- Before the party's own step. True when it takes the tick.
@@ -230,6 +312,7 @@ function M.step(obs, party, p)
     if stranger or c.new == true and not mate then wb.leave_party() end
     c.new = nil
   end
+  healed(obs, c, party, p.leading)
   local run = type(memory.run) == "table" and memory.run or {}
   local inside = obs.map == p.here.map
   at_sea(obs, c, p.here)
@@ -273,7 +356,7 @@ function M.step(obs, party, p)
       c.quit = string.format("nothing fought and nothing passed for %d minutes%s", math.floor((obs.time - on.time) / 60), type(memory.fighting) == "number" and ", in a fight that does not end" or "")
     elseif not c.began and not sea and obs.time - c.since > GATHER then c.quit = "not all at the door in 45 minutes"
     elseif (run.wipes or 0) >= WIPES then c.quit = "three wipes"
-    else c.quit = beaten(obs, c, party) or gone(obs, c, party) or stuck(obs, c) end
+    else c.quit = c.began and astray(inside) or unhealed(obs, party, inside) or beaten(obs, c, party) or gone(obs, c, party) or never(obs, c, party, p.here) or stuck(obs, c) end
   end
   if not c.quit then return false end
   if not c.leaving then
@@ -359,6 +442,13 @@ local function within(name, ...)
   memory, include = mem.dungeon_memory, near
   host = { memory = mem, walk = walk, close = close, names = theirs }
   local ok, err = true, nil
+  -- What party.lua has class.lua spare is its own, and asks for files of its own folder. Left behind after the run, every
+  -- blow of ours outside failed on it ("cannot read world/held_back.lua": 215 newcomers on 27 Dec, 16:00 to 18:02).
+  local class = near("class")
+  local spared = type(class) == "table" and class.spared or nil
+  -- So are the ways by ship and zeppelin, which crossing.lua opens for the run and nobody closed after it.
+  local ride = near("world/ride")
+  local side, allow = ride.side, ride.allow
   if not own then
     local camp = near("camp")
     local before = { camp.run_drinks, camp.potions }
@@ -379,6 +469,8 @@ local function within(name, ...)
     drinks = { camp.run_drinks, camp.potions }
     camp.run_drinks, camp.potions = before[1], before[2]
   end
+  if type(class) == "table" then class.spared = spared end
+  ride.side, ride.allow = side, allow
   mem.dungeon_memory = memory
   memory, include, wb.move_to, wb.approach, host = mem, plain, walk, close, nil
   for _, n in ipairs(NAMES) do _G[n] = theirs[n] end
@@ -468,7 +560,7 @@ end
 function M.last()
   local d = memory.dungeon_memory
   local c = type(d) == "table" and sound(d.chance)
-  return c and c.over and { key = c.key, why = c.over, done = c.done == true, bosses = c.bosses or 0 } or nil
+  return c and c.over and { key = c.key, why = c.over, done = c.done == true, bosses = c.bosses or 0, inside = c.began == true } or nil
 end
 
 function M.begin(names, key)
@@ -478,6 +570,14 @@ function M.begin(names, key)
   read_for = nil
   if not ok then memory.dungeon_memory = nil return false, tostring(err) end
   return true
+end
+
+-- A run nobody ever drove, put away: no word to the others, no group left.
+function M.drop()
+  memory.dungeon_memory = nil
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and k.chance ~= nil and wb.keep then k.chance = nil wb.keep(k) end
+  read_for = nil
 end
 
 -- A fault is said once and costs the tick; twenty in a row end the run.

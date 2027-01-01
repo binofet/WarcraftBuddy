@@ -18,13 +18,13 @@ local function run(opt)
   wb = setmetatable({ name = "Oulmir", log = function(t) said[#said + 1] = t end, keep = function() return true end,
     spellbook = function() return book end, spell_count = function() return #book end, cooldown = function() return 0 end,
     spell = function(id)
-      if id == 34268 then return { name = "Acid Breath", auras = { opt.kind or 3, 0, 0 }, effects = { 6, 2, 0 }, points = { opt.says or 20, 200, 0 }, periods = opt.told and { 3, 0, 0 } or nil } end
+      if id == (opt.spell or 34268) then return { name = "Acid Breath", auras = { opt.kind or 3, 0, 0 }, effects = { 6, 2, 0 }, points = { opt.says or 20, 200, 0 }, periods = opt.told and { 3, 0, 0 } or nil } end
       if id == 22734 then return { name = "Drink", auras = { 85, 0, 0 }, effects = { 6, 0, 0 }, points = { 100, 0, 0 }, cost = 0, cost_percent = 0 } end
       return { name = "Greater Heal", cost = opt.cost or 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 3, range = 40, range_min = 0, range_friend = 40, effects = { 10, 0, 0 },
                points = { 2500, 0, 0 }, auras = { 0, 0, 0 }, targets = { 21, 0, 0 } }
     end,
     auras = function(g)
-      if g == "T" and W.left > 0 then return { { spell = 34268, harmful = not opt.good, remaining = W.left, stacks = 5 } } end
+      if g == "T" and W.left > 0 then return { { spell = opt.spell or 34268, harmful = not opt.good, remaining = W.left, stacks = 5 } } end
       if g == "me" and W.sits then return { { spell = 22734, harmful = false, remaining = 20 } } end
       return {} end,
     stand = function() W.sits, W.stood = nil, true end,
@@ -36,16 +36,19 @@ local function run(opt)
   local camp = include("camp")
   local quick = 0
   include("class").support = function() quick = quick + 1 hp = hp + 1500 return true end   -- the shield: no cast time
+  local most = opt.shape and 7313 or 6493
   for i = 1, 80 do
     W.t = 100 + i / 4
     W.left = math.max(0, W.left - 0.25)
     if W.left > 0 and i % (4 * (opt.gap or 3)) == 2 then hp = hp - (opt.hit or 947) end
-    if cast and W.t >= cast then hp, heals, cast = math.min(6493, hp + 2500), heals + 1, nil end
+    if opt.once and i == 6 then hp = hp - opt.once end
+    if opt.shape and i == 6 then hp, most = hp - 820, 6493 end
+    if cast and W.t >= cast then hp, heals, cast = math.min(most, hp + 2500), heals + 1, nil end
     if hp <= 0 then break end
     local o = { tick = 1000 + i, time = W.t, guid = "me", class = 5, level = 64, x = 0, y = 0, z = 0, health = 5000, max_health = 5315, power = 1700, max_power = 6578, base_mana = 2500,
                 power_type = 0, in_combat = opt.fight or false, moving = false, dead = false, ghost = false, units = {}, auras = {}, presses = {}, items = {}, free_slots = 9,
                 casting_spell = cast and 25314 or nil,
-                party = { { guid = "T", name = "Ouldan", in_view = true, dead = false, distance = opt.far or 7, health = hp, max_health = 6493 } } }
+                party = { { guid = "T", name = "Ouldan", in_view = true, dead = false, distance = opt.far or 7, health = hp, max_health = most } } }
     camp.consume(o, true)
   end
   return { hp = hp, heals = heals, drank = drank, said = table.concat(said, " | "), n = #said, quick = quick }
@@ -78,4 +81,20 @@ r = run({ hp = 916, hit = 750, says = 750, left = 4, gap = 2 })
 expect(r.hp > 0 and r.quick > 0, "dead before a slow heal lands, no strike seen yet: what the class does for the nearly dead", show(r) .. " quick " .. r.quick)
 r = run({ told = true })
 expect(r.hp > 0 and r.quick == 0, "time enough for the slow heal: that one", r.quick)
+-- A druid tank out of bear form: 820 health less and as much less at most, no strike
+-- (Nordan, the Lower Spire, 2026-12-28 01:22:04: healed at full health for five minutes).
+r = run({ shape = true, hp = 7313, hit = 0, left = 299 })
+expect(r.heals == 0 and r.drank ~= nil, "out of bear form at full health: the drink", show(r))
+r = run({ shape = true, hp = 5000, hit = 0, left = 299 })
+expect(r.heals == 1 and r.drank ~= nil, "hurt as well, and by the data alone it would die: one heal, then the drink", show(r))
+r = run({ hp = 6493, hit = 0, once = 820, left = 299 })
+expect(r.heals == 1 and r.drank ~= nil, "one strike and none after it: healed to the full, then the drink", show(r))
+-- Curse of the Firebrand: 657 once a minute, and this client does not tell the minute
+-- (Nortok, the Lower Spire, 2026-12-28 01:30:42: "197100 still to come").
+r = run({ spell = 16071, says = 657, hit = 0, left = 300, hp = 4000 })
+expect(r.heals == 0 and r.drank ~= nil, "a strike a minute, five at most: no danger, the drink", show(r))
+r = run({ spell = 16071, says = 657, hit = 0, left = 300, hp = 3000 })
+expect(r.heals == 1 and r.drank ~= nil, "at 3,000 those five would kill: one heal, then the drink", show(r))
+r = run({ says = 100, hit = 0, left = 40, hp = 1000 })
+expect(r.heals == 1 and r.drank ~= nil, "a time not known and no strike in two seconds: not one a second, one heal and the drink", show(r))
 if bad > 0 then error("failed: " .. bad) end

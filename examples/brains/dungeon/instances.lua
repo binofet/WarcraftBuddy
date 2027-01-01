@@ -7,6 +7,9 @@
 --   exit     a point inside the portal on the way out
 --   stops    where to go, in order. `boss` is the creature whose death (or
 --            absence) finishes the stop.
+--   levels   whom it suits; with them the residents' board has a row for it by
+--            itself (world/dungeon_rows.lua). `quests`: whoever holds one of them
+--            is asked first. `team = "raid"`: the raid team's alone, no row
 local M = {}
 
 M.instances = {
@@ -176,11 +179,28 @@ M.instances.rfd = {
 -- lives in the water there. What stands inside is 42 to 46, the bosses 44 to
 -- 48. Left out: Meshlok, who is rare. Not walked by a party yet.
 M.instances.mara = {
-  levels = { 45, 52 },
+  levels = { 45, 54 },   -- at 56 its lower bosses, of 44, give nothing any more
+  quests = { 7028, 7029, 7041, 7044, 7064, 7065, 7067, 7068, 7070 },
   name = "Maraudon", map = 349,
   outside = { map = 1, door = { x = -1482.0, y = 2617.6, z = 75.7 }, meet = { x = -1461.0, y = 2614.0, z = 76.5 }, unchecked = true },
+  -- Of ours of 45 to 54 seventy stood in the Eastern Kingdoms and nine on Kalimdor (28 Dec, 23:10): over by the ship
+  -- (crossing.lua), then on foot by the places of `road` (road.lua), as from so far the planner sees no whole way.
+  -- Each leg is whole by the client's map, 11,600 yards for the Horde, about 13,000 for the Alliance. The Horde go by
+  -- Sun Rock Retreat, the Alliance keep 140 yards from its guards (published spawns). NOT WALKED YET.
+  across = {
+    horde = { by = { x = 1331, y = -4649, z = 54 }, road = { map = 1, x = 1331, y = -4649, z = 54, by = { { x = 966, y = 924, z = 105 } } } },
+    alliance = { by = { x = 6420.4, y = 822.8, z = 6.2 }, road = { map = 1, x = 6420.4, y = 822.8, z = 6.2,
+                 by = { { x = 2720, y = -400, z = 108 }, { x = 1403, y = 1410, z = 125 }, { x = 484, y = 1708, z = 25 } } } },
+  },
+  -- With it dead its Shardlings are gone too: four kills of four, 29 December 2026 (residents' fives, at 10:53:25,
+  -- 11:51:59, 13:44:11 and 14:41:19): the fight was over within a second, up to seven of them in it.
+  last_blow = { [12203] = "all" },
   exit = { x = 1007.0, y = -460.0, z = -43.3 },
   stops = {
+    -- It makes a larva about every forty seconds (Ragdan's five, 29 December 2026), and by the players'
+    -- comments on Wowhead (creature 13533) a click or a few on it ends that. Where it stands: the published
+    -- spawns. On the way: 505 yards from the door, 294 on to Noxxion, both whole by the offline map.
+    { name = "the Larva Spewer", click = 178559, stills = true, x = 937.8, y = -378.8, z = -50.3 },
     { boss = 13282, name = "Noxxion", x = 1130.4, y = -191.3, z = -80.0 },
     { boss = 12258, name = "Razorlash", x = 978.9, y = -10.2, z = -62.5 },
     { boss = 12236, name = "Lord Vyletongue", x = 748.9, y = -219.6, z = -47.7 },
@@ -251,6 +271,10 @@ M.instances.smlib = {
   name = "Scarlet Monastery: Library", map = 189,
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
+  -- The Horde by the zeppelin from Orgrimmar to its own land (ride.lua's tower in
+  -- Tirisfal); from there the offline map has the whole way to this door, 1,635
+  -- yards. NOT WALKED YET.
+  across = { horde = { by = { x = 2066.8, y = 290.2, z = 97.0 } } },
   hearth_out = { inn = { alliance = SOUTHSHORE } },
   -- Doan's Arcane Explosion, ten yards by the spell's own data: 35 hits for 5,554 in one
   -- fight, a healer of 842 health dead of it (dg4a-smlib-pk1, 2026-12-27 03:20:20).
@@ -378,21 +402,37 @@ M.instances.ulda = {
   },
 }
 
--- Zul'Farrak (map 209), in the north-west of Tanaris: a first look, once Uldaman's
--- top is reached. Entrance and exit from areatrigger 922 and 924 of the published
--- data, bosses from their spawns; each leg asked of the map and found whole. The creatures inside are 43 to 45, these four
--- bosses 46: from 42, four below the bosses, as Uldaman's row is to Archaedas.
--- Zum'rah stands there a friend (faction 35) and turns on those who come near; that
--- the party's walk to his stop is near enough is not seen yet.
--- Not written: the stair of the pyramid (the five cages, 141070 to 141074, want a
--- key, item 8444; then the trolls come in waves, Nekrum and Sezz'ziz last, and Bly's
--- people), Chief Ukorz behind the End Door (146084, blown open by the
--- goblin freed there), and Gahz'rilla, who comes to the gong (141832) for one who
--- carries the mallet. Not walked by a party yet.
+-- Zul'Farrak (map 209), in the north-west of Tanaris. Entrance and exit from areatrigger 922 and
+-- 924 of the published data, bosses from their spawns; each leg asked of the map and found whole.
+-- The creatures inside are 43 to 45, the bosses 45 and 46: from 42, four below the bosses, as
+-- Uldaman's row is to Archaedas. Zum'rah stands there a friend (faction 35) and turns on those who
+-- come near. The first four were walked by both sides on 28 and 29 December 2026.
+-- From the gong on not walked by a party yet; the order of things from the public guides
+-- (almarsguides.com, warcraft.wiki.gg: Zul'Farrak, Sergeant Bly, Weegli Blastfuse, Gahz'rilla):
+--   the gong brings Gahz'rilla. It wants no thing in the bags: its lock (99) is the Larva Spewer's,
+--   struck open by hand, and the mallet is not needed since patch 3.0.8;
+--   the Executioner at the top of the stair carries the key (8444) of the five cages (lock 420), and
+--   one cage opened begins the fight on the stair: the trolls come up in waves, and we stay up there
+--   ("not too far down"). Nekrum and Sezz'ziz come last;
+--   then Weegli, one of the five set free, blows the End Door open when asked. Bly is not spoken
+--   to: he and his turn on those who ask him for his rod;
+--   Ukorz and Ruuzlu stand together behind that door.
+-- Left out: Zerillis, Sandarr Dunereaver and Dustwraith, who are rare.
+-- Five cages side by side with one lock, and any of them will do: from the right of them the way to the middle one leads
+-- through its neighbour's door. (Huldan's five, 30 Dec 2026, 01:07:34: that neighbour shut "across our way", the cage given
+-- up unasked, and the key in Soxnus's bag all the while.)
+local CAGES = { [141070] = true, [141071] = true, [141072] = true, [141073] = true, [141074] = true }
 M.instances.zf = {
-  without = { alliance = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla", horde = "the pyramid's captives, Nekrum and Sezz'ziz, Ukorz and Gahz'rilla" },   -- not written (next.lua)
+  cells = CAGES,   -- opened at their own stop, never doors in our way
+  -- "ends": his death ends the event, no boss comes and nobody blows the door (the published script; Ragdan's five, 30 Dec 2026).
+  beside = { [7604] = "ends", [7605] = true, [7606] = true, [7607] = true, [7608] = true },   -- the captives, out of their cages
   levels = { 42, 51 },
   name = "Zul'Farrak", map = 209,
+  -- By the client's Spell.dbc: the Lava Spout Totem (8265) burns for 65 within eight yards every three seconds, the Ward of
+  -- Zum'rah (11087, 11088) calls a skeleton every five. By the published creature data they have a twentieth and a tenth of
+  -- a common creature's health: a shot or two. A Servant of Antu'sul walks and bites, and is no planted thing.
+  mends = { [6017] = "burns us", [7785] = "calls the dead" },
+  planted = { [8156] = 0 },
   outside = { map = 1, door = { x = -6773.5, y = -2889.8, z = 15.1 }, meet = { x = -6796.5, y = -2890.8, z = 8.9 }, unchecked = true },
   exit = { x = 1190.4, y = 840.6, z = 13.4 },
   stops = {
@@ -400,6 +440,17 @@ M.instances.zf = {
     { boss = 8127, name = "Antu'sul", x = 1815.9, y = 670.4, z = 15.0 },
     { boss = 7271, name = "Witch Doctor Zum'rah", x = 1912.2, y = 1016.1, z = 11.6 },
     { boss = 7795, name = "Hydromancer Velratha", x = 1698.2, y = 1210.7, z = 9.4 },
+    { name = "the gong of Gahz'rilla", click = 141832, brings = 7273, x = 1650.9, y = 1171.9, z = 10.9 },
+    { boss = 7273, name = "Gahz'rilla", x = 1650.9, y = 1171.9, z = 10.9 },
+    { boss = 7274, name = "Sandfury Executioner", x = 1886.8, y = 1289.9, z = 46.0 },
+    { name = "a cage of the captives", click = 141073, opens = 141073, like = CAGES, x = 1886.8, y = 1289.9, z = 46.0 },
+    { boss = 7275, name = "Shadowpriest Sezz'ziz", comes = true, by = 7604, x = 1886.8, y = 1289.9, z = 46.0 },
+    { boss = 7796, name = "Nekrum Gutchewer", comes = true, by = 7604, x = 1886.8, y = 1289.9, z = 46.0 },
+    -- At the foot of the stair, 13 yards from where he stands when the waves are over (1878 1200). Not at 1877 1230: the
+    -- client has two floors there, and no way led on from it. (30 December 2026: Vixdan 03:56:33 and Jixdan 05:56:35, asked
+    -- from there, "30 yards off, no nearer after two approaches", the door shut; from 1880 1213, Jixdan 03:15:38, he went.)
+    { talk = 7607, opens = 146084, says = "door", name = "Weegli Blastfuse and the End Door", x = 1880.0, y = 1213.0, z = 9.2 },
+    { boss = 7267, name = "Chief Ukorz Sandscalp", x = 1727.5, y = 1017.4, z = 54.9 },
   },
 }
 
@@ -529,10 +580,7 @@ M.instances.gnomer = {
   not_foes = { [8035] = true },    -- Dark Iron Land Mine: stepped off, never the tank's; shot by those who shoot (mines.lua)
   lays = { [6212] = true },        -- Dark Iron Agent: a mine every fifteen seconds while it lives, so it dies first
   clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
-  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
-              -- Under the hill: reached from the surface only by the lift,
-              -- which the walking map lacks (Thrall, 2026-12-24 09:36).
-              cut_off = "the door is under the hill, its lift not on the walking map" },
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },   -- under the hill, by the lift (by_lift.lua)
   exit = { x = -312.2, y = -4.6, z = -148.7 },
   stops = {
     { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },
@@ -550,14 +598,24 @@ M.instances.gnomer = {
   },
 }
 
+local SHADOWFORGE_LOCK = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
+                           key = 11000, key_name = "the Shadowforge Key", pick = 250 }
 M.instances.brd = {
-  without = { alliance = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger", horde = "the Ring of Law, the Seven, Phalanx, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
+  without = { alliance = "the Ring of Law, Hurley, Ribbly and Plugger", horde = "the Ring of Law, Hurley, Ribbly and Plugger" },   -- not written (next.lua)
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
     -- Lock, 112 yards off: Lock.dbc 680 takes the Shadowforge Key or Lockpicking 250.
-    locks = { [157923] = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
-                           key = 11000, key_name = "the Shadowforge Key", pick = 250 } },
+    -- One use of it opens three doors (the lock's own script, smart_scripts.sql
+    -- 161460): the Giant Doors, the body behind them (161462) and the one on the
+    -- bridge (161516). The last two name no lock of their own.
+    locks = { [157923] = SHADOWFORGE_LOCK, [161462] = SHADOWFORGE_LOCK, [161516] = SHADOWFORGE_LOCK },
+    -- The Giant Doors are only the picture; what bars the way is the body behind
+    -- them, 161462. The lock turns all three over, and the picture's resting state
+    -- (it "starts open", its data 0) then reads as shut. (Maldan's five, 2026-12-28:
+    -- the lock turned at 13:28:30, 161462 open from then on, and two bosses and the
+    -- way to a third given up before the picture; the lock said "already open", 14:24:56.)
+    hollow = { [157923] = true },
     -- The Lyceum, before Magmus: Anvilrage Reservists stand again as fast as
     -- they fall (22:55, one wipe). A group does not clear it: it kills the two
     -- Shadowforge Flame Keepers (9956), each dropping a Shadowforge Torch
@@ -581,7 +639,20 @@ M.instances.brd = {
     { boss = 9016, name = "Bael'Gar", x = 702.4, y = 184.5, z = -72.0 },
     { boss = 9033, name = "General Angerforge", x = 652.4, y = 21.4, z = -60.0 },
     { boss = 8983, name = "Golem Lord Argelmach", x = 846.8, y = 16.3, z = -53.6 },
+    -- The bar's back door, the only way on (round_of_ale.lua). Six mugs by the guides; two to a
+    -- time and the quest by quest_template.sql 4295; the places from creature.sql.
+    { name = "a round for Private Rocknot", x = 891, y = -198, z = -43.6, opens = 170571,
+      ale = { item = 11325, need = 6, each = 2, quest = 4295, to = 9503, seller = { entry = 9499, x = 888, y = -180, z = -43.6 },
+              wait = { x = 870, y = -227, z = -43.6 } } },   -- Gardan stood there before the shut door, 28 December, 17:57
+    -- On the ramp behind it, out of sight of the guests and 18 yards from the next enemies' places.
+    { boss = 9502, name = "Phalanx", x = 880, y = -228.5, z = -44.8, behind = 170571, fight_at = { x = 880, y = -228.5, z = -44.8 } },
     { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
+    -- The Summoners' Tomb, across the only way to the Lyceum (challenge.lua). Doom'rel is counted for the
+    -- Seven; while the far door has not been seen open he is a friend and left in peace. Places from the
+    -- published tables (creature 9039, gameobject 170577, 169243).
+    { challenge = 9039, opens = 170577, name = "the challenge to the Seven", x = 1281.1, y = -282.2, z = -78.1 },
+    { boss = 9039, name = "Doom'rel", x = 1281.1, y = -282.2, z = -78.1, behind = 170577 },
+    { chest = 169243, name = "the Chest of The Seven", x = 1265.5, y = -284.4, z = -78.2 },
     { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 , encounter = "lyceum" },
     { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 , encounter = "lyceum" },
   },
@@ -601,6 +672,8 @@ M.instances.lbrs = {
   name = "Lower Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
+  planted = { [175124] = 0 },   -- Rookery Egg: a trap by its type, there from the beginning
+  hatched = { [10161] = true },   -- Rookery Whelp: out of those eggs, each breaks once
   stops = {
     { boss = 9196, name = "Highlord Omokk", x = -22.8, y = -300.7, z = 31.8 },
     { boss = 9236, name = "Shadow Hunter Vosh'gajin", x = -121.2, y = -482.2, z = 24.7 },
@@ -613,17 +686,26 @@ M.instances.lbrs = {
 }
 
 -- Blackrock Spire, upper part: the same door and map. The way up is shut
--- without the Seal of Ascension; Emberseer wakes at his altar's event and Rend
--- comes down after the gauntlet, so either may be given up. Left out:
+-- without the Seal of Ascension. Left out:
 -- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
 M.instances.ubrs = {
-  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
+  -- No `levels`: the Spires are the owner's; no party of ours falls back into them.
   name = "Upper Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
+  planted = { [175124] = 0 },   -- Rookery Egg: a trap by its type, there from the beginning
+  hatched = { [10161] = true },   -- Rookery Whelp: out of those eggs, each breaks once
   stops = {
+    -- He hangs in chains until the altar before him is used; one is enough by the
+    -- object's data. His seven Incarcerators come then, and he 67 seconds after them.
+    -- (Vendan's five by hand, 2026-12-27 22:52:01 to 22:53:51, nobody dead; without it
+    -- the leader waited beside him for "his round" and went on.)
+    { name = "Emberseer's altar", click = 175706, wakes = 9816, x = 144.4, y = -278.0, z = 91.6 },
     { boss = 9816, name = "Pyroguard Emberseer", x = 144.4, y = -258.0, z = 96.4 },
-    { boss = 10429, name = "Warchief Rend Blackhand", x = 159.3, y = -443.6, z = 122.1 },
+    -- He looks on from above until five waves are dead, then sends Gyth and comes
+    -- after him: held for on the arena's floor, where Vendan's five fought it
+    -- (2026-12-27 23:18:34 to 23:24:37, nobody dead). comes.lua
+    { boss = 10429, name = "Warchief Rend Blackhand", comes = true, x = 157.0, y = -436.0, z = 110.9 },
     { boss = 10430, name = "The Beast", x = 124.2, y = -563.8, z = 107.4 },
     { boss = 10363, name = "General Drakkisath", x = 36.5, y = -286.0, z = 111.0 },
   },
@@ -632,9 +714,9 @@ M.instances.ubrs = {
 -- Scholomance. The door is trigger 2567; the way out 2568. The door on the
 -- porch outside (174626) takes the Skeleton Key or Lockpicking 280. Darkmaster Gandling comes when the six
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
--- Blackwood (event), Marduk Blackpool and Vectus (not written).
+-- Blackwood (event).
 M.instances.scholo = {
-  without = { alliance = "Marduk Blackpool and Vectus", horde = "Marduk Blackpool and Vectus" },   -- not written (next.lua)
+  team = "raid",   -- opened by the owner to the raid team only (27 Dec), as both Spires, which have no levels here
   levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,
   outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
@@ -643,6 +725,12 @@ M.instances.scholo = {
     { boss = 10503, name = "Jandice Barov", x = 268.2, y = 73.6, z = 95.9 },
     { boss = 11622, name = "Rattlegore", x = 137.1, y = 171.7, z = 96.0 },
     { boss = 10508, name = "Ras Frostwhisper", x = -25.1, y = 141.3, z = 83.9 },
+    -- The Viewing Room, behind the door Rattlegore's key opens: they and their students are neutral until struck. The
+    -- students first, then Marduk, then Vectus (the player guide named in rouse.lua). Where they stand: our own
+    -- recording of 29 Dec 2026. The students' place is where the most of them are within sight.
+    { name = "the students of the Viewing Room", rouse = { 10475 }, x = 121.0, y = 92.0, z = 101.4 },
+    { boss = 10433, name = "Marduk Blackpool", rouse = { 10433, 10475 }, x = 150.4, y = 116.2, z = 104.7 },
+    { boss = 10432, name = "Vectus", rouse = { 10432, 10475 }, x = 143.5, y = 99.1, z = 104.6 },
     { boss = 10507, name = "The Ravenian", x = 103.3, y = -1.7, z = 75.2 },
     { boss = 10901, name = "Lorekeeper Polkelt", x = 274.9, y = 1.3, z = 85.3 },
     { boss = 10502, name = "Lady Illucia Barov", x = 266.0, y = 0.9, z = 75.3 },
@@ -883,10 +971,10 @@ M.instances.tombs = {
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", rest_trial = true, instance = "wc",
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", rest_at_once = true, one_wait_trial = true, instance = "wc",
     cleared = { "sfk", "smgy", "smlib", "smarm" },   -- before next.lua kept such a list
     but = { bfd = "Aku'mai and Old Serra'kis", gnomer = "Grubbis" } },   -- cleared, all but these; Razorfen Kraul was without Roogug
-  { "degdan", "degmir", "degzan", "degvar", "degbel", rest_trial = true, instance = "dm",
+  { "degdan", "degmir", "degzan", "degvar", "degbel", rest_at_once = true, one_wait_trial = true, instance = "dm",
     -- Razorfen Kraul: theirs was without Roogug; whole by the Horde's five on 2026-12-26, and once by either side counts.
     cleared = { "dm", "stocks", "smgy", "smlib", "smarm", "rfk" }, but = { gnomer = "Grubbis" } },
   -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
@@ -895,22 +983,24 @@ M.parties = {
   { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc", cleared = { "rfc", "wc", "wcd" } },
   { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc", cleared = { "wc", "wcd", "sfk" },
     but = { bfd = "Aku'mai and Old Serra'kis" } },
-  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", rest_trial = true, instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", rest_at_once = true, one_wait_trial = true, instance = "wc", cleared = { "wc", "wcd", "dm", "stocks" } },
   -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
   -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
-  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", rest_trial = true, instance = "ramps", cleared = { "ramps" } },
-  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", rest_trial = true, instance = "ramps", cleared = { "ramps" } },
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", rest_at_once = true, one_wait_trial = true, instance = "ramps", cleared = { "ramps" } },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", rest_at_once = true, one_wait_trial = true, instance = "ramps", cleared = { "ramps" } },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
-  -- name, where the class table says damage.
-  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd", raid = true },
-  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "strat", raid = true },
-  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd", raid = true },
-  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", raid = true, healer = "garmir" },
-  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "strat", raid = true },
-  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd", raid = true },
-  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat", raid = true },
-  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "strat", raid = true, healer = "paxmir" },
+  -- name, where the class table says damage. `one_wait_trial` since 28 Dec 2026 (one_wait.lua):
+  -- in 93 of their 99 standstills of ninety seconds and more from 27 Dec, 15:00, to 28 Dec,
+  -- 02:20, a patrol was waited for, in 77 by two or more of the rules, one after another.
+  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd", raid = true, one_wait_trial = true },
+  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "strat", raid = true, one_wait_trial = true },
+  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd", raid = true, one_wait_trial = true },
+  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", raid = true, one_wait_trial = true, healer = "garmir" },
+  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "strat", raid = true, one_wait_trial = true },
+  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd", raid = true, one_wait_trial = true },
+  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat", raid = true, one_wait_trial = true },
+  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "strat", raid = true, one_wait_trial = true, healer = "paxmir" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

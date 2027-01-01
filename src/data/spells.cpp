@@ -98,6 +98,7 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/Map.dbc", 3, &maps_);
   map(dir + "/Lock.dbc", 33, &locks_);
   map(dir + "/ItemExtendedCost.dbc", 16, &special_costs_);
+  map(dir + "/BankBagSlotPrices.dbc", 2, &bank_places_);
   map(dir + "/AreaTrigger.dbc", 10, &areas_);
   map(dir + "/FactionTemplate.dbc", 14, &factions_);
   map(dir + "/Talent.dbc", 19, &talents_);
@@ -110,7 +111,7 @@ SpellData::SpellData(const std::string& dir) {
 }
 
 SpellData::~SpellData() {
-  for (Table* t : {&maps_, &special_costs_, &spell_, &cast_times_, &ranges_, &radii_, &durations_, &locks_, &areas_, &factions_})
+  for (Table* t : {&maps_, &special_costs_, &bank_places_, &spell_, &cast_times_, &ranges_, &radii_, &durations_, &locks_, &areas_, &factions_})
     if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
 }
 
@@ -123,6 +124,12 @@ bool SpellData::special_cost(uint32_t id, SpecialCost* out) const {
   c.rating = u32_at(r, 14);
   *out = c;
   return true;
+}
+
+bool SpellData::bank_place_price(uint32_t nth, uint32_t* copper) const {
+  const uint8_t* r = bank_places_.records ? bank_places_.find(nth) : nullptr;
+  if (r) *copper = u32_at(r, 1);
+  return r != nullptr;
 }
 
 bool SpellData::find(uint32_t id, SpellInfo* out) const {
@@ -157,6 +164,11 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   s.level = u32_at(r, 39);
   s.dispel = u32_at(r, 2);
   s.mechanic = u32_at(r, 3);
+  // The aura states the spell asks for, from Spell.dbc columns 20-23 (0: none).
+  s.caster_aura_state = u32_at(r, 20);
+  s.target_aura_state = u32_at(r, 21);
+  s.caster_aura_state_not = u32_at(r, 22);
+  s.target_aura_state_not = u32_at(r, 23);
   s.school = u32_at(r, 225);
   s.prevention = u32_at(r, 214);
   s.gcd_ms = u32_at(r, 206);

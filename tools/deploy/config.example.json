@@ -1,0 +1,24 @@
+{
+  "_about": "Example config for tools/deploy/deploy.py. Copy this to a real file OUTSIDE the repository (or anywhere uncommitted), fill in the paths and lists for your realm, and pass it with --config. Every path may be absolute or relative to live_checkout. Nothing here is realm-specific; the committed copy holds placeholders only.",
+
+  "live_checkout": "/PATH/TO/THE/LIVE/CHECKOUT",
+  "wb": "build/wb",
+
+  "brains_prefix": "examples/brains/",
+  "check_suite": ["dev/brain-checks/run.sh", "examples/brains"],
+
+  "open_world_maps": [0, 1, 530, 571],
+
+  "roster_dir": "local",
+  "excluded_characters": ["REPLACE-ME-character-this-program-never-touches"],
+  "excluded_groups": ["REPLACE-ME-group-this-program-never-touches"],
+
+  "parallel": 6,
+  "reload_timeout": 20,
+  "error_threshold": 3,
+
+  "log": "local/ops/deploy.log",
+  "result": "local/ops/deploy-result.json",
+  "hold": "local/ops/HOLD",
+  "state": "local/ops/deploy-state.json"
+}

@@ -17,8 +17,26 @@ local function come_out(here, who, say, after)
   local r = memory.run
   if type(here) ~= "table" or type(here.stops) ~= "table" or type(r) ~= "table" then return false end
   r.unhealed = true   -- party.lua leaves by it
-  say(string.format("%s and our healer %s is still outside: no pull without it, we come out", after, who))
+  say(who and string.format("%s and our healer %s is still outside: no pull without it, we come out", after, who) or
+      after .. " and still nobody of ours is here: no pull alone, we come out")
   return true
+end
+
+-- In no group, and nobody of ours heard.
+local function alone(obs, party, me)
+  if #party <= 1 or #(obs.party or {}) > 0 then return false end
+  for _, name in ipairs(party) do
+    local h = name ~= me and type(memory.heard) == "table" and memory.heard[name]
+    if type(h) == "table" and type(h.time) == "number" and obs.time - h.time < 15 then return false end
+  end
+  return true
+end
+
+-- Coming out alone (come_out): nothing is pulled on that way either; what strikes us is fought. (Jixdan, Zul'Farrak,
+-- 30 December 2026, 13:19:30: "no pull alone, we come out", the door 24 yards off, and three pulled in the next look; dead at 13:19:57.)
+function M.slips(obs, party, me)
+  local r = memory.run
+  return type(r) == "table" and r.unhealed ~= nil and alone(obs, party, me)
 end
 
 -- Why the leader does not pull yet, or nil: the healer heard on another map
@@ -33,7 +51,17 @@ function M.lacks(obs, party, me, say, here)
       if h.map == obs.map then here_one = name else away = away or name end
     end
   end
-  if away and not here_one then why = away .. " elsewhere" end
+  -- After a restart nobody has been heard, and one who is not back says nothing. In no group and nobody heard: alone. And
+  -- the healer the five was given with, in the group but neither seen nor heard: elsewhere. (Jixdan, Zul'Farrak, 30 December
+  -- 2026: back inside at 12:58:16 in no group, a pull of three at 12:58:19, dead at 12:58:41; the groups came back one after
+  -- another, over most of an hour.)
+  local single = alone(obs, party, me)
+  local healer = party.healer
+  if type(healer) == "string" and healer ~= me and not here_one and not away then
+    for _, m in ipairs(obs.party or {}) do if string.lower(m.name or "") == healer and not m.in_view then away = healer end end
+  end
+  if single then why = "nobody with us" end
+  if not why and away and not here_one then why = away .. " elsewhere" end
   if not why and camp.aura(obs.guid, "Resurrection Sickness") then why = "tank sick" end
   if not why and here_one then
     for _, m in ipairs(obs.party or {}) do
@@ -51,6 +79,7 @@ function M.lacks(obs, party, me, say, here)
   if not w.over then
     w.over = true
     if away and not here_one and come_out(here, away, function(t) say(obs, t) end, "ten minutes") then return away .. " elsewhere" end
+    if single and come_out(here, nil, function(t) say(obs, t) end, "ten minutes") then return why end
     say(obs, string.format("ten minutes and still %s: on as we are", why))
   end
   return nil
@@ -182,6 +211,14 @@ end
 local PERIODIC = 3        -- the aura that does damage by the tick
 local EATS = 0.08         -- of our health, still to come: worth the wait
 local POISON = 40         -- seconds
+-- How often it strikes while we would wait: what comes after the wait no waiting spares us. Three
+-- seconds between two where nobody tells it, as before. (Maldan, the Lower Spire, 28 Dec 2026,
+-- 01:57:11: Curse of the Firebrand, one strike a minute, "about 49022 damage still to come".)
+local function strikes(a, f, i)
+  local every = include("field").every(a.spell, f, i)
+  if not every then return a.remaining / 3 end
+  return math.floor(math.min(a.remaining, POISON) / every)
+end
 function M.poisoned(obs, say)
   if obs.in_combat or type(obs.guid) ~= "string" then memory.poison_wait = nil return nil end
   local due, name = 0, nil
@@ -190,7 +227,7 @@ function M.poisoned(obs, say)
       local f = wb.spell(a.spell)
       for i, kind in ipairs(type(f) == "table" and type(f.auras) == "table" and f.auras or {}) do
         local hit = kind == PERIODIC and type(f.points) == "table" and tonumber(f.points[i]) or 0
-        if hit > 0 then due, name = due + hit * math.max(1, a.stacks or 1) * a.remaining / 3, name or f.name end
+        if hit > 0 then due, name = due + hit * math.max(1, a.stacks or 1) * strikes(a, f, i), name or f.name end
       end
     end
   end

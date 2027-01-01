@@ -9,6 +9,30 @@ const sideColor = { alliance: 'var(--s1)', horde: 'var(--s8)' };
 async function get(name) { const r = await fetch('data/' + name + '.json?t=' + Math.floor(Date.now() / 15000), { cache: 'no-store' }); if (!r.ok) throw new Error(name + ' ' + r.status); return r.json(); }
 function range() { if (State.range) return State.range; const now = (State.live ? State.live.generated : Date.now() / 1000), sp = PRESETS[State.preset]; return sp ? [now - sp, now] : null; }
 function card(title, note, cls) { const body = h('div', { class: 'body' }), c = h('div', { class: 'card ' + (cls || '') }, h('h3', {}, title), note ? h('p', { class: 'note' }, note) : null, body); c.body = body; c.src = t => { c.querySelector('.src') ? c.querySelector('.src').textContent = t : c.append(h('div', { class: 'src' }, t)); }; return c; }
+// Whose number it is: the whole realm (every machine's characters together), each machine for itself, or something else.
+const SCOPE = { all: 'All machines together', each: 'Machine by machine' };
+function scoped(c, k) { c.querySelector('h3').append(' ', h('span', { class: 'badge scope' }, SCOPE[k] || k)); return c; }
+const mainOf = L => (L.machines || []).find(m => m.main) || (L.machines || [])[0] || { name: 'the main machine' };
+const gb = mb => (mb / 1024).toFixed(1) + ' GB';
+// One block: the total, or one machine. Costs per character divide the programs of some characters by just those characters.
+function block(title, badge, does, rows, cls) { return h('div', { class: 'machine ' + (cls || '') }, h('h4', {}, title, ' ', badge), h('p', { class: 'note' }, does), h('dl', {}, ...rows.filter(r => r[1] != null).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))); }
+function costs(c) { return [['Processor, characters\' programs', c.cpu == null ? null : c.cpu.toFixed(1) + (c.threads ? ' of ' + c.threads + ' threads' : ' threads')],
+  ['Memory, characters\' programs', c.mem_mb == null ? null : gb(c.mem_mb)],
+  ['Processor per 100 characters', c.cpu == null || !c.chars ? null : (c.cpu / c.chars * 100).toFixed(2) + ' threads'], ['Memory per character', c.mem_mb == null || !c.chars ? null : (c.mem_mb / c.chars).toFixed(0) + ' MB']]; }
+function machineBlocks(L) { const P = L.players || {}, MM = L.machines || [], off = MM.filter(m => !m.seen);
+  return [block('All machines', h('span', { class: 'badge scope' }, 'total'), MM.filter(m => m.chars).length + ' of ' + MM.length + ' machines play characters' + (off.length ? '; not seen now, and not in this total: ' + off.map(m => m.name).join(', ') : '') + '.', [['Characters', Fmt.full(L.online)]].concat(costs(P)), 'total')]
+    .concat(MM.map(m => m.seen ? block(m.name, h('span', { class: 'badge good' }, 'seen'), m.does, [['Characters', Fmt.full(m.chars) + (m.lives > m.chars ? ' of ' + Fmt.full(m.lives) + ' who live there' : '')]].concat(m.chars ? costs(m) : [], [
+        ['Whole machine, threads with work', m.busy == null ? (m.chars ? null : 'not measured') : m.busy.toFixed(1) + (m.threads ? ' of ' + m.threads : '')],
+        ['Realm server on it', m.main && L.srv_cpu != null ? L.srv_cpu.toFixed(1) + ' threads, ' + (L.srv_mem_mb == null ? '–' : gb(L.srv_mem_mb)) : null],
+        ['Characters whose log is read', m.logs == null || !m.chars ? null : Fmt.full(m.logs) + ' of ' + Fmt.full(m.chars)]]))
+      : block(m.name, h('span', { class: 'badge' }, 'not seen since ' + Fmt.dt(m.at)), m.does, [['Characters', m.lives ? Fmt.full(m.lives) + ' lived there when it was last seen. They are not lost: they are away until it is back, or play on from another machine and are counted there.' : 'none lived there']], 'off'))); }
+function notCounted(L) { const miss = (L.machines || []).filter(m => m.seen && m.logs != null && m.chars && m.logs < m.chars * .98).map(m => Fmt.full(m.chars - m.logs) + ' on ' + m.name);
+  return 'Characters, levels, places, fights, travel, damage and healing, and the measured matches come from one reading of everybody, on every machine. Quests, levels gained, deaths, experience, how they spend their time, the economy, dungeon and raid runs, and who won a match come from the characters\' logs. '
+    + (miss.length ? 'No log line of the last half hour was read here from ' + miss.join(' and ') + ': what those characters do is missing from these counts.' : (L.machines || []).some(m => m.logs != null) ? 'The logs of all machines are being read.' : '')
+    + ' While a machine cannot be seen, what its characters write is missing until its log arrives.'; }
+// The numbered lines on a chart, told below it.
+function markNote(c, marks, r) { let e = c.querySelector('ol.marks'); if (e) e.remove(); const M = marks.filter(m => !r || (m.t >= r[0] && m.t <= r[1])); if (!M.length) return;
+  c.body.after(h('ol', { class: 'marks' }, ...M.map(m => h('li', { value: m.n }, h('time', {}, Fmt.dt(m.t)), m.text)))); }
 function chips(opts, cur, on) { const w = h('span', { class: 'chips' }); for (const [k, t] of opts) w.append(h('button', { class: 'chip' + (k === cur ? ' on' : ''), type: 'button', onclick: () => on(k) }, t)); return w; }
 function tile(label, id) { return h('div', { class: 'tile' }, h('b', { id: 't-' + id }, '–'), h('span', {}, label), h('em', { id: 'te-' + id }, '')); }
 function setTile(id, v, extra) { const e = $('t-' + id); if (e) { e.textContent = v; e.parentNode.hidden = (v == null || v === '–'); } const x = $('te-' + id); if (x) x.textContent = extra || ''; }
@@ -27,14 +51,14 @@ const Sections = [
   { id: 'realm', title: 'Realm', needs: ['history'], mapMode: 'level', build(sec) {
       const strip = h('div', { class: 'strip' }, h('div', { class: 'eyebrow' }, 'Happening now'), h('ul', { class: 'ticker', id: 'ticker' }));
       sec.querySelector('.hero').append(strip);
-      sec.append(h('div', { class: 'tiles' }, tile('processor cores, all players', 'cpu'), tile('processor cores, realm server', 'scpu'), tile('memory, all players', 'mem'), tile('memory, realm server', 'smem'), tile('in a fight right now', 'combat'), tile('quests handed in, last hour', 'hq')));
+      sec.append(h('div', { class: 'tiles' }, tile('processor threads, all characters on all machines', 'cpu'), tile('processor threads, realm server alone', 'scpu'), tile('memory, all characters on all machines', 'mem'), tile('memory, realm server alone', 'smem'), tile('in a fight right now, whole realm', 'combat'), tile('quests handed in, last hour, whole realm', 'hq')));
       const g = h('div', { class: 'grid' }); sec.append(g);
-      this.c = { map: card('Where they are, right now', '', 'w12'), online: card('Characters in the world', 'One reading of every character each minute.', 'w12'),
-        cpu: card('Processor', 'Cores in use: all player processes together, and the realm server. The machine has 64 threads.'), mem: card('Memory', 'Resident memory in GB: all player processes together, and the realm server.'),
+      this.c = { machines: card('The machines', 'What each computer does for the realm, at the last reading. What a character costs depends on the machine and on what its characters are doing.', 'w12'), map: card('Where they are, right now', '', 'w12'), online: card('Characters in the world', 'Everybody on every machine, read once a minute; and how many each machine plays.', 'w12'),
+        cpu: card('Processor', 'Threads in use by the characters\' programs, all machines together and each by itself, and by the realm server.'), mem: card('Memory', 'Resident memory in GB of the characters\' programs, all machines together and each by itself, and of the realm server.'),
         busy: card('Fighting and dead', 'Characters in combat and characters dead at each reading.'),
         level: card('By level', 'Characters at each level, now.', 'w8'), kind: card('What they are doing', 'By the kind of scene each is in, now.', 'w4'),
         cls: card('By class', '', 'w4'), race: card('By race', 'Blue is Alliance, red is Horde.', 'w4'), side: card('By side and place', 'Characters per continent or instance, now.', 'w4') };
-      for (const k in this.c) g.append(this.c[k]);
+      for (const k in this.c) g.append(scoped(this.c[k], ['machines', 'cpu', 'mem', 'online'].includes(k) ? 'each' : 'all'));
       this.c.map.body.append(h('div', { id: 'map-tools', class: 'maptools' }), h('canvas', { class: 'map big', id: 'realm-map' }));
     },
     drawMap() { const L = State.live; if (!L) return; const me = this;
@@ -46,10 +70,13 @@ const Sections = [
       this.c.map.src(srcLine('wb discover positions', L.at)); },
     live(L) {
       $('hero-n').textContent = L.online.toLocaleString('en');
-      setTile('cpu', L.cpu == null ? null : L.cpu.toFixed(1), L.procs + ' processes, of 64 threads'); setTile('scpu', L.srv_cpu == null ? null : L.srv_cpu.toFixed(1), 'one process for the whole world');
-      setTile('mem', (L.mem_mb / 1024).toFixed(1) + ' GB'); setTile('smem', L.srv_mem_mb == null ? null : (L.srv_mem_mb / 1024).toFixed(1) + ' GB');
-      
-      setTile('combat', Fmt.full(L.in_combat), L.dead + ' dead at this moment'); setTile('hq', Fmt.full(L.hour.quests), Fmt.full(L.hour.levelups) + ' levels gained, ' + Fmt.full(L.hour.deaths) + ' deaths');
+      const P = L.players || {}, MM = L.machines || [], own = MM.filter(m => m.chars), main = mainOf(L).name, parts = (k, f) => own.every(m => m[k] != null) ? own.map(m => m.name + ' ' + f(m[k])).join(', ') : '';
+      if (own.length) $('where').textContent = (own.length > 1 ? own.length + ' computers play them: ' : 'One computer plays them: ') + own.map(m => m.name + ' ' + Fmt.full(m.chars)).join(', ') + '. The realm server runs on ' + main + '.';
+      setTile('cpu', P.cpu == null ? null : P.cpu.toFixed(1), parts('cpu', v => v.toFixed(1))); setTile('scpu', L.srv_cpu == null ? null : L.srv_cpu.toFixed(1), 'on ' + main + ', one program for the whole world');
+      setTile('mem', P.mem_mb == null ? null : gb(P.mem_mb), parts('mem_mb', gb)); setTile('smem', L.srv_mem_mb == null ? null : gb(L.srv_mem_mb), 'on ' + main);
+      this.c.machines.body.replaceChildren(h('div', { class: 'machines' }, ...machineBlocks(L)), h('p', { class: 'note' }, h('b', {}, 'What is counted. '), notCounted(L)));
+      this.c.machines.src(srcLine('each machine\'s own reading, once a minute. "Threads with work" is everything that runs on a machine, whatever it is for', L.at));
+      setTile('combat', Fmt.full(L.in_combat), L.dead + ' dead at this moment'); setTile('hq', Fmt.full(L.hour.quests), Fmt.full(L.hour.levelups) + ' levels gained, ' + Fmt.full(L.hour.deaths) + ' deaths, from the logs');
       const lv = []; for (let i = 1; i <= 80; i++) lv.push({ label: String(i), value: L.levels[i] || 0 });
       barChart(this.c.level.body, { items: lv, unit: 'characters', category: 'Level', labelPrefix: 'Level ', height: 200 }); this.c.level.src(srcLine('wb discover', L.at));
       const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n || 20);
@@ -67,12 +94,17 @@ const Sections = [
     },
     draw(D) {
       const S = D.history.samples, r = range();
-      timeChart(this.c.online.body, { series: [{ name: 'Characters', color: 'var(--s1)', data: S.map(p => [p[0], p[1]]) }], range: r, onZoom: zoom, height: 260 });
+      const marks = (D.history.marks || []).map((m, i) => ({ t: m[0], text: m[1], n: i + 1 })), MS = Object.entries(D.history.machines || {}), hue = ['var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)', 'var(--s8)'];
+      // a machine keeps its colour on every chart; the total is always the first
+      const lines = (name, total, k, f, server) => [{ name, color: 'var(--s1)', data: total }].concat(MS.map(([n, v], i) => ({ name: n, color: hue[i % hue.length], data: v.map(p => [p[0], p[k] == null ? null : f(p[k])]) })), server ? [{ name: 'Realm server', color: 'var(--s2)', data: server }] : []);
+      const same = v => v, g = v => v / 1024;
+      timeChart(this.c.online.body, { series: lines('All machines', S.map(p => [p[0], p[1]]), 1, same), range: r, onZoom: zoom, height: 260, marks });
       this.c.online.src(srcLine('wb discover each minute; before 24 Dec 15:25, the old page\'s five-minute history', D.history.generated));
-      timeChart(this.c.cpu.body, { series: [{ name: 'All players', color: 'var(--s1)', data: S.filter(p => p[3] != null).map(p => [p[0], p[2]]) }, { name: 'Realm server', color: 'var(--s2)', data: S.map(p => [p[0], p[8]]) }], range: r, onZoom: zoom, fmt: v => v.toFixed(0), tipFmt: v => v.toFixed(1) });
-      timeChart(this.c.mem.body, { series: [{ name: 'All players', color: 'var(--s1)', data: S.map(p => [p[0], p[3] == null ? null : p[3] / 1024]) }, { name: 'Realm server', color: 'var(--s2)', data: S.map(p => [p[0], p[9] == null ? null : p[9] / 1024]) }], range: r, onZoom: zoom, fmt: v => v.toFixed(0), tipFmt: v => v.toFixed(1) });
+      timeChart(this.c.cpu.body, { series: lines('All machines', S.filter(p => p[3] != null).map(p => [p[0], p[10]]), 2, same, S.map(p => [p[0], p[8]])), range: r, onZoom: zoom, fmt: v => v.toFixed(0), tipFmt: v => v.toFixed(1), marks });
+      timeChart(this.c.mem.body, { series: lines('All machines', S.map(p => [p[0], p[11] == null ? null : g(p[11])]), 3, g, S.map(p => [p[0], p[9] == null ? null : g(p[9])])), range: r, onZoom: zoom, fmt: v => v.toFixed(0), tipFmt: v => v.toFixed(1), marks });
+      for (const k of ['online', 'cpu', 'mem']) markNote(this.c[k], marks, r);
       timeChart(this.c.busy.body, { series: [{ name: 'In a fight', color: 'var(--s2)', data: S.map(p => [p[0], p[6]]) }, { name: 'Dead', color: 'var(--s8)', data: S.map(p => [p[0], p[7]]) }], range: r, onZoom: zoom });
-      this.c.cpu.src(srcLine('process accounting of the player processes, each minute, from 24 Dec 15:26; the realm server from its container\'s own counter'));
+      this.c.cpu.src(srcLine('each machine\'s process accounting of its characters\' programs, once a minute, from 24 Dec 15:26; the realm server from its container\'s own counter'));
     } },
 
   { id: 'economy', title: 'Economy', needs: ['economy'], sub: 'Some characters are artisans: they gather herbs and ore, brew and sew, and other characters order from them, pay in copper and wait for the post. Nobody tells a buyer to buy or a seller to sell. The experiment is days old and small; the numbers are what happened, not a forecast.',
@@ -144,11 +176,14 @@ const Sections = [
         this.c.over.src(srcLine('"run N start" and "run N end" in the party leaders\' logs', d.generated)); }
       dataTable(this.c.boss.body, [{ k: 'dungeon', t: 'Dungeon' }, { k: 'boss', t: 'Boss' }, { k: 'kills', t: 'Kills', n: 1 }, { k: 'grps', t: 'By', f: v => v.map(g => G[g] || g).join(', '), w: 1 }, { k: 'pull_median', t: 'Killing pull, median', n: 1, f: sec }, { k: 'pull_best', t: 'Shortest', n: 1, f: sec }, { k: 'into_median', t: 'Into the run, median', n: 1, f: v => Fmt.dur(v) }, { k: 'deaths', t: 'Deaths in killing pulls', n: 1 }, { k: 'first', t: 'First kill', f: v => Fmt.dt(v) }], d.bosses || []);
       this.c.boss.src(srcLine('"boss down" and "fight N over" in the party leaders\' logs; a kill whose pull has no "fight over" line counts as a kill but has no pull time', d.generated));
-      const rows = d.runs.filter(r => r.instance && (r.fights.length || r.end)).map(r => { const s = r.stats || {}, f = r.fights; const gaps = []; for (let i = 1; i < f.length; i++) gaps.push(f[i][0] - (f[i - 1][0] + f[i - 1][1]));
-        return { r, party: G[r.grp] || r.grp, instance: r.instance || '–', start: r.start, time: r.end && !r.by_hand ? (s.seconds || r.end - r.start) : null, state: r.end ? 'ended' : 'running', bosses: r.bosses.length, deaths: s.deaths != null ? s.deaths : r.dead, wipes: s.wipes, pulls: s.pulls != null ? s.pulls : f.length, gap: s.gap != null ? s.gap : (gaps.length ? gaps.sort((a, b) => a - b)[gaps.length >> 1] : null), fight: f.length ? f.reduce((a, x) => a + x[1], 0) / f.length : null }; }).reverse();
+      const rows = d.runs.filter(r => r.instance && (r.pulls || r.end)).map(r => { const s = r.stats || {};
+        return { r, party: G[r.grp] || r.grp, instance: r.instance || '–', start: r.start, time: r.end && !r.by_hand ? (s.seconds || r.end - r.start) : null, state: r.end ? 'ended' : 'running', bosses: r.bosses.length, deaths: s.deaths != null ? s.deaths : r.dead, wipes: s.wipes, pulls: s.pulls != null ? s.pulls : r.pulls, gap: s.gap != null ? s.gap : r.gap, fight: r.pull }; }).reverse();
       { const seen = {}; for (const x of rows.slice().sort((p, q) => q.start - p.start)) { const k = x.r.grp + x.r.leader; if (x.state === 'running' && seen[k]) x.state = 'left'; seen[k] = 1; } }
-      const pick = row => { const r = row.r; this.c.detail.querySelector('h3').textContent = row.party + ' · ' + row.instance + ' · ' + Fmt.dt(r.start);
-        barChart(this.c.detail.body, { items: r.fights.map((f, i) => ({ label: String(i + 1), value: f[1], color: r.bosses.some(b => b[0] >= f[0] - 2 && b[0] <= f[0] + f[1] + 5) ? 'var(--s2)' : 'var(--s1)' })), unit: 'seconds', category: 'Pull', labelPrefix: 'Pull ', height: 170 });
+      // The pulls of a run are in one file for its day, read when a run of that day is first picked.
+      const days = this.days = this.days || {}, pulls = async r => { if (!r.day) return []; days[r.day] = days[r.day] || fetch('data/pulls/' + r.day + '.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : {}).catch(() => ({})); return (await days[r.day])[r.grp + '|' + (r.leader || '') + '|' + r.start] || []; };
+      const pick = async row => { const r = row.r; this.picked = r; this.c.detail.querySelector('h3').textContent = row.party + ' · ' + row.instance + ' · ' + Fmt.dt(r.start);
+        const fights = await pulls(r); if (this.picked !== r) return;
+        barChart(this.c.detail.body, { items: fights.map((f, i) => ({ label: String(i + 1), value: f[1], color: r.bosses.some(b => b[0] >= f[0] - 2 && b[0] <= f[0] + f[1] + 5) ? 'var(--s2)' : 'var(--s1)' })), unit: 'seconds', category: 'Pull', labelPrefix: 'Pull ', height: 170 });
         this.c.detail.body.prepend(legend([{ name: 'Pull', color: 'var(--s1)' }, { name: 'Pull that ended with a boss down', color: 'var(--s2)' }], true));
         this.c.detail.body.append(h('p', { class: 'note' }, r.bosses.length ? 'Bosses: ' + r.bosses.map(b => b[1] + ' ' + Fmt.hm(b[0])).join(' · ') : 'No boss down in this run.')); };
       dataTable(this.c.runs.body, [{ k: 'start', t: 'Started', f: v => Fmt.dt(v) }, { k: 'party', t: 'Party' }, { k: 'instance', t: 'Dungeon' }, { k: 'state', t: 'State', f: v => h('span', { class: 'badge' + (v === 'running' ? ' live' : '') }, v) }, { k: 'time', t: 'Run time', n: 1, f: v => Fmt.dur(v) }, { k: 'bosses', t: 'Bosses', n: 1 }, { k: 'deaths', t: 'Deaths', n: 1 }, { k: 'wipes', t: 'Wipes', n: 1 }, { k: 'pulls', t: 'Pulls', n: 1 }, { k: 'gap', t: 'Between pulls', n: 1, f: v => v == null ? '–' : Math.round(v) + ' s' }, { k: 'fight', t: 'Mean pull', n: 1, f: v => v == null ? '–' : v.toFixed(0) + ' s' }], rows, { onPick: pick, sort: 'start' });
@@ -227,7 +262,7 @@ const Sections = [
         this.c.rally.src(srcLine('"rally: outcome" lines' + (n ? '; in this time range ' + Fmt.full(n) + ' calls, the caller lived in ' + Math.round(100 * lived / n) + '%, a helper arrived in ' + Math.round(100 * arr / n) + '%' : ''), W.generated)); }
       dotMap($('death-map'), W.death_points, { one: cssVar('--s8'), alpha: .35, r: 1.8 }); } },
 
-  { id: 'nets', title: 'Neural nets', needs: ['nets'], sub: 'A neural net is being trained to play like the hand-written Lua policies, and then better. Every test is shown as it came out, including the ones that showed nothing.',
+  { id: 'nets', title: 'Neural nets', scope: 'Test groups only', needs: ['nets'], sub: 'A neural net is being trained to play like the hand-written Lua policies, and then better. Every test is shown as it came out, including the ones that showed nothing.',
     build(sec) { const g = h('div', { class: 'grid' }); sec.append(g); this.c = { what: card('What is compared', '', 'w12'), rng: card('Advised characters against Lua', 'Each dot is one test window; the line is the range the true difference could lie in. A line that crosses zero means no difference was shown.', 'w12'), win: card('Every test window', 'As measured, whatever the result.', 'w12'), agr: card('How closely each model copies Lua', 'Share of moments where the model picks the same spell as Lua, on matches it was not trained on.', 'w12'), mod: card('Models', '', 'w12') }; for (const k in this.c) g.append(this.c[k]); },
     draw(D) { const N = D.nets;
       if (!N || !N.windows) { for (const k in this.c) this.c[k].hidden = k !== 'what'; this.c.what.body.replaceChildren(h('p', { class: 'note' }, 'The results file is not published yet.')); return; }
@@ -277,7 +312,7 @@ function init() {
   const main = $('main'), nav = $('nav');
   for (const S of Sections) {
     let sec = $(S.id); if (!sec) { sec = h('section', { id: S.id }); main.append(sec); }
-    if (S.id !== 'realm') sec.append(h('h2', {}, S.title), S.sub ? h('p', { class: 'sub' }, S.sub) : null);
+    if (S.id !== 'realm') sec.append(h('h2', {}, S.title, ' ', h('span', { class: 'badge scope' }, S.scope || SCOPE.all)), S.sub ? h('p', { class: 'sub' }, S.sub) : null);
     S.build(sec); nav.append(h('a', { href: '#' + S.id, id: 'n-' + S.id }, S.title));
   }
   const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { const S = Sections.find(x => x.id === e.target.id); if (S && !State.loaded[S.id]) load(S); for (const a of nav.children) a.classList.toggle('on', a.id === 'n-' + e.target.id); } }, { rootMargin: '-20% 0px -60% 0px' });

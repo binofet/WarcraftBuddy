@@ -83,6 +83,19 @@ struct CastEvent {
   uint32_t cast_time_ms = 0;  // started only.
 };
 
+// A totem that stands: the slot the server gave it, the spell that placed it, and when its
+// duration runs out (0: the server named no end). World::totems fills left_s, and says whether
+// the server has shown us the totem's object (placed) and where it stands (x, y, z).
+struct StandingTotem {
+  uint8_t slot = 0;
+  uint64_t guid = 0;
+  uint32_t spell = 0;
+  uint64_t until_ms = 0;
+  double left_s = -1;
+  bool placed = false;
+  float x = 0, y = 0, z = 0;
+};
+
 struct Entity {
   uint64_t guid = 0;
   ObjectType type = ObjectType::object;
@@ -96,10 +109,13 @@ struct Entity {
   uint32_t move_flags = 0;
   uint64_t transport = 0;
   Vec3 transport_offset;          // Where it stands on that transport.
+  float transport_orientation = 0;
   // A scheduled transport's clock: milliseconds into its run when the server
   // described it to us, and when (our clock) that was.
   uint32_t path_progress = 0;
   uint64_t path_progress_ms = 0;
+  uint32_t vehicle = 0;           // The kind of vehicle it is; 0: none.
+  uint64_t rotation = 0;          // A game object's, packed as on the wire.
   std::array<float, kSpeedCount> speeds{};
   Spline spline;
 
@@ -108,6 +124,11 @@ struct Entity {
   uint32_t casting_spell = 0;
   uint8_t casting_wire_id = 0;
   uint64_t casting_until_ms = 0;
+  // A channel the server announced (MSG_CHANNEL_START) and has not ended.
+  // channeling_until_ms 0 with a channeling_spell: no end was given, the
+  // channel runs on. No channeling_spell: nothing heard of.
+  uint32_t channeling_spell = 0;
+  uint64_t channeling_until_ms = 0;
 
   const Aura* aura(uint32_t spell) const {
     for (const Aura& a : auras)
@@ -178,6 +199,15 @@ class World {
   bool apply_player_move(ByteView body, uint64_t now_ms, bool landed = false);
   // SMSG_MONSTER_MOVE.
   bool apply_monster_move(ByteView body, uint64_t now_ms);
+  // What follows the names in it and in SMSG_MONSTER_MOVE_TRANSPORT. No path: a stop.
+  struct MonsterMove {
+    Vec3 from;
+    uint8_t kind = 0;
+    float final_angle = 0;
+    bool has_final_angle = false;
+    Spline spline;
+  };
+  static bool read_monster_move(Reader& r, uint64_t now_ms, MonsterMove* move);
   // SMSG_AURA_UPDATE (one slot) and SMSG_AURA_UPDATE_ALL (every slot).
   bool apply_auras(ByteView body, bool all, uint64_t now_ms);
   // SMSG_ATTACKERSTATEUPDATE, SMSG_SPELLNONMELEEDAMAGELOG, SMSG_SPELLHEALLOG.
@@ -200,6 +230,23 @@ class World {
   // it is this very cast; an instant spell or a rejected second press leaves
   // the cast already underway alone.
   void end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launched, uint64_t now_ms);
+  // A unit began channeling: the spell, and the milliseconds it runs for
+  // (0xffffffff: the server gave no end, the channel runs on).
+  void begin_channel(uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms);
+  // MSG_CHANNEL_UPDATE: time 0 ends the channel; a larger number is the
+  // milliseconds it has left and moves the end.
+  void channel_update(uint64_t guid, uint32_t time_ms, uint64_t now_ms);
+  // What wb.channeling answers for a unit: the spell it channels and the
+  // seconds it has left (-1 when no end is known). Spell 0: channeling nothing.
+  void channeling(uint64_t guid, uint64_t now_ms, uint32_t* spell, double* left_s) const;
+  // SMSG_TOTEM_CREATED: a totem stands in `slot` for the duration the server named
+  // (0xffffffff: it named no end). A new totem in the same slot replaces the one that was.
+  // The server sends this only for our own totems, so every one of them is ours.
+  void begin_totem(uint8_t slot, uint64_t guid, uint32_t spell, uint32_t duration_ms, uint64_t now_ms);
+  // The totems still standing, with the seconds each has left. A totem whose guid receives a
+  // destroy packet leaves the list; the server uses the one packet for a death and for an object
+  // leaving our sight, so one that walked out of sight leaves too, until the server says it stands.
+  std::vector<StandingTotem> totems(uint64_t now_ms) const;
   // The most recent combat lines, oldest first.
   const std::vector<CombatEvent>& combat_log() const { return combat_; }
   const std::vector<CastEvent>& cast_log() const { return casts_; }   // Started and launched, the last few hundred.
@@ -232,6 +279,7 @@ class World {
   std::vector<uint16_t> changed_;  // Scratch, reused across updates.
   std::vector<CombatEvent> combat_;
   std::vector<CastEvent> casts_;
+  std::vector<StandingTotem> totems_;   // Our standing totems, one entry per slot.
   Bytes inflated_;                 // Scratch, reused across packets.
   WorldListener* listener_ = nullptr;
   Stats stats_;

@@ -57,8 +57,9 @@ class ActionSink {
     return unsupported(why);
   }
   // The bank: open it at this banker; put in a stack we hold; take out a stack that lies there. The errand's id, or 0 and why.
-  enum class Bank : uint8_t { open, deposit, withdraw };
-  virtual uint64_t bank(Bank /*what*/, uint64_t /*guid*/, std::string* why = nullptr) { return unsupported(why); }
+  // Or buy one more place for a bag there (no guid); hang a bag we have into such a place (slot 67-73, -1 the first without one).
+  enum class Bank : uint8_t { open, deposit, withdraw, buy_place, hang_bag };
+  virtual uint64_t bank(Bank /*what*/, uint64_t /*guid*/, int /*slot*/, std::string* why = nullptr) { return unsupported(why); }
 
  private:
   static uint64_t unsupported(std::string* why) {
@@ -163,9 +164,16 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<std::vector<TransportView>()> transports;
-  std::function<std::string(uint64_t, const Vec3*)> board;   // Empty when aboard; else why not.
-  std::function<std::string(const Vec3*)> alight;            // Empty when off; else why not.
+  // Each answers empty when done or begun, else why not. The spots are in the transport's own frame.
+  std::function<std::string(uint64_t, const std::vector<Vec3>&)> board;        // Stand at the first, walk to the others.
+  std::function<std::string(const Vec3*, const std::vector<Vec3>&)> alight;    // Walk by these, then step off to that place.
+  std::function<std::string(const std::vector<Vec3>&)> deck_walk;
+  std::function<bool(Vec3* at, bool* walking)> deck;                           // Where we stand on it; false when not aboard.
+  std::function<bool(uint64_t, const Vec3& world, Vec3* out)> deck_offset;     // A place in the world as the transport's frame has it now.
   std::function<uint64_t()> riding;
+  std::function<uint64_t(int* seat)> vehicle;             // Whose vehicle we sit on; 0: none.
+  std::function<std::string(uint64_t)> board_player;      // Asked for; empty when sent, else why not.
+  std::function<std::string()> leave_vehicle;
   // Our own bobber in the water: its guid (0: none), where it is, and how long ago the fish bit (-1: not yet).
   std::function<uint64_t(Vec3*, int64_t*)> bobber;
   // What matters beyond the unit slots of the observation, nearest first: living hostile creatures, creatures in a
@@ -190,7 +198,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // slot, 3 accept, 4 cancel, 5 `arg` copper on our side, 6 show the held item `arg` in the slot
   // that is not traded; false when it does not apply or was not sent.
   std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
-  std::function<std::vector<brain::ObsItem>(uint32_t* free_slots)> bank_items;   // What lies in the bank, never part of the above.
+  // The bank's empty places, how many places for a bag are bought (7 at most), and what the next costs; next_price 0: none left, or unknown.
+  struct BankRoom { uint32_t free_slots = 0, bag_places = 0, next_price = 0; };
+  std::function<std::vector<brain::ObsItem>(BankRoom*)> bank_items;   // What lies in the bank, never part of the above.
   std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
   std::function<bool(int, uint64_t)> trade_do;
   // trade_side(side, out): what side 0 (ours) or 1 (theirs) shows in the open
@@ -212,7 +222,15 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<void(const std::vector<std::array<float, 3>>&)> avoid;   // x, y, radius: routes go round these.
   // From a point (nullptr: from where we stand) to a goal on this map.
   std::function<bool(const Vec3* from, const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
-  std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
+  // The spell that unit is channelling and the seconds it has left (-1 when no
+  // end is known), or 0 when it channels nothing.
+  std::function<uint32_t(uint64_t, double*)> channel;
+  // The aura states the server reports for a unit (state n is bit n-1 of the
+  // mask); false when the unit is not known.
+  std::function<bool(uint64_t, uint32_t*)> aura_state;
+  // Our own standing totems: what the server said when each was placed — the slot, the
+  // spell, the seconds left — and where it stands once the server has shown us its object.
+  std::function<std::vector<StandingTotem>()> totems;
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
   // The same members with what is known of each: from sight when in view, else from the

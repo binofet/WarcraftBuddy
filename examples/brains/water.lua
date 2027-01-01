@@ -33,7 +33,10 @@ local function holdings(obs)
   -- observation (obs.held) for the next to ask, and taken from there.
   if obs.held then return obs.held end
   if holdings_obs ~= obs then
-    local all = wb.items()
+    -- With 64 or fewer there is nothing more to ask for, and the look's own list stays the same table until something
+    -- held changes, so what is counted for it (stock, below) stays good from tick to tick.
+    local all = obs.items
+    if not all or #all == 0 or #all == 64 then all = wb.items() end
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
@@ -60,12 +63,23 @@ local function drink_level(entry)
   return level or nil
 end
 
+-- What we hold does not change within one look at the world, and stock is asked
+-- for every question of a tick (keep, asking, buy, ask): counted once for each list
+-- of items and level, the way bag_room counts bag room in world/errands.lua. An
+-- answer counted while an item's facts were still missing is not kept -- drink_level
+-- answers nil then ("ask again later"), and the count could still grow once the
+-- server has described the item.
+local stock_of, stock_level, stock_n
 function M.stock(obs)
-  local n = 0
-  for _, item in ipairs(holdings(obs)) do
+  local list = holdings(obs)
+  if stock_of == list and stock_level == obs.level then return stock_n end
+  local n, unknown = 0, false
+  for _, item in ipairs(list) do
     local level = not item.worn and drink_level(item.entry)
+    if level == nil and drinks[item.entry] == nil then unknown = true end   -- facts not here yet
     if level and level <= obs.level then n = n + item.count end
   end
+  if not unknown then stock_of, stock_level, stock_n = list, obs.level, n end
   return n
 end
 

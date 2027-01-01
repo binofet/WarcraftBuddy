@@ -115,7 +115,7 @@ function decide(obs)
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
-  side.hubs = travel.island(obs) and island_hubs or side.all_hubs
+  side.hubs = include("outland").hubs(obs) or travel.island(obs) and island_hubs or side.all_hubs
   -- Not from Teldrassil: its one way off is travel.sail's (the Moonspray), and no
   -- pier of ride.lua's can be walked to from there.
   include("ride").allow = not travel.island(obs)
@@ -178,6 +178,8 @@ function on_input(text)
     memory.resting = nil
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif include("company").input(text, memory.shown) then   -- "stay_out 45": no new company for 45 min (company.lua)
+  elseif include("outland").input(text) then       -- "outland on", "outland off"
   elseif include("over_sea").input(text) then      -- "sea trips on", "sea trips off": as in horde.lua
   elseif life.input(text) then                     -- "seen towns last on", "seen towns last off": likewise
   elseif include("trades").input(text) then        -- "trade jewelcrafting": as residents have it

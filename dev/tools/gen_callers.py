@@ -14,7 +14,8 @@ Usage: gen_callers.py <wb> <recordings> <leaders' logs> <Spell.dbc> <instances.l
 The last is for names and kinds only."""
 import collections, glob, math, os, re, struct, subprocess, sys
 wb, rec, logs, dbc, inst, templ = sys.argv[1:7]
-BESIDE = {7849: "50 fights in the leaders' logs to 26 December 2026, others joined in 28 of them; a Mechanized Sentry and a Leprous Defender within five yards of it in the recording dg4a-gnomer-pk2"}
+BESIDE = {7849: "50 fights in the leaders' logs to 26 December 2026, others joined in 28 of them; a Mechanized Sentry and a Leprous Defender within five yards of it in the recording dg4a-gnomer-pk2",
+          7275: "30 December 2026, the leaders' logs of four fives at Zul'Farrak's stair: from half a minute into the fight on two and more at once, every ten to twenty seconds, at 1874 1199 and 1895 1199, ten yards from where he stands, until he fell; none after"}
 NONE = {16925: "a Bonechewer Raider gets off its wolf: one becomes two, nobody is fetched"}
 row = open(inst).read()
 bosses = {int(x) for x in re.findall(r"boss = (\d+)", row)}

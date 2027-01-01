@@ -26,7 +26,7 @@ local function begin(o)
     return inc[n]
   end
   wb = { log = function(t) w.said[#w.said + 1] = t end, stop = function() end, mounted = function() return false end,
-    skills = function() return { { id = 186, value = w.value } } end, ground_levels = function() return 5, o.ground or 10 end,
+    skills = function() return w.skills or { { id = 186, value = w.value } } end, ground_levels = function() return 5, o.ground or 10 end,
     lock = function(e) w.locks = (w.locks or 0) + 1 return ({ [1731] = { ways = { { lock_type = 3, skill = 1 } } }, [1732] = { ways = { { item = 5 }, { lock_type = 3, skill = 65 } } },
       [1617] = { ways = { { lock_type = 2, skill = 1 } } }, [181555] = { ways = { { lock_type = 3, skill = 300 } } }, [9] = { ways = {} } })[e] end,
     object_spawns = function(e) return e == 1731 and w.spawns or {} end,
@@ -109,6 +109,13 @@ for _, c in ipairs({ { "a company waits", { company = true } }, { "in a party", 
   fresh(c[2])
   expect(run(100) == 0 and #w.shows == 0, c[1] .. ": left alone", w.said[1])
 end
+-- How near an enemy may stand goes by its level: we are 20.
+for _, c in ipairs({ { 5, 10, true, "one of 5, ten yards from the vein: mined" }, { 5, 3, false, "one of 5 right beside it: left" }, { 20, 15, false, "one of our level, fifteen yards: left" },
+                     { 30, 28, false, "one of 30, 28 yards: left" }, { 30, 33, true, "one of 30, 33 yards: mined" } }) do
+  fresh({ veins = { { guid = "a", x = 30, y = 0 } }, units = { { hostile = true, level = c[1], x = 30, y = c[2], distance = 40 } } })
+  run(200)
+  expect((#w.used == 1) == c[3], c[4], w.said[1])
+end
 for _, c in ipairs({ { "sick", function(o) o.auras = { { spell = 15007 } } end }, { "half dead", function(o) o.health = 40 end },
                      { "in a fight", function(o) o.in_combat = true end }, { "full bags", function(o) o.free_slots = 0 end } }) do
   fresh({ veins = { { guid = "a", x = 30, y = 0 } } })
@@ -176,4 +183,41 @@ expect(errors == 0, "a store from before: no error", errors)
 memory.trades.want = {}
 w.veins = { { guid = "z", x = 5, y = 0 } }
 expect(run(50) == 0, "who has no pick or never learnt it: nothing", "")
+-- One who took up Herbalism: plants in sight, no veins, no round to where the next grows.
+fresh({ veins = { { guid = "p", x = 40, y = 0, name = "Silverleaf", entry = 1617 }, { guid = "q", x = 300, y = 0, name = "Silverleaf", entry = 1617 }, { guid = "a", x = 20, y = 0 } },
+        spawns = { { x = 20, y = 0, z = 0 } } })
+wb.object_spawns = function() return { { x = 200, y = 0, z = 0 } } end
+wb.item = function(e) return e == 765 and { class = 7, subclass = 9 } or e == 2770 and { class = 7, subclass = 7 } or { class = 7, subclass = 6 } end
+memory = { trades = { want = { [182] = true } }, mine = { mined = 3, tried = {}, kinds = {} } }       -- a store from before
+w.skills = { { id = 182, value = 1 } }
+local errors_before = errors
+run(400, function(o) o.items[3] = { entry = 765, count = 2 } end)
+expect(#w.used == 1 and w.used[1] == "p" and said("Silverleaf, 40 yd off") and said("picked, 1 so far, skill 1"), "a plant in sight is picked, the vein and the far plant left", #w.used .. " " .. table.concat(w.said, "; "))
+expect(w.shows[1] == "herbs" and w.shows[#w.shows] == "off", "the camera is told of herbs, and sent away", table.concat(w.shows, " "))
+expect(memory.trades.keep[765] and not memory.trades.keep[2770] and memory.mine.mined == 3 and errors == errors_before, "plants are kept from the vendor, ore that is not ours to work is not", memory.mine.mined)
+w.skills = { { id = 186, value = 1 } }
+memory.trades.want = { [182] = true }
+w.veins = { { guid = "h", x = w.x + 5, y = 0, name = "Tin", entry = 1732 } }
+expect(run(50) == 0, "a skill it has not: nothing", w.said[#w.said])
+-- A beginner in Herbalism goes on to where the next one grows, and begins without seeing one; with its first rank full it does not.
+do
+  local plants = {}
+  for i = 1, 4 do plants[i] = { guid = "p" .. i, x = 150 * i, y = 0, name = "Peacebloom", entry = 1618 } end
+  local function beginner(value, max)
+    local v = {}
+    for i, p in ipairs(plants) do v[i] = { guid = p.guid, x = p.x, y = p.y, name = p.name, entry = p.entry } end
+    fresh({ veins = v })
+    local lock = wb.lock
+    wb.lock = function(e) return e == 1618 and { ways = { { lock_type = 2, skill = 1 } } } or lock(e) end
+    wb.object_spawns = function(e) return e == 1618 and plants or e == 1731 and { { x = 60, y = 0, z = 0 } } or {} end
+    memory = { trades = { want = { [182] = true } }, mine = { mined = 0, tried = {}, kinds = { [1731] = "Copper Vein" } } }
+    w.skills = { { id = 182, value = value, max = max } }
+    run(2400)
+    return #w.used
+  end
+  expect(beginner(1, 75) == 4 and said("picked, 4 so far") and not said("Copper"), "a beginner: from plant to plant, the first not in sight; no vein, which it cannot work", #w.used .. " " .. table.concat(w.said, "; "))
+  expect(beginner(75, 75) == 0, "its first rank full: only what is in sight", #w.used)
+  expect(beginner(80, 150) == 0, "and so with the second", #w.used)
+  expect(errors == errors_before, "no error", errors)
+end
 if bad > 0 then error(bad .. " wrong") end

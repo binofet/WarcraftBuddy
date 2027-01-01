@@ -10,6 +10,8 @@ local M = {}
 local SPELL = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit", [11] = "Revive" }
 
 function M.can(class) return SPELL[class] ~= nil end
+-- And this one of us has learned it.
+function M.known(class) return SPELL[class] ~= nil and camp.known(SPELL[class]) and true or false end
 
 -- The newest press of that spell (of any, with none named) was refused for want of sight.
 function M.unseen(obs, spell)

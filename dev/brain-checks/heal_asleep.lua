@@ -15,7 +15,7 @@ local function fresh(name)
   wb = setmetatable({ name = name, log = none, keep = function() return true end, kept = none,
     spellbook = function() return book end, spell_count = function() return #book end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
-    creature = function() return { type = kind, rank = 1 } end, combo_points = function() return 0 end, cooldown = function() return 0 end,
+    creature = function() return { type = kind, rank = 1 } end, uses = function() return {} end, combo_points = function() return 0 end, cooldown = function() return 0 end,
     mounted = function() return false end, auras = function(g) return held[g] and { { spell = held[g] } } or {} end,
     spell = function(id)
       return NAMES[id] and { name = NAMES[id], cost = id == 6358 and 0 or 75, cost_percent = id == 6358 and 24 or 0, power_type = 0, cooldown = 0, cast_time = 1500, range = 30, range_min = 0,
@@ -36,28 +36,34 @@ end
 
 
 local function id(i) return foe(i, 1).guid end
-local function healer(what, tank, mine, phase)
+local function healer(what, tank, mine, phase, full, calm)
   book = { { id = 2061, name = "Flash Heal", level = 20 }, { id = 2054, name = "Heal", level = 16 }, { id = 139, name = "Renew", level = 8 }, { id = 686, name = "Smite", level = 1 } }
   NAMES[2061], NAMES[2054], NAMES[139] = "Flash Heal", "Heal", "Renew"
+  local druid = what == "nobody"   -- as Paxmir: a priest's own file mends between fights, a druid's does not
+  if druid then book = { { id = 5185, name = "Healing Touch", level = 1 } } NAMES[5185] = "Healing Touch" end
   bar = nil
-  fresh("Degmir")
+  fresh(druid and "Paxmir" or "Degmir")
+  local TANK, MAP = druid and "Paxdan" or "Degdan", druid and 329 or 129
   local sp = wb.spell
-  wb.spell = function(id) local f = sp(id) if f and (id == 2061 or id == 2054) then f.effects = { 10, 0, 0 } end if f and id == 139 then f.auras = { 8, 0, 0 } end return f end
+  wb.spell = function(id) local f = sp(id) if f and (id == 2061 or id == 2054 or id == 5185) then f.effects = { 10, 0, 0 } end if f and id == 139 then f.auras = { 8, 0, 0 } end return f end
   local LEAD, ME = "0000000000000401", "0000000000000402"
   if what == "held" then held[id(2)] = 118 end
   local br
   for tick = 1, 24 do
     local t = tick + 2000
-    local o = { tick = t, time = t / 4, guid = ME, map = 129, x = 0, y = 0, z = 0, facing = 0, health = mine, max_health = 1178, power = 800, max_power = 2824,
+    local o = { tick = t, time = t / 4, guid = ME, map = MAP, x = 0, y = 0, z = 0, facing = 0, health = mine, max_health = 1178, power = 800, max_power = 2824,
       power_type = 0, base_mana = 800, level = 37, class = 5, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
       objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = foe(2, 5, what ~= "held" and ME or nil)
     if what == "held" then o.units[1].unit_flags = 0xC0000 end
-    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 13, y = 1, z = 0, distance = 13, health = tank, max_health = 1845 }
-    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 13, x = 13, y = 1, z = 0, health = tank, max_health = 1845,
+    if what == "nobody" then o.units[1].hostile, o.units[1].unit_flags, o.units[1].distance, o.units[1].x = false, 0, 60, 60 end
+    if calm then o.in_combat = false end
+    if druid then o.class = 11 end
+    o.units[2] = { guid = LEAD, name = TANK, class = 1, is_player = true, hostile = false, dead = false, x = 13, y = 1, z = 0, distance = 13, health = tank, max_health = 1845 }
+    o.party[1] = { name = TANK, guid = LEAD, unit = 2, in_view = true, online = true, distance = 13, x = 13, y = 1, z = 0, health = tank, max_health = 1845,
       power = 300, max_power = 1000, power_type = 1, level = 37, dead = false }
     memory.now = o.time
-    on_message("Degdan", string.format("st %s 129 13.0 1.0 0.0 %s 13.0 0.0 0.0 %s 0 0 0 none", phase or "fight", id(1), id(2)))
+    on_message(TANK, string.format("st %s %d 13.0 1.0 0.0 %s 13.0 0.0 0.0 %s 0 %d 0 none", phase or "fight", MAP, id(1), id(2), full and 1 or 0))
     decide(o)
     br = memory.branch
   end
@@ -71,4 +77,13 @@ n, on, br = healer("held", 1845, 1178)
 expect(n == 0 and on == 0, "nobody hurt: nothing pressed, the mana comes back", n .. " " .. on .. " " .. tostring(br))
 n, on, br = healer("awake", 500, 1178)
 expect(n > 0, "one awake on us: healed as before", n .. " " .. on .. " " .. tostring(br))
+-- Between two fights, still held in combat by nobody in view (Paxdan's five, Scholomance, 29 Dec 2026: twelve minutes).
+n, on, br = healer("nobody", 1572, 1178, "ready", true)   -- 85.2%
+expect(n > 0 and on == 0, "held in combat by nobody, the tank under the mark waited for: healed", n .. " " .. on .. " " .. tostring(br))
+n, on, br = healer("nobody", 1572, 1178, "ready", true, true)
+expect(n > 0, "the same out of combat: healed", n .. " " .. on .. " " .. tostring(br))
+n, on, br = healer("nobody", 900, 1178, "ready")
+expect(n > 0, "held in combat, no big pull, the tank at half: healed", n .. " " .. on .. " " .. tostring(br))
+n, on, br = healer("nobody", 1700, 1178, "ready", true)   -- 92%
+expect(n == 0 and on == 0, "over the mark: nothing pressed", n .. " " .. on .. " " .. tostring(br))
 if bad > 0 then error("failed: " .. bad) end

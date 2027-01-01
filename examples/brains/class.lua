@@ -92,8 +92,10 @@ local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache, sight_cache = {}, {}, {}
 local casting_still, holding, hold_for   -- Defined below M.fight and M.support's callers.
+local beside             -- Defined with M.pressed_beside, used by settle.
 local pet_heel           -- Defined with it, used by begin and M.taming.
 local pet_fight          -- Defined further down, used by M.fight above it.
+local pet_free           -- So too, used by pet_heel.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
 -- A build from before mounts has neither call; such a character never rides.
@@ -334,6 +336,7 @@ end
 
 local function settle()
   include("stoppable").watch(obs)
+  beside(obs)
   if not obs.in_combat then
     memory.barred, memory.shielded = nil, nil
     local b = memory.behind_shield
@@ -950,6 +953,10 @@ function M.helpless(o)
   end
   return false
 end
+
+-- Whether our class, as it last fought, does so in arm's reach: M.fight then keeps the weapon swinging and closes in
+-- by itself. False as well before the first fight, when it is not known yet.
+function M.at_hand() return c.ranged == false end
 
 -- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
 -- (12), root (26) or snare (33).
@@ -1687,7 +1694,54 @@ local function hidden()
   for _, name in ipairs(HIDDEN) do if c.has(name) then return true end end
   return false
 end
+-- A Healthstone, before any potion: it has a lock of its own (item_template: category 1153, two
+-- minutes; every potion is in category 4), so a healer who eats one still has the fight's one potion
+-- for mana. (Venmir at General Drakkisath, 2026-12-28 01:22:17: a healing potion at 30% health, the
+-- mana potion refused at 34% mana, 12% mana when the boss fell.)
+local STONE_LOCK = 480       -- ticks: those two minutes
+local function eat_stone()
+  local o, at = obs, memory.stone
+  if not wb.use_item or type(at) == "number" and o.tick >= at and o.tick - at < STONE_LOCK then return false end
+  local s = memory.stone_press
+  if type(s) == "table" and s.next and o.tick < s.next and s.next - o.tick <= 8 then return false end
+  for _, item in ipairs(holdings(o)) do
+    local kind = item.entry and M.item(item.entry) or {}
+    local name = item.name or kind.name
+    if not item.worn and name and string.find(name, "Healthstone", 1, true) and (kind.required_level or 0) <= o.level and
+       not (kind.use_spell and wb.cooldown(kind.use_spell) > 0) then
+      s = { spell = kind.use_spell, tick = o.tick, hp = c.hp, again = type(s) == "table" and s.next ~= nil }
+      for _, press in ipairs(o.presses) do if press.spell == s.spell then s.before = press.id break end end
+      memory.stone, memory.stone_press = o.tick, s
+      wb.use_item(item.guid)
+      return true
+    end
+  end
+  return false
+end
+c.eat_stone = eat_stone
+-- True while its answer is out, and on the tick it comes: no potion on top before the health shows it.
+local function stone_out()
+  local s = memory.stone_press
+  if type(s) ~= "table" then return false end
+  -- Refused once (stunned, say): the potion waits those two seconds with it. Refused again: it does not.
+  if s.next then return s.first and obs.tick < s.next and s.next - obs.tick <= 8 end
+  if not s.spell then return false end
+  if obs.tick < s.tick or obs.tick - s.tick > 12 then memory.stone_press = nil return false end   -- as long as a potion's
+  for _, press in ipairs(obs.presses) do
+    if press.spell == s.spell and press.id ~= s.before and (press.stage == "launched" or press.stage == "failed") then
+      local took = press.stage == "launched"
+      memory.stone_press = nil
+      -- Refused for another reason than its lock (67): asked again after two seconds, as a potion is.
+      if not took and press.reason ~= 67 then memory.stone, memory.stone_press = nil, { next = obs.tick + 8, first = not s.again } end
+      wb.log(string.format("healthstone %s, pressed at %d%% health (reason %s)", took and "eaten" or "refused", s.hp * 100, tostring(press.reason or 0)))
+      return took or memory.stone_press ~= nil and memory.stone_press.first == true
+    end
+  end
+  return true
+end
+
 local function drink()
+  local out = stone_out()
   local p = memory.potion
   if p and p.sent then
     for _, press in ipairs(obs.presses) do
@@ -1704,8 +1758,9 @@ local function drink()
     if p.sent and obs.tick - p.tick > 12 then p.sent = nil end
   end
   if c.hp > 0.35 or not obs.in_combat or c.waiting or not wb.use_item or is_mounted() then return false end
+  if out or hidden() then return false end
+  if eat_stone() then return true end
   if p and (p.sent or p.next and obs.tick < p.next and p.next - obs.tick < 1000) then return false end
-  if hidden() then return false end
   local best = best_potion()
   if not best or wb.cooldown(best.spell) > 0 then return false end
   p = p or { used = 0, refused = 0 }
@@ -2119,11 +2174,31 @@ function M.reflects(o, guid)
   return shield(guid, "reflect", true) ~= nil
 end
 
+-- A press made beside the class (dungeon/camp.lua) starts the global cooldown too: noted, so that neither it nor
+-- the class presses the next one into it. (Blackwing Lair, 31 Dec 2026, eight healers, 07:49 to 11:27: the raid's
+-- pairs, Rejuvenation then Regrowth and Renew then Flash Heal, a quarter of a second apart: 1,850 refused "not
+-- ready"; the next heal came 2.0 to 2.7 s after the first, by the refused one's rest, and in the druid's fights read closely it was Rejuvenation again.)
+function M.pressed_beside(o, id)
+  local f = wb.spell(id)
+  if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return end
+  local last = o.presses[1]
+  memory.side_press = { spell = id, tick = o.tick, before = memory.pressed, seen = last and last.id }
+  memory.pressed = o.tick
+end
+-- Refused at once, it started none: back to the one that ran before it. Broken off later, it did.
+function beside(o)
+  local b, last = memory.side_press, o.presses[1]
+  if type(b) ~= "table" or not last or last.spell ~= b.spell or last.id == b.seen or last.stage ~= "failed" and last.stage ~= "launched" then return end
+  memory.side_press = nil
+  if last.stage == "failed" and not last.interrupted and memory.pressed == b.tick then memory.pressed = b.before end
+end
+
 -- Whether the global cooldown of our last press still runs and that spell costs one, by the client's word
 -- (wb.spell's `gcd`): pressed now it is refused for certain. For who presses beside the class (dungeon/camp.lua).
 function M.too_soon(o, id)
   local f = wb.spell(id)
   if not f or type(f.gcd) ~= "number" or f.gcd <= 0 then return false end
+  beside(o)
   return memory.pressed ~= nil and o.tick >= memory.pressed and o.tick - memory.pressed < GCD_TICKS
 end
 
@@ -2664,6 +2739,8 @@ function pet_heel()
   end
   local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet()
   if not pet then return end
+  local s = memory.pet_stays
+  if s ~= nil and (type(s) ~= "table" or type(s.tick) ~= "number" or obs.tick < s.tick or obs.tick - s.tick >= 20) then pet_free() end
   local h = type(memory.pet_heel) == "table" and memory.pet_heel or nil
   if h and h.tick == obs.tick then return end
   local near, fought
@@ -2799,6 +2876,30 @@ function M.pet_hold(o, guid)
   return true
 end
 
+-- For a policy, asked every tick while our pet is to go after nobody: at our side, and on passive, for on
+-- defensive it goes by itself at whom we shoot and at who strikes us (the server, PetAI). Back on defensive when
+-- we fight another without this, or five seconds after the last such tick (pet_heel).
+function M.pet_stay(o)
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and rawget(wb, "pet_follow") and wb.pet()
+  if not pet then return false end
+  local h = memory.pet_holds   -- she holds one, or is casting at it: "follow" would end the cast
+  if type(h) == "table" and h.tick == o.tick and h.pet == pet then return false end
+  local s = memory.pet_stays
+  if type(s) ~= "table" or s.pet ~= pet then
+    wb.pet_mode("passive")
+    wb.pet_follow()
+  end
+  memory.pet_stays, memory.pet_on, memory.pet_mode = { pet = pet, tick = o.tick }, nil, pet
+  return true
+end
+function pet_free()
+  local s = memory.pet_stays
+  memory.pet_stays = nil
+  -- Not while another rule has it on passive: pet_heel and let_be (held_by.lua) put it back themselves.
+  local function passive(by) return type(by) == "table" and by.pet == s.pet end
+  if type(s) == "table" and s.pet == wb.pet() and memory.pet_mode == s.pet and not passive(memory.pet_heel) and not passive(memory.let_be) then wb.pet_mode("defensive") end
+end
+
 -- In a fight: the pet goes where its master's target is.
 function pet_fight(e)
   local pet = wb.pet and wb.pet()
@@ -2806,6 +2907,9 @@ function pet_fight(e)
   no_charm(pet)
   local h = memory.pet_holds
   if type(h) == "table" and h.tick == obs.tick and h.pet == pet then return end   -- she holds one (M.pet_hold)
+  local s = memory.pet_stays
+  if type(s) == "table" and s.tick == obs.tick and s.pet == pet then return end   -- M.pet_stay
+  if s ~= nil then pet_free() end
   -- Not at what is far above us and leaves us alone, outside an instance.
   if far_above(e) and outside() and not fights_us(e, pet) then
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
@@ -2883,7 +2987,7 @@ end
 -- wound takes. In a fight only one who is there to heal; out of it whoever
 -- can. True when it used the tick.
 local function shut(cls)
-  if not cls.close or obs.in_combat and obs.class ~= 5 and include("talents").role ~= "healer" then return false end
+  if not cls.close or obs.in_combat and obs.class ~= 5 and include("talents").role ~= "healer" and not memory.healing then return false end
   local who, missing = c.wounded()
   if not who then memory.wound_on = nil return false end
   local low = c.hurt(0.35)

@@ -25,6 +25,10 @@ bad=0
 cc -O1 -I "$lua" "$here/globals.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/globals" -lm 2>/dev/null || exit 2
 if "$t/globals" $(find "$B" -name '*.lua') > "$t/out" 2>&1; then echo "ok    no undeclared names"
 else echo "FAIL  undeclared names"; head -12 "$t/out"; bad=1; fi
+# No file has two functions of one name: the second hides the first from all who call it further down. A second `settle` in
+# world/quest.lua left some 2,000 finished quests unnoted (28 Dec).
+if python3 "$here/one_name.py" "$B" > "$t/names.out" 2>&1; then echo "ok    no two functions of one name in a file"
+else echo "FAIL  no two functions of one name in a file"; head -12 "$t/names.out"; bad=1; fi
 # dungeon/party.lua keeps room under Lua's 200 local names: a copy with ten more must still compile.
 mkdir "$t/room" && cp -r "$B/." "$t/room/" && python3 - "$t/room/dungeon/party.lua" <<'P'
 import sys
@@ -143,6 +147,7 @@ check "the auction house: whoever has a use for a thing buys it, never above its
 check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
 check "trades: a path set by hand goes far for its first lesson; what holds it back is said once" "$here/trades_far.lua"
 check "crafts: chosen by need, all a teacher has learnt, parts first, an anvil, milling; an old memory filled in" "$here/workshop.lua"
+check "a prize to order: learnt for, bought for at once from many, made before a camera, never worn or sold" "$here/prize.lua"
 check "materials by post: bars for a jeweler, plants for a scribe, on their own boards" "$here/stuff.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
 check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
@@ -196,12 +201,14 @@ check "escape spells: every class's in training_order.ESCAPES" "$t/escapes.lua"
 check "training: escapes and heals from a thin purse, a floor kept, a trip when one is reachable" "$here/errand_training.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
+check "arathi and warsong: who waits for a match hangs out in town, left the moment it is called" "$here/waiting_stroll.lua"
 check "eots: the way down, towers by standing, the flag home" "$here/eots.lua"
 check "arathi and eots: a character left waiting in the queue joins it again" "$here/queue_place.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "explore: no look among creatures far above us" "$here/explore.lua"
 check "explore: the ring held to 1020 yd and one empty look a tick" "$here/explore_bound.lua"
 check "prey: the guess by name made once a kind and item, not every tick" "$here/prey_cost.lua"
+check "prey: a name asked of a text twice, the text searched once, the same answers" "$here/named_once.lua"
 check "round: hub first, a cost not a rule" "$here/round.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
 check "horde: emotes.tick once a tick, before any return" "$here/horde_emotes.lua"
@@ -279,5 +286,7 @@ check "trades: the skinning knife seen past the 64 things obs.items holds" "$her
 check "class.burn: every damage cooldown the book has, trinkets, an elixir, mana; nothing outside a burn" "$here/burn.lua"
 check "one of our own group turned against us is held, never harmed" "$here/turned.lua"
 check "a party's priest with creatures on it fades first" "$here/fade.lua"
+check "the stay_out word keeps a character out of new companies, over a restart" "$here/stay_out.lua"
+check "those of 58 and more go to Outland by the Dark Portal, by the word, and live there" "$here/outland.lua"
 report
 exit $bad

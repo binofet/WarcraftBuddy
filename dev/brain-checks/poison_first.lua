@@ -51,6 +51,7 @@ local function lead(auras, ticks, opt)
   wb.auras = function(g) return g == LEAD and auras or {} end
   wb.spell = function(id)
     if id == 34969 then return { id = id, name = "Poison", auras = { 3, 0, 0 }, points = { 36, 0, 0 }, effects = { 6 }, cost = 0, cost_percent = 0, cast_time = 0 } end
+    if id == 16071 then return { id = id, name = "Curse of the Firebrand", auras = { 3, 0, 0 }, points = { 657, 0, 0 }, effects = { 6 }, periods = opt.told and { 60, 0, 0 } or nil, cost = 0, cost_percent = 0, cast_time = 0 } end
     if id == 71 then return { id = id, name = "Weakened", auras = { 22, 0, 0 }, points = { -50, 0, 0 }, effects = { 6 }, cost = 0, cost_percent = 0, cast_time = 0 } end
   end
   memory.phase, memory.stop = "walk", 1
@@ -87,6 +88,13 @@ at = lead({ { spell = 71, harmful = true, stacks = 5, remaining = 25 } }, 200)
 expect(at == before, "one that does no damage: as before", tostring(at))
 at = lead({ { spell = 34969, harmful = true, stacks = 5, remaining = -1 }, { spell = 5, harmful = true } }, 200)
 expect(at == before, "one without an end, or not known: as before", tostring(at))
+-- One strike a minute: the forty seconds would spare us none that we know of (Maldan, the
+-- Lower Spire, 2026-12-28 01:57:11, "about 49022 damage still to come").
+local BURN = { { spell = 16071, harmful = true, stacks = 1, remaining = 224 } }
+at, t = lead(BURN, 200)
+expect(at == before, "one strike a minute: no wait", tostring(at) .. " " .. t)
+at, t = lead(BURN, 200, { told = true })
+expect(at == before, "the client telling the minute: the same", tostring(at) .. " " .. t)
 local ok, err = pcall(lead, HARD, 20, { shape = { since = "x" } })
 expect(ok, "memory of another shape: no error", err)
 if bad > 0 then error("failed: " .. bad) end

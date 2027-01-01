@@ -42,7 +42,9 @@ local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, 
 local function obs_of(tick, guid, class, extra)
   local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
               health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
-              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {},
+              party = { { name = "Ragbol", guid = "0000000000000404", in_view = true, online = true, distance = 3, x = 0, y = 0, z = 0,   -- one of ours: nobody pulls alone (whole.lua)
+                          health = 900, max_health = 900, power = 100, max_power = 100, power_type = 3, level = 25, dead = false } }, errands = {}, presses = {},
               auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
   for k, v in pairs(extra or {}) do o[k] = v end
   return o

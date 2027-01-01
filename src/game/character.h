@@ -31,6 +31,7 @@
 #include "nav/nav.h"
 #include "spectator/activity.h"
 #include "spectator/spectator.h"
+#include "game/step_check.h"
 #include "game/world.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -92,6 +93,8 @@ class Character : public ActionSink {
   const World& world() const { return world_; }
   World& world() { return world_; }
   bool failed() const { return failed_; }
+  // What plays it. Before the login too: the restart script hands the policy over first.
+  bool set_brain(const std::string& spec, std::string* error);
 
  private:
   // Session lifecycle.
@@ -122,8 +125,15 @@ class Character : public ActionSink {
   std::string go_to(const Vec3& goal, bool dry_run);
   // Scheduled transports: where one is by its timetable, stepping aboard, stepping off.
   bool transport_now(uint64_t guid, TransportView* out);
-  std::string board(uint64_t guid, const Vec3* offset);
-  std::string alight(const Vec3* at);
+  // Where a transport is this moment and which way it faces, by its timetable.
+  bool transport_place(uint64_t guid, Vec3* at, float* facing);
+  // `spots`, in the transport's frame: where to stand, and further ones to walk to from there.
+  std::string board(uint64_t guid, const std::vector<Vec3>& spots);
+  std::string deck_walk(const std::vector<Vec3>& spots);
+  std::string board_player(uint64_t guid);   // Into a seat of that player's vehicle, and out of it.
+  std::string leave_vehicle();
+  // `by`: points on deck to walk along first, the last being where one steps off.
+  std::string alight(const Vec3* at, const std::vector<Vec3>& by);
   void place_self_from_world();
   std::string approach(uint64_t guid, float stop_yards);
   std::string presses_text(size_t count);
@@ -131,7 +141,6 @@ class Character : public ActionSink {
   std::string combat_text(size_t count, size_t skip = 0);
   bool on_melee_packet(uint16_t opcode, ByteView body);
   bool attack(uint64_t guid);
-  bool set_brain(const std::string& spec, std::string* error);
   void brain_tick();
   std::string brain_text();
 
@@ -144,10 +153,14 @@ class Character : public ActionSink {
   uint64_t auction_search(uint64_t npc, const AuctionQuery& query, std::string* why = nullptr) override;
   uint64_t auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
                         std::string* why = nullptr) override;
-  uint64_t bank(Bank what, uint64_t guid, std::string* why = nullptr) override;
+  uint64_t bank(Bank what, uint64_t guid, int slot, std::string* why = nullptr) override;
+  uint32_t next_bank_place_price(uint32_t bought) const;   // In copper; 0 when none is left or the price is not known.
 
  private:
   void send_ping();
+  // Whether the server takes our steps (step_check.h), and the way out when it does not.
+  bool on_own_place(ByteView body);
+  void log_in_afresh();
 
   // Chat.
   bool send_chat(uint32_t type, uint32_t language, std::string_view target, std::string_view text);
@@ -290,6 +303,7 @@ class Character : public ActionSink {
   void names_tick();
   std::string spell_label(uint32_t id) const;
   std::string unit_label(const Entity& e);
+  uint64_t open_loot(uint64_t guid);   // A body, a chest, or a box in our own bags.
   std::string loots_text();
   std::string inventory_text();
   std::string bank_text();
@@ -400,6 +414,11 @@ class Character : public ActionSink {
   float orientation_ = 0;
 
   uint32_t ping_seq_ = 0;
+  StepCheck heard_;
+  bool afresh_ = false;         // Logging out only to log in again.
+  bool afresh_done_ = false;    // Tried since the server last took a step of ours.
+  std::string afresh_refused_;  // Why the server would not let us out, once in the log.
+  bool with_transport_ = false; // The change of map under way is our transport's.
   uint64_t ping_sent_ms_ = 0;
   uint64_t last_pong_ms_ = 0;
   uint32_t latency_ms_ = 0;

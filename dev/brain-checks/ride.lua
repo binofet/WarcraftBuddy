@@ -4,7 +4,11 @@
 -- (not loop) after four refused boardings.
 local inc = {}
 function include(n)
-  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  if inc[n] == nil then
+    inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))()
+    -- Waiting by the master and the plain step: the gates have their own checks (on_deck.lua, walk_aboard.lua).
+    if n == "ride" then for _, r in ipairs(inc.ride.ROUTES) do r.a.gate, r.b.gate = nil, nil end end
+  end
   return inc[n]
 end
 local bad = 0

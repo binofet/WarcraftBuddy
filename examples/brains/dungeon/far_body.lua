@@ -101,6 +101,29 @@ function M.heard(peer, text)
   return true
 end
 
+-- Our leader and every healer dead, and we can raise: what the healer does for a far body is ours
+-- then. The dead wait for us as long as we live, and take the word to release from nobody else.
+-- (Nordan's five, Scholomance, 28 Dec 2026, 21:29:19 to 21:39: tank and healer dead on the floor
+-- below, the shaman alive 84 yards off, no healer by our list; ten minutes and not a word.)
+function M.stand_in(obs, party)
+  local raise = include("raid/raise")
+  if type(party) ~= "table" or not raise.can(obs.class) or not raise.known(obs.class) then return false end
+  local heard = type(memory.heard) == "table" and memory.heard or {}
+  local function dead(name)
+    if type(heard[name]) == "table" and heard[name].dead then return true end
+    for _, m in ipairs(obs.party or {}) do
+      if m.dead and type(m.name) == "string" and string.lower(m.name) == name then return true end
+    end
+    return false
+  end
+  if not party[1] or not dead(party[1]) then return false end
+  if type(party.healer) == "string" and not dead(party.healer) then return false end
+  for name, h in pairs(heard) do
+    if type(h) == "table" and h.role == "healer" and not dead(name) then return false end
+  end
+  return true
+end
+
 -- One within the raise's reach that it can raise: that one first. (Ourmir, the Mana-Tombs,
 -- 2026-12-26 22:42 to 22:53: two dead 122 yards apart, the healer midway. Within sixty yards
 -- of one, the other was "far" and gone to, every four seconds; the raise begun and walked out of.)

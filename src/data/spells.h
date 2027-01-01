@@ -29,6 +29,14 @@ struct SpellInfo {
   uint32_t gcd_ms = 0;            // The global cooldown its press starts (StartRecoveryTime); 0: none.
   uint32_t prevention = 0;        // What stops its cast: 1 a silence or an interrupt, 2 a pacify, 0 nothing (PreventionType).
   uint32_t mechanic = 0;          // 5 fear, 7 root, 11 snare, 12 stun, 17 polymorph... (SpellMechanic.dbc)
+  // The aura states this spell asks for: one the caster must carry, one the target must
+  // carry, and the *Not columns, states the one they name must NOT be carried. State n is
+  // bit n-1 of a unit's aura state mask (UNIT_FIELD_AURASTATE); 1 is the defense state a
+  // parry or block lights for Riposte and Revenge, 7 the hunter's parry state. 0: none.
+  uint32_t caster_aura_state = 0;
+  uint32_t target_aura_state = 0;
+  uint32_t caster_aura_state_not = 0;
+  uint32_t target_aura_state_not = 0;
   int32_t points[3] = {};         // Each effect's amount (a mount's speed bonus in percent, a heal's base...).
   int32_t spread[3] = {};         // And how much the dice may add to it.
   float radius[3] = {};           // Yards round its target or caster an effect reaches; 0 for one that has none.
@@ -51,6 +59,16 @@ struct SpellInfo {
   // What a caster with this much base mana pays.
   uint32_t cost_for(uint32_t base_mana) const { return cost + cost_percent * base_mana / 100; }
 };
+
+// Is the state a spell asks for lit on a unit: the state it names among the unit's, and
+// no forbidden state of it among them. A spell that names no state is never lit: nothing
+// makes it light. States above 32 cannot be carried in the mask, so they are not lit.
+inline bool aura_state_lit(uint32_t states, uint32_t need, uint32_t not_need) {
+  if (need == 0 || need > 32) return false;
+  if (!((states >> (need - 1)) & 1)) return false;
+  if (not_need != 0 && not_need <= 32 && ((states >> (not_need - 1)) & 1)) return false;
+  return true;
+}
 
 // A place the game client reports walking into (AreaTrigger.dbc): flag
 // captures, instance doors, and the like.
@@ -123,6 +141,8 @@ class SpellData {
   // rating it takes, and items handed over. False when the table is missing or does not know it.
   struct SpecialCost { uint32_t honor = 0, arena = 0, rating = 0, item[5] = {}, count[5] = {}; };
   bool special_cost(uint32_t id, SpecialCost* out) const;
+  // What the nth place for a bag in the bank costs, from 1 (BankBagSlotPrices.dbc). False when the table is missing or has no such place.
+  bool bank_place_price(uint32_t nth, uint32_t* copper) const;
   // "Holy Light (Rank 1)", or "" when unknown.
   std::string label(uint32_t id) const;
 
@@ -137,7 +157,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table maps_, special_costs_;
+  Table maps_, special_costs_, bank_places_;
   Table spell_, cast_times_, ranges_, radii_, durations_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_, places_, tools_;
   std::unordered_map<uint32_t, uint32_t> ability_of_;   // spell -> its SkillLineAbility record
 };

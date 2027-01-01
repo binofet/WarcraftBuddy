@@ -38,13 +38,14 @@ class Mover {
   };
 
   Mover(Loop& loop, Hooks hooks) : loop_(loop), hooks_(std::move(hooks)) {}
-  ~Mover() { loop_.cancel(timer_); }
+  ~Mover() { loop_.cancel(timer_), loop_.cancel(done_timer_); }
 
   // The server placed us: login, teleport, map change. Ends any move quietly.
   // new_map: we arrived on another map. A root from the old one does not follow us there, and
   // the server sends no unroot for it (Alterac, 21 Dec 2026: a priest stood rooted in the
   // starting cave for a whole match).
-  void place(uint64_t guid, const Vec3& position, float orientation, bool new_map = false);
+  // aboard: the transport we ride was moved with us. Anywhere else the ride is over.
+  void place(uint64_t guid, const Vec3& position, float orientation, bool new_map = false, bool aboard = false);
   // The connection is gone: forget the body without sending anything.
   void reset();
   void set_speed(Speed which, float yards_per_second) { speeds_[which] = yards_per_second; }
@@ -94,12 +95,26 @@ class Mover {
   // place and facing now; we stand at `offset` on it and say so once a second, which
   // is what makes the server carry us. False if not placed or held.
   bool board(uint64_t transport, const Vec3& offset, std::function<bool(Vec3*, float*)> where);
+  // The server moved us and names our transport: we stand here on it now.
+  void on_deck(const Vec3& offset, float facing) { ride_offset_ = offset, ride_facing_ = facing; }
   // Steps off to `at`, a place on the ground beside the transport.
   void alight(const Vec3& at);
-  uint64_t riding() const { return ride_guid_; }
+  uint64_t riding() const { return seat_ < 0 ? ride_guid_ : 0; }   // A boat, a zeppelin, a lift; never a seat.
+  // The server sat us in a seat of somebody's vehicle (a sidecar): we go where `where` says the vehicle is, at `offset`
+  // on it, and the server knows it without our word. It holds until the server moves us out again, see carry().
+  // spline, ms: the way into the seat, whose end the server wants to hear of.
+  void sit(uint64_t vehicle, int8_t seat, const Vec3& offset, float facing, uint32_t spline, uint64_t ms,
+           std::function<bool(Vec3*, float*)> where);
+  uint64_t vehicle(int* seat = nullptr) const { return seat && (*seat = seat_), seat_ < 0 ? 0 : ride_guid_; }
+  // Walks about on the transport we ride: `path` in its own frame, from where we stand on it, at walking pace, with
+  // the messages a player's client sends there. Ends like any move: arrived, stopped, held, or carried to another map.
+  // `ashore`, when given, is the place on the ground to step off to from the last point, provided the transport still
+  // lies where it lay when the walk began; if it has moved we stay aboard. False: not aboard, held, or no usable path.
+  bool deck_walk(std::vector<Vec3> path, const Vec3* ashore = nullptr);
+  Vec3 ride_offset() const { return ride_offset_; }   // Where we stood on the transport at our last word.
 
   bool placed() const { return guid_ != 0; }
-  bool moving() const { return !path_.empty(); }
+  bool moving() const { return !path_.empty() || !deck_.empty(); }
   bool rooted() const { return flags_ & moveflag::kRoot; }
   // The last orders the server gave our body (root, unroot, control, carry, knock back),
   // oldest first, each with how long ago: for a root that never ends.
@@ -107,6 +122,7 @@ class Mover {
   Vec3 position();  // Advances to now first.
   float orientation() const { return orientation_; }
   float remaining_yards() const;
+  Vec3 told() const { return told_; }   // The place in our last movement message, or where the server put us since.
   uint64_t packets_sent() const { return packets_sent_; }
   // How often in the last `ms` our own movement, as sent, faced the other way than the message before it
   // (more than 2 radians apart). A body that does this by turns is unwatchable, whatever made it do so.
@@ -123,13 +139,25 @@ class Mover {
   void on_knockback(Reader& r, uint32_t counter);
 
   void ride_tick();
+  uint64_t report_every() const;   // Milliseconds between two position reports on the way.
+  bool deck_advance(float seconds);   // Along deck_; true when a point of it was passed.
+  void leave_transport();
+  void spline_done(uint32_t id, uint64_t after_ms);
   void order(const char* what);
 
   Loop& loop_;
   Hooks hooks_;
   uint64_t ride_guid_ = 0, ride_timer_ = 0;
-  Vec3 ride_offset_;
+  Vec3 ride_offset_, told_;
+  float ride_facing_ = 0;          // Which way we face on the transport, in its own frame.
+  std::vector<Vec3> deck_;         // A walk on deck, in the transport's frame; empty when standing.
+  size_t deck_next_ = 0;
+  bool deck_paced_ = false;        // The walk set walking pace itself, and its end sets running again.
+  bool ashore_wanted_ = false;
+  Vec3 ashore_, ashore_from_;      // Where to step off to, and where the transport lay when that was asked.
   std::function<bool(Vec3*, float*)> ride_where_;
+  int8_t seat_ = -1;               // On a vehicle: which seat of it. -1: none.
+  Loop::TimerId done_timer_ = 0;
   struct Order { const char* what; uint64_t ms; uint32_t flags; };
   std::vector<Order> orders_;  // At most ten.
   uint64_t guid_ = 0;

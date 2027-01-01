@@ -71,7 +71,7 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 memory.woke, memory.inside, memory.phase = "used", true, "walk"
 memory.run = { n = 1, at = 0, last_fight = 0, down = { [9319] = true, [9025] = true, [9018] = true } }
 memory.stop = 4
-local DOOR = { guid = "F110000000003CD8", entry = 157923, name = "Giant Doors", type = 0, ready = true, x = 723.1, y = -105.9, z = -71.5 }
+local DOOR = { guid = "F110000000003CD8", entry = 161462, name = "Giant Doors", type = 0, ready = true, x = 723.1, y = -105.9, z = -71.5 }
 local function at_door(tick)
   local o = body(tick, 720.7, -104.4)
   o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
@@ -99,7 +99,7 @@ for tick = 1, 200 do
   for _, t in ipairs(told) do if string.find(t, "^rook pick 161460 ") then asked = t end end
   if asked then break end
 end
-expect(said_has("trying Giant Doors") ~= nil, "the leader tries the Giant Doors", table.concat(said, " | "))
+expect(said_has("trying Giant Doors") == nil, "the leader does not press the Giant Doors: their lock stands elsewhere", table.concat(said, " | "))
 expect(asked ~= nil, "no lever near: it asks Rook to pick the Shadowforge Lock", table.concat(told, " | ") .. " || " .. table.concat(said, " | "))
 on_message("Rook", "lock 161460 short 100 250")
 for tick = 201, 210 do decide(at_door(tick)) end
@@ -142,15 +142,15 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 for tick = 1, 20 do decide(at_door(tick + 600)) end
 expect(said_has("taken up") == nil and memory.stop < 99, "a kept run past its last stop is not taken up", tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
--- 3c. Joel's warrior keeps tonight's run (stop 10; Bael'Gar, Angerforge,
+-- 3c. Joel's warrior keeps tonight's run (stop 15; Bael'Gar, Angerforge,
 -- Argelmach, Flamelash down). No instance id or clock tells a reset BRD from
 -- it, so the world does: one of those bosses alive means a new instance.
-local JOEL = function() return { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 10, n = 1, down = { 8983, 9016, 9033, 9156 } } } end
+local JOEL = function() return { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 15, n = 1, down = { 8983, 9016, 9033, 9156 } } } end
 fresh("Joel") kept = JOEL()
 memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 for tick = 1, 20 do decide(at_door(tick + 700)) end
-expect(memory.stop == 10, "taken up at stop 10", tostring(memory.stop))
+expect(memory.stop == 15, "taken up at stop 15", tostring(memory.stop))
 for tick = 21, 30 do
   local o = at_door(tick + 700)
   o.units[5] = { guid = "F13000000000232F", entry = 9016, name = "Bael'Gar", hostile = true, dead = false, is_player = false,
@@ -186,9 +186,9 @@ for tick = 1, 300 do
   o.map, o.time = 0, tick / 4
   decide(o)
 end
-expect(type(kept.dungeon) == "table" and kept.dungeon.stop == 10, "kept as out on a trip: a minute outside does not drop it", tostring(kept.dungeon))
+expect(type(kept.dungeon) == "table" and kept.dungeon.stop == 15, "kept as out on a trip: a minute outside does not drop it", tostring(kept.dungeon))
 for tick = 301, 330 do decide(at_door(tick + 1900)) end
-expect(memory.stop == 10 and said_has("taken up") ~= nil, "woke outside, kept as out on a trip: taken up at stop 10 on the way in",
+expect(memory.stop == 15 and said_has("taken up") ~= nil, "woke outside, kept as out on a trip: taken up at stop 15 on the way in",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 -- 4. The warrior's ghost above Blackrock Mountain's portal, the way down ending

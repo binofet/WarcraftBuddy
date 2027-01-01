@@ -251,4 +251,50 @@ do
   expect(begin_st() == false, "nearer than the landing: on foot from where we are", tostring(word()))
   HOME, KEY = nil, nil
 end
+-- Our own land over there (the Horde to the Scarlet Library): the ship alone, then a party as anywhere.
+do
+  local row = rows.smlib
+  local function put(p) for _, m in ipairs(five) do m.pos = { map = p.map, x = p.x, y = p.y, z = p.z } end end
+  local function all(f) for _, m in ipairs(five) do if not f(m) then return false end end return true end
+  local function start() local m = five[1] return m.as(m.C.begin, obs(m), "smlib", row, function(_, t) m.said[#m.said + 1] = t end) end
+  local function ask(f) local m = five[1] return m.as(m.C[f], obs(m), row) end
+  local TOWER = { map = 0, x = 2066.8, y = 290.2, z = 97.0 }
+  fresh() KEY, HOME = "smlib", 1
+  five[1].race = 1
+  expect(start() == false, "the Alliance: on foot from Southshore as before", tostring(word()))
+  fresh()
+  expect(start() == true and word() == "go" and string.find(five[1].said[#five[1].said], "by the Undercity-Orgrimmar zeppelin", 1, true), "the Library from Orgrimmar: by the zeppelin to Tirisfal", five[1].said[#five[1].said])
+  round(25)
+  put(TOWER) five[5].pos = { map = 1, x = 1340, y = -4640, z = 53 }
+  round(100)
+  expect(word() == "go", "one still in Orgrimmar: they wait at the tower", tostring(word()))
+  five[5].pos = { map = 0, x = TOWER.x, y = TOWER.y, z = TOWER.z }
+  round(60)
+  expect(all(function(m) return m.memory.crossing == nil and m.way == nil and m.stones == 0 end), "all over: a party again, nobody undressed or sent home", tostring(word()) .. " " .. tostring(word(5)))
+  expect(string.find(five[1].said[#five[1].said], "on together to the door", 1, true), "and so it is said", five[1].said[#five[1].said])
+  expect(start() == false and ask("first") == nil and not ask("beyond") and not ask("marching"), "from there on foot, and the traders sell to us", tostring(word()))
+  put({ map = 0, x = 2700, y = -600, z = 100 })
+  expect(start() == false, "on the way to the door: no ship", tostring(word()))
+  put({ map = 189, x = 255, y = -209, z = 18 })
+  expect(start() == false and ask("beyond"), "inside: no ship", tostring(word()))
+  put({ map = 0, x = -12441, y = 215, z = 31 })
+  expect(start() == true and word() == "go" and string.find(five[1].said[#five[1].said], "by the Undercity-Grom'gol zeppelin", 1, true), "from Grom'gol: by the ship from there", tostring(word()))
+  -- Another dungeon is ordered while they wait over there: dropped, and nobody takes the stone.
+  fresh() start() round(25) put(TOWER) five[5].pos = { map = 1, x = 1340, y = -4640, z = 53 } round(30)
+  KEY = "sfk" round(80)
+  expect(all(function(m) return m.memory.crossing == nil and m.stones == 0 end), "another dungeon is ours now: dropped, no stone", tostring(word()) .. " " .. five[2].stones)
+  HOME, KEY = nil, nil
+end
+-- Maraudon: over from the Eastern Kingdoms by each side's ship; on Kalimdor already, on foot.
+for _, w in ipairs({ { 2, { map = 0, x = 2269, y = 244, z = 34 }, "Undercity-Orgrimmar zeppelin" }, { 1, { map = 0, x = -8867, y = 673, z = 98 }, "Auberdine-Stormwind boat" } }) do
+  local row = rows.mara
+  fresh() KEY = "mara"
+  local m = five[1]
+  m.race, m.pos = w[1], w[2]
+  local function start() return m.as(m.C.begin, obs(m), "mara", row, function(_, t) m.said[#m.said + 1] = t end) end
+  expect(start() == true and string.find(m.said[#m.said], w[3], 1, true), "Maraudon by the " .. w[3], tostring(m.said[#m.said]))
+  fresh() m = five[1] m.race, m.pos = w[1], { map = 1, x = -7149, y = -3765, z = 9 }
+  expect(start() == false, "from Tanaris: no ship", tostring(word()))
+  KEY = nil
+end
 if bad > 0 then error("failed: " .. bad) end

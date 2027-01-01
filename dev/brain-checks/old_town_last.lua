@@ -78,7 +78,7 @@ local function hunt(inn, other, x, y)            -- other: how much farther off 
   memory.quest = nil
   x, y = x or AT[1], y or AT[2]
   quest.contest(obs(7000, x, y), 0, 0, 0, 0)
-  memory.quest.spots = { [77] = { level = 38 } }
+  memory.quest.spots = { [77] = { level = 38, wild = true } }
   spots[77] = { { x = x - 100, y = y, z = 0 }, other and { x = x + 100 + other, y = y, z = 0 } or nil }
   local to
   quest.graze(obs(7000, x, y), function(_, p) to = p.x - x return "going" end)

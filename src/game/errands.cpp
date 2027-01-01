@@ -54,7 +54,7 @@ const char* errand_kind_name(Errand::Kind kind) {
                                       "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
                                       "auction_hello", "auction_list", "auction_mine", "auction_bids",
                                       "auction_sell", "auction_bid", "auction_cancel", "gossip_select", "taxi_ask", "taxi_go", "unequip", "self_raise",
-                                      "bank", "deposit", "withdraw"};
+                                      "bank", "deposit", "withdraw", "buy_bank_slot", "bank_bag"};
   static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
   return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
@@ -340,6 +340,45 @@ uint64_t Errands::withdraw(uint64_t item, uint64_t now_ms) {
   return post(e, op::CMSG_AUTOSTORE_BANK_ITEM, w);
 }
 
+uint64_t Errands::buy_bank_slot(uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::buy_bank_slot, banker_, 0, 0, now_ms);
+  uint32_t have = banked(world_, *self_).bag_places;
+  // The price list goes on beyond the seventh place, but no slot is there for a bag to hang in.
+  if (!banker_ || have >= kBankBagPlaces) {
+    e.note = banker_ ? "every place for a bag is bought" : "no bank opened yet";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  e.arg = have + 1;
+  Writer w(8);
+  w.u64(banker_);
+  return post(e, op::CMSG_BUY_BANK_SLOT, w);
+}
+
+uint64_t Errands::bank_bag(uint64_t item, int slot, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::bank_bag, item, 0, 0, now_ms);
+  Holdings held = holdings(world_, *self_);
+  Banked stored = banked(world_, *self_);
+  const HeldItem* at = held.find(item);
+  if (!at) at = stored.find(item);
+  const bool full = slot < 0 && !stored.next_bag_slot;
+  if (slot < 0) slot = stored.next_bag_slot;   // Not bought yet: the server says so.
+  bool hangs = at && at->bag == 255 && at->slot >= kBankBagStart && at->slot < kBankBagStart + kBankBagPlaces;
+  const char* no = !banker_ ? "no bank opened yet" : !at ? "neither held nor in the bank" : hangs ? "hangs in the bank already"
+                   : full ? "every place has a bag" : slot < kBankBagStart || slot >= kBankBagStart + kBankBagPlaces ? "not a bag place of the bank (67-73)"
+                                                                                                                        : nullptr;
+  if (no) {
+    e.note = no;
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  e.arg = at->entry;
+  e.count = static_cast<uint32_t>(slot);
+  Writer w(4);
+  w.u8(255).u8(static_cast<uint8_t>(slot)).u8(at->bag).u8(at->slot);   // Where to, then where from.
+  return post(e, op::CMSG_SWAP_ITEM, w);
+}
+
 uint64_t Errands::taxi_ask(uint64_t npc, uint64_t now_ms) {
   Errand& e = begin(Errand::Kind::taxi_ask, npc, 0, 0, now_ms);
   Writer w(8);
@@ -438,6 +477,11 @@ void Errands::poll(uint64_t now_ms) {
         bool there = in ? stored.find(e.guid) != nullptr : look().find(e.guid) != nullptr;
         uint32_t now_there = in ? stored.count_of(e.arg) : look().count_of(e.arg);
         if (there || (e.arg && now_there > e.held_before)) settle(e, Errand::Stage::done, now_ms);
+        break;
+      }
+      case Errand::Kind::bank_bag: {
+        Banked stored = banked(world_, *self_);
+        if (const HeldItem* at = stored.find(e.guid); at && at->bag == 255 && at->slot == e.count) settle(e, Errand::Stage::done, now_ms);
         break;
       }
       case Errand::Kind::sell: {
@@ -597,6 +641,15 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       if (Errand* e = pending(Errand::Kind::bank, npc)) settle(*e, Errand::Stage::done, now_ms);
       return true;
     }
+    case op::SMSG_BUY_BANK_SLOT_RESULT: {
+      uint32_t result = r.u32();   // AzerothCore, Player.h: ERR_BANKSLOT_FAILED_TOO_MANY 0, _INSUFFICIENT_FUNDS 1, _NOTBANKER 2, _OK 3.
+      if (Errand* e = r.ok() ? pending(Errand::Kind::buy_bank_slot) : nullptr) {
+        e->code = result == 3 ? 0 : result;
+        if (result != 3) e->note = result == 0 ? "no more places to buy" : result == 1 ? "not enough money" : result == 2 ? "not at the banker" : "refused";
+        settle(*e, result == 3 ? Errand::Stage::done : Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
     case op::SMSG_PLAYERBOUND: {
       uint64_t npc = r.u64();
       if (Errand* e = r.ok() ? pending(Errand::Kind::bind, npc) : nullptr) settle(*e, Errand::Stage::done, now_ms);
@@ -680,7 +733,7 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       if (!code || !r.ok()) return false;
       uint64_t item = r.u64();
       Errand* worn = r.ok() && item ? pending(Errand::Kind::equip, item) : nullptr;
-      for (Errand::Kind kind : {Errand::Kind::unequip, Errand::Kind::deposit, Errand::Kind::withdraw})
+      for (Errand::Kind kind : {Errand::Kind::unequip, Errand::Kind::deposit, Errand::Kind::withdraw, Errand::Kind::bank_bag})
         if (!worn && r.ok() && item) worn = pending(kind, item);
       if (Errand* e = worn) {
         e->code = code;

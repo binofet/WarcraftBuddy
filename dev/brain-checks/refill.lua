@@ -3,7 +3,7 @@
 -- where the last ones fell, three lots fifteen yards apart; fight 82 grew to
 -- 12 and wiped the party. Before it, one stood where we had killed in fights
 -- 76 and 77: the leader now pulls nothing there and leaves the stop it was
--- on (here stop 9; Magmus, stop 10, has a scripted encounter, which the rule
+-- on (here stop 11; Magmus, stop 15, has a scripted encounter, which the rule
 -- yields to: see lyceum.lua).
 local inc = {}
 function include(n)
@@ -69,7 +69,7 @@ memory.woke, memory.inside, memory.phase = "used", true, "walk"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 81, down = {},
                fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } },
                emptied = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = 2 } }
-memory.stop = 9
+memory.stop = 11
 for tick = 1, 30 do
   local o = at_door(tick + 1000)
   o.x, o.y, o.z = 1340, -400, -92
@@ -80,7 +80,7 @@ for tick = 1, 30 do
                  unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
   decide(o)
 end
-expect(memory.stop == 10 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; its stop is left",
+expect(memory.stop == 15 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; its stop is left",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 -- A pack pulled one at a time (dga, Deadmines 01:09: Defias Miners, 2 of 11,
@@ -93,7 +93,7 @@ memory.woke, memory.inside, memory.phase = "used", true, "walk"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 81, down = {},
                fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } },
                refill = { { x = 1500, y = -900 } } }   -- an old-rule mark: ignored
-memory.stop = 9
+memory.stop = 11
 for tick = 1, 30 do
   local o = at_door(tick + 1000)
   o.x, o.y, o.z = 1340, -400, -92
@@ -104,7 +104,34 @@ for tick = 1, 30 do
                  unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
   decide(o)
 end
-expect(memory.stop == 9 and said_has("refilling") == nil, "a pack pulled one at a time is not a place that fills again",
+expect(memory.stop == 11 and said_has("refilling") == nil, "a pack pulled one at a time is not a place that fills again",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
+
+-- The same place, but what stands there hatched (Paxdan's five, Upper Spire, 28 December 2026, 20:25:16).
+fresh("Tank") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke, memory.inside, memory.phase = "used", true, "walk"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 81, down = {},
+               fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } },
+               emptied = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = 2 } }
+include("instances").instances.brd.hatched = { [8901] = true }
+memory.stop = 11
+for tick = 1, 30 do
+  local o = at_door(tick + 1000)
+  o.x, o.y, o.z = 1340, -400, -92
+  for i, m in ipairs(o.party) do m.x, m.y, m.z = 1342, -400, -92 o.units[i].x, o.units[i].y, o.units[i].z = 1342, -400, -92 end
+  o.objects = {}
+  o.units[5] = { guid = "F130000000002ECD", entry = 8901, name = "Anvilrage Reservist", hostile = true, dead = false, is_player = false,
+                 x = 1326, y = -394, z = -92, distance = 15, health = 3000, max_health = 3000, level = 53,
+                 unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
+  decide(o)
+end
+expect(memory.stop == 11 and said_has("refilling") == nil, "one out of an egg is no place that fills again",
+       tostring(memory.stop) .. " " .. table.concat(said, " | "))
+for _, key in ipairs({ "lbrs", "ubrs" }) do
+  local row = include("instances").instances[key]
+  expect(row.hatched and row.hatched[10161] and not row.hatched[8901], key .. ": the Rookery Whelp comes out of an egg")
+end
 
 if bad > 0 then error("failed: " .. bad) end

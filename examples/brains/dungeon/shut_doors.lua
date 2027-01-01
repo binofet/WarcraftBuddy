@@ -87,9 +87,17 @@ local function common(o)
   return true
 end
 
+-- Does somebody we speak to open this door (a `talk` stop's `opens`)? Then it is not a hand's, whatever
+-- its lock says: Zul'Farrak's End Door has none at all, and is Weegli's to blow open. (A lever beside
+-- such a door is still a lever: Shadowfang Keep's, from the inside.)
+function M.asked(inst, entry)
+  for _, s in ipairs(type(inst) == "table" and inst.stops or {}) do if s.talk and s.opens and s.opens == entry then return true end end
+  return false
+end
+
 -- May a hand of ours open it? One that is nobody's, and by what its lock says.
 function M.by_hand(o)
-  return common(o) and (camp.may_use(now, o)) == true
+  return common(o) and not M.asked(row, o.entry) and (camp.may_use(now, o)) == true
 end
 
 -- The lever that stands by such a door on our side of it: the nearest to the
@@ -145,6 +153,14 @@ local function leaf_off(l, who)   -- how far we stand from the leaf, or `who`
 end
 M.through, M.leaf_off = through, leaf_off   -- outer_door.lua
 
+-- Stands `u` beyond this shut door, seen from where we are? What a door hides wakes to nobody.
+function M.beyond(o, u)
+  for _, d in ipairs(shut()) do
+    if d.o.guid == o.guid and through(d.leaf, now.x, now.y, now.z, u.x, u.y, u.z) then return true end
+  end
+  return false
+end
+
 -- Before a walk to a place. nil: no shut door on the way, walk. Else what to
 -- answer in its stead: true, we are at the door; or false and why.
 -- `creature`: a living thing, which nobody walks up to a closed door for.
@@ -171,6 +187,11 @@ function M.before(place, creature, approach)
   local hand = M.by_hand(o) and not (tried and tried.n >= 3 and now.tick - tried.at >= AGAIN)
   if not hand then
     once("wall", o, string.format("%s stands shut across our way to %.0f %.0f: no way there while it does", name, place.x, place.y))
+    -- Only from the door itself, where the leader has led the party (key_holder.lua).
+    if leads and row and now.map == row.map and leaf_off(d.leaf) <= 6 and math.abs((now.z or 0) - d.leaf[8]) < 5 and common(o) then
+      local may, wants = camp.may_use(now, o)
+      if not may and type(wants) == "string" and not string.find(wants, "a script", 1, true) then include("key_holder").call(now, o, wants, say) end
+    end
     local lever = leads and not now.in_combat and M.lever(o)
     if lever then
       local t = memory.door_tried
@@ -219,12 +240,18 @@ end
 -- True when it did.
 function M.look(obs, here, leading)
   now, row, leads = obs, here, leading
-  now.ways = {}
-  local tried = memory.door_tried
-  if type(tried) == "table" then
-    for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried = nil end end   -- it opened: counted afresh
+  -- A door that is no wall, whatever its state (`hollow`, by entry): the row says why.
+  if here and here.hollow and obs.map == here.map then
+    for _, o in ipairs(obs.objects or {}) do if here.hollow[o.entry] then o.ready = false end end
   end
-  if not (here and (obs.map == here.map or here.outside and obs.map == here.outside.map)) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return end
+  now.ways = {}
+  local tried, opened = memory.door_tried, false
+  if type(tried) == "table" then
+    -- It opened: counted afresh, and the walk we stood still for is asked for anew at once
+    -- (true: party.lua forgets it), not at its next look five seconds on: some fall shut in three.
+    for _, o in ipairs(obs.objects or {}) do if o.guid == tried.guid and not o.ready then memory.door_tried, opened = nil, not obs.moving end end
+  end
+  if not (here and (obs.map == here.map or here.outside and obs.map == here.outside.map)) or obs.dead or obs.ghost or not obs.moving or type(obs.facing) ~= "number" or #shut() == 0 then return opened end
   local far = stride(obs)
   local qx, qy = obs.x + far * math.cos(obs.facing), obs.y + far * math.sin(obs.facing)
   for _, d in ipairs(shut()) do
@@ -239,6 +266,7 @@ function M.look(obs, here, leading)
       end
     end
   end
+  return opened
 end
 
 return M

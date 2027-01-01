@@ -39,6 +39,9 @@ SIGHT = 80
 ways_in = [(int(m), float(x), float(y)) for m, x, y in
            re.findall(r"outside = \{ map = (\d+), door = \{ x = (-?[\d.]+), y = (-?[\d.]+)", open(ROWS).read())]
 maps = {int(m) for m in re.findall(r'^ +name = "[^"]*", +map = (\d+)', open(ROWS).read(), re.M)}
+# The Giant Door Fake Collision's own box is two yards wide with its top under its foot; it bars what the
+# Giant Doors (display 2790) show, so it gets their box.
+box[2853] = box.get(2790, box.get(2853))
 doors = {r["entry"]: r for r in table("gameobject_template") if r["type"] == "0"}
 out = {}
 for g in table("gameobject"):

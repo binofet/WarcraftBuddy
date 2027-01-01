@@ -37,6 +37,7 @@ local function base(name, extra)
   for k in pairs(inc) do inc[k] = nil end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for _, p in ipairs(include("instances").parties) do p.rest_at_once = nil end   -- as every party but five (scene 2a has both)
   on_input("instance stocks")
   memory.woke, memory.inside = "used", true
 end
@@ -144,10 +145,10 @@ expect(settled_at and settled_at >= newcomer_at + 80, "settled only twenty secon
 -- 2a. What this run saw at a rest before is not new again (dg3h, Shadowfang
 -- Keep, 2026-12-25: the same two on their rounds, twenty seconds each time),
 -- unless it comes close; and the twenty seconds run while we rest.
-local function rest(known, walker_x, ready_at, rests, untried)
+local function rest(known, walker_x, ready_at, at_once)
   base("Degdan")
-  if untried then for _, p in ipairs(include("instances").parties) do p.rest_trial = nil end end
-  memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {}, rest_seen = known, rests = rests }
+  for _, p in ipairs(include("instances").parties) do p.rest_at_once = at_once end
+  memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {}, rest_seen = known }
   memory.stop, memory.since = 2, 1000
   memory.settle = { at = { x = 0, y = 0, z = 0 }, since = 12000 }
   for tick = 1, 400 do
@@ -174,18 +175,13 @@ t = rest({ F130000600000050 = true }, far, 200)
 expect(t >= 198 and t <= 206, "fifty seconds of rest with nothing new: on at once", t)
 t = rest("x", far, 1)
 expect(t >= 118 and t <= 124, "another shape in memory: no error", t)
--- Every other rest of a run goes without them, to see what they are worth
--- (fifty runs of 2026-12-27: 373 s a run in them, rested and ready).
-t = rest(nil, far, 1, 1)
-expect(t <= 20 and has("rested, at once") and memory.run.rests == 2, "the second rest: rested, and on at once", t)
-t = rest(nil, far, 60, 1)
-expect(t >= 58 and t <= 66 and has("rested, at once"), "but never before the healer is rested", t)
-t = rest(nil, far, 1, 2)
-expect(t >= 118 and t <= 124 and has("nothing new in sight"), "the third: twenty seconds again", t)
-t = rest(nil, far, 1, 1, true)
-expect(t >= 118 and t <= 124 and not has("at once") and memory.run.rests == 1, "a party that is not in the trial: twenty seconds every time", t)
-t = rest(nil, far, 1, "x")
-expect(t >= 118 and t <= 124, "a count of another shape: no error", t)
+-- A party whose row has `rest_at_once` goes without them (the trial of 2026-12-27).
+t = rest(nil, far, 1, true)
+expect(t <= 20 and has("rested, at once"), "a party that goes without: rested, and on at once", t)
+t = rest(nil, far, 60, true)
+expect(t >= 58 and t <= 66 and has("walking in sight: Defias Prisoner, 35 yards off"), "but never before the healer is rested; what walks in sight is named", t)
+t = rest(nil, far, 1)
+expect(t >= 118 and t <= 124 and has("nothing new in sight") and not has("walking"), "every other party: twenty seconds as before", t)
 
 -- 2b. Settling three minutes in place (the healer slow to fill): waiting,
 -- not a stall; the stop is kept (dga, run 7, 13:53: Targorr given up).

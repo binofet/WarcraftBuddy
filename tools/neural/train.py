@@ -6,7 +6,9 @@
 One row is one brain tick in a fight (features.in_fight). The label is what
 the policy pressed on that tick: a spell slot and a target, or nothing. Whole
 matches are held out, all characters of both sides together; the matches are
-told apart by the scoreboards that ended them.
+told apart by their scoreboards (see matches), several at once if need be. What
+was played after a recording's last ended match is not learned from: the rest
+of that match may be in another recording.
 """
 import argparse
 import glob
@@ -52,6 +54,36 @@ def ticks_left_out(path, rules):
 def sight_file(folder, path):
     """Where the sight labels of a recording are: <folder>/<the recording's folder>/<name>.sight.npy."""
     return os.path.join(folder, os.path.basename(os.path.dirname(path)), os.path.basename(path)[:-len(".wbrec")] + ".sight.npy")
+
+
+def played(rec):
+    """The matches one recording saw the end of, in order: (first scoreboard's time, last one's, the last one's rows by player)."""
+    out, start = [], None
+    for x in rec.scores:
+        start = x["time_ms"] if start is None else start
+        if x["ended"]:
+            out.append((int(start), int(x["time_ms"]), {p["guid"]: {k: v for k, v in p.items() if k != "guid"} for p in x["players"]}))
+            start = None
+    return out
+
+
+def matches(recs):
+    """Numbers the matches of several recordings by when they ended: for each recording the number of each of its own.
+    Everybody still there when a match ends is told the same last scoreboard, so two endings are one match when more
+    of the players on both have the same row than another one. (Not all: a last tick of damage can fall between.)
+    Time and players do not tell: who leaves one match for another that is running was in both while they overlapped."""
+    all_of = sorted(((end, start, i, k, board) for i, r in enumerate(recs) for k, (start, end, board) in enumerate(r)), key=lambda q: q[:4])
+    boards, number = [], {}
+    for _, _, i, k, board in all_of:
+        for n, other in enumerate(boards):
+            both = board.keys() & other.keys()
+            if 2 * sum(board[g] == other[g] for g in both) > len(both):
+                break
+        else:
+            n = len(boards)
+            boards.append(board)
+        number[i, k] = n
+    return [[number[i, k] for k in range(len(r))] for i, r in enumerate(recs)], len(boards)
 
 
 def read(path, spans=(), sight=None):
@@ -101,12 +133,11 @@ def read(path, spans=(), sight=None):
     for first, last in spans:
         wanted[first:last] = False
     keep = np.flatnonzero(wanted)
-    ends = [x["time_ms"] for x in rec.scores if x["ended"]]
     side = "alliance" if rec.header["race"] in ALLIANCE else "horde"
     info = dict(name=rec.header["character"], cls=rec.header["class"], side=side, ticks=n, fight=len(keep),
                 left_out=int(sum(len(range(n)[a:b]) for a, b in spans)), **lost)
     return dict(o=o[keep], s=s[keep], button=button[keep], target=target[keep], last_target=last_target[:-1][keep],
-                previous=previous[:-1][keep], time=rec.time_ms[keep], start=rec.time_ms[0], ends=ends, info=info, at_self=at_self)
+                previous=previous[:-1][keep], time=rec.time_ms[keep], start=rec.time_ms[0], played=played(rec), info=info, at_self=at_self)
 
 
 def scores(buttons, targets, d, names, gate, train_modes):
@@ -172,21 +203,26 @@ def main():
     with ProcessPoolExecutor(6) as pool:
         sights = [sight_file(args.sight, p) if args.sight else None for p in paths]
         recs = [r for r in pool.map(read, paths, spans, sights) if not wanted or r["info"]["cls"] in wanted]
-    # A match ends when the first of its scoreboards says so; the others follow within seconds.
-    ends = []
-    for t in sorted(t for r in recs for t in r["ends"]):
-        if not ends or t - ends[-1] > 120000:
-            ends.append(t)
-    match = [np.searchsorted(np.array(ends, "u8"), r["time"]) for r in recs]
-    whole = len(ends)
-    held = args.hold_out if args.hold_out >= 0 else max(int(m.max()) for m in match if len(m))
-    d = {k: np.concatenate([r[k] for r in recs]) for k in ("o", "s", "button", "target", "last_target", "previous")}
-    m = np.concatenate(match)
+    numbers, whole = matches([r["played"] for r in recs])
+    open_rows = 0
+    for r, own in zip(recs, numbers):
+        # A row belongs to the match its character saw the end of next; after the last, to one not seen to its end.
+        at = np.searchsorted(np.array([end for _, end, _ in r["played"]], "u8"), r["time"])
+        done = at < len(own)
+        open_rows += int((~done).sum())
+        r["match"] = np.array(own, "i8")[at[done]]
+        for k in ("o", "s", "button", "target", "last_target", "previous", "time"):
+            r[k] = r[k][done]
+    if not whole:
+        raise SystemExit("no match was recorded to its end")
+    held = args.hold_out if args.hold_out >= 0 else max(int(r["match"].max()) for r in recs if len(r["match"]))
+    clock = np.concatenate([r["time"] for r in recs]) // 30000
+    d = {k: np.concatenate([r.pop(k) for r in recs]) for k in ("o", "s", "button", "target", "last_target", "previous")}
+    m = np.concatenate([r["match"] for r in recs])
     test = m == held
     if test.all() or not test.any():
         raise SystemExit(f"cannot hold out match {held}: rows per match {np.bincount(m).tolist()}")
     # Every tenth 30 s block of the training matches chooses the epoch and the press gate.
-    clock = np.concatenate([r["time"] for r in recs]) // 30000
     tune = ~test & (clock % 10 == 0)
     fit = ~test & ~tune
     if not (d["button"][tune] > 0).any() or not (d["button"][fit] > 0).any():
@@ -195,9 +231,17 @@ def main():
     names = features.SpellNames(args.dbc)
     seen = [d["s"]["spells"]["spell"][fit], d["o"]["auras"]["spell"][fit], d["s"]["unit_auras"]["spell"][fit]]
     names.learn(np.unique(np.concatenate([np.unique(x) for x in seen])))
-    x = features.build(d["o"], d["s"], names, d["last_target"] if args.last_target else None, sight=bool(args.sight))
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(device) for k, v in x.items()}
+    # The inputs stay in main memory, as many as there are, and go to the GPU a batch at a time: a day of twenty
+    # characters is 2.5 million rows of about 14 kB. Built a part at a time, so that the working copies stay small.
+    x, part_rows = {}, 65536
+    for i in range(0, len(m), part_rows):
+        at = slice(i, i + part_rows)
+        some = features.build(d["o"][at], d["s"][at], names, d["last_target"][at] if args.last_target else None, sight=bool(args.sight))
+        for k, v in some.items():
+            if not i:
+                x[k] = torch.empty((len(m), *v.shape[1:]), dtype=torch.as_tensor(v[:0]).dtype)
+            x[k][at] = torch.as_tensor(v)
     y, t = torch.as_tensor(d["button"]).to(device), torch.as_tensor(d["target"]).to(device)
     net = Policy(len(names.names), sizes=sizes(bool(args.sight))).to(device)
     opt = torch.optim.AdamW(net.parameters(), 3e-4, weight_decay=0.05)
@@ -206,7 +250,8 @@ def main():
     plan = torch.optim.lr_scheduler.OneCycleLR(opt, 1e-3, total_steps=steps)
 
     def batch(i):
-        return {k: v[i] for k, v in x.items()}
+        i = i.cpu()
+        return {k: (v[i].long() if v.dtype == torch.int32 else v[i]).to(device) for k, v in x.items()}
 
     def loss_of(i):
         buttons, targets = net(batch(i))
@@ -256,7 +301,7 @@ def main():
         if len(at):
             pressed = names.index(d["s"]["spells"]["spell"][at, d["button"][at] - 1])
             modes[int(c)] = int(np.bincount(pressed).argmax())
-    report = dict(recordings=args.recordings, classes=sorted(wanted), matches_ended=whole, held_out=held,
+    report = dict(recordings=args.recordings, classes=sorted(wanted), matches_ended=whole, held_out=held, rows_of_open_matches=open_rows,
                   rows_per_match=np.bincount(m).tolist(), fit_rows=len(rows), best_epoch=best[2], train_seconds=round(seconds),
                   parameters=sum(p.numel() for p in net.parameters()), gate=gate, seed=args.seed,
                   fit_presses=int((d["button"][rows] > 0).sum()), most_frequent={c: names.names[v] for c, v in modes.items()},

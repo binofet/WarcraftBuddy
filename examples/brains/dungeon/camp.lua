@@ -2,6 +2,7 @@
 -- the dead. Each function returns true when it used the tick.
 local class = include("class")
 local field = include("field")
+local protect = include("keep")
 -- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
 local holdings_obs, holdings_list
 local function holdings(obs)
@@ -55,6 +56,7 @@ function M.press(obs, name, guid)
   if f.cast_time > 0 and obs.moving then wb.stop() return true end
   memory.camp_at[id] = obs.tick
   if guid then wb.cast(id, guid) else wb.cast(id) end
+  class.pressed_beside(obs, id)
   return true
 end
 
@@ -123,8 +125,23 @@ local function in_reach(unit)
   return unit.distance < 30 or M.boss(unit) and not (memory.looted and memory.looted[unit.guid])
 end
 
+-- In combat by the server's mark alone, nobody in view fighting: no reason to leave a body closed. The server opens
+-- one in combat too (AzerothCore, WorldSession::HandleLootOpcode and Player::SendLoot ask only whether we are
+-- alive, stunned, charmed, fleeing or falling). (Rattlegore, 28 December 2026, 07:18:28: Malsyn eight yards off with
+-- two places free, held in combat by a Rat far out of view: "left closed: in a fight". The four others had opened it and
+-- found nothing left for them; the Viewing Room Key was never had.)
+local function fighting(obs)
+  if not obs.in_combat then return false end
+  local ours = field.ours(obs)
+  for _, u in ipairs(obs.units or {}) do
+    if not u.dead and (u.health or 0) > 0 and field.in_fight(u) and
+       (u.hostile or not u.is_player and not ours[u.guid] and u.target and ours[u.target]) then return true end
+  end
+  return false
+end
+
 function M.loot(obs)
-  if obs.in_combat or obs.free_slots == 0 then return false end
+  if obs.free_slots == 0 or fighting(obs) then return false end
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
   memory.looted = memory.looted or {}
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
@@ -185,7 +202,7 @@ end
 -- Why M.loot leaves this body closed just now; nil when it would open it.
 function M.closed(obs, unit)
   if obs.free_slots == 0 then return "no free place in the bags" end
-  if obs.in_combat then return "in a fight" end
+  if fighting(obs) then return "in a fight" end
   local wants = obs.free_slots <= KEPT and quest_wants(obs) or nil
   if wants and not M.boss(unit) and not drops_one(unit.entry, wants) then return string.format("%d places left, kept for a quest", obs.free_slots) end
   if not in_reach(unit) then return string.format("%.0f yards off", unit.distance) end
@@ -202,10 +219,22 @@ local function restores(item, aura)
   return f ~= nil and (f.auras[1] == aura or f.auras[2] == aura)
 end
 
+-- What it gives in five seconds: the most of its spell's values (Drink 1133 gives 249, 1135 332, 1137 489; Spell.dbc).
+local function strength(item)
+  local f, most = wb.spell(item.use_spell), 0
+  for i = 1, 3 do most = math.max(most, f and f.points and tonumber(f.points[i]) or 0) end
+  return most
+end
+-- How many we hold, and the one that gives most. (Until 30 December 2026 it was the last one in the bags, whatever it
+-- gave. A rest can be short: on Zul'Farrak's stair fifteen seconds between two waves.)
 local function stock(obs, aura)
-  local n, one = 0, nil
+  local n, one, most = 0, nil, nil
   for _, item in ipairs(holdings(obs)) do
-    if (item.required_level or 0) <= obs.level and restores(item, aura) then n, one = n + item.count, item end
+    if (item.required_level or 0) <= obs.level and restores(item, aura) then
+      local gives = strength(item)
+      n = n + item.count
+      if not one or gives >= most then one, most = item, gives end
+    end
   end
   return n, one
 end
@@ -339,9 +368,11 @@ function M.hand(obs)
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
   end
-  -- Mana potions handed to us are no water (share.lua): we may ask for that all the same.
+  -- Mana potions or a Healthstone handed to us are no water (share.lua): we may ask for that all the same.
   for _, i in ipairs(type(t.their_items) == "table" and t.their_items or {}) do
     for _, d in ipairs(M.MANA_POTIONS) do if d[2] == i.entry then h.potions = true end end
+    local d = wb.item and wb.item(i.entry)
+    if type(d) == "table" and string.find(d.name or "", "Healthstone", 1, true) then h.potions = true end
   end
   -- Ours to take: we put nothing, and accept once they have.
   if include("share").make_room(obs, t, h) then return true end
@@ -417,12 +448,18 @@ function M.consume(obs, full)
 end
 
 -- Buffs on the others, topping up the wounded, water for ourselves.
+-- `full`: up to the mark the leader waits for before a boss or a big pull (M.FULL). `quiet`: nobody fights us, whatever the mark
+-- of combat says; the wounded are mended then too, and nothing else is done. (Paxdan's five, Scholomance, 29 Dec 2026, 11:26:54
+-- to 11:39:18: a fight over, all but the rogue still held in combat by nobody in view. The tank at 3,689 of 4,331, 85.2%: over
+-- the 85 mended to here, under the 90 waited for there, and in combat nothing was mended at all. The healer four yards off with
+-- full mana; one heal sent by hand, and they pulled within fifteen seconds.)
+M.FULL = 0.9
 local GROUP = { ["Power Word: Fortitude"] = "Prayer of Fortitude", ["Arcane Intellect"] = "Arcane Brilliance", ["Mark of the Wild"] = "Gift of the Wild" }
 local GIFTS = { [5] = "Power Word: Fortitude", [8] = "Arcane Intellect", [11] = "Mark of the Wild" }
-function M.care(obs, role)
-  if obs.in_combat then return false end
+function M.care(obs, role, full, quiet)
+  if obs.in_combat and not quiet then return false end
   if role == "healer" and obs.power > obs.max_power * 0.25 then
-    local worst, least = nil, 0.85
+    local worst, least = nil, full and M.FULL or 0.85
     if obs.health / obs.max_health < least then worst, least = obs, obs.health / obs.max_health end
     for _, m in ipairs(obs.party) do
       if m.in_view and not m.dead and m.max_health > 0 and m.distance < 35 and m.health / m.max_health < least then
@@ -434,8 +471,10 @@ function M.care(obs, role)
       for _, name in ipairs({ "Greater Heal", "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
         if M.press(obs, name, worst.guid) then return true end
       end
+    elseif M.beside and M.beside(obs, least) then return true   -- then those of the place who fight beside us (party.lua)
     end
   end
+  if obs.in_combat then return false end
   local gift = GIFTS[obs.class]
   if gift and M.known(gift) then
     memory.given = memory.given or {}
@@ -489,7 +528,7 @@ function M.dress(obs)
   local two_hander = on[15] and on[15].inventory_type == 17
   memory.dressed = memory.dressed or {}
   for _, item in ipairs(holdings(obs)) do
-    local slots = not item.worn and WORN[item.inventory_type or 0]
+    local slots = not item.worn and not (protect.prize and protect.prize(item)) and WORN[item.inventory_type or 0]
     local at = memory.dressed[item.guid]
     local new = slots and (item.required_level or 0) <= obs.level and not (at and obs.tick >= at and obs.tick - at < 2400) and
                 wb.item(item.entry)
@@ -584,7 +623,7 @@ local function for_sale(obs)
   local out = {}
   local stays = M.tank and include("arms").kept(holdings(obs), obs.level) or {}
   for _, item in ipairs(holdings(obs)) do
-    if not item.worn and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+    if not item.worn and not (protect.prize and protect.prize(item)) and not stays[item.guid] and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
       if info and SELLS[info.class] then out[#out + 1] = item end
     end
@@ -627,6 +666,18 @@ local function stays_worn(obs)
   end
 end
 
+-- Too few places to begin a run with, and a smith who can mend that. M.places (party.lua,
+-- outside the door): as many as the dungeon has bosses; else four. Only where what he buys
+-- brings us to it, or to the four (dga 2026-12-25 02:21:53: Degzan at three free four
+-- minutes after a full round, the rest water, food and gems we keep; a town was asked for
+-- again). A raid's five sells nothing: no round for it.
+local function room_short(obs)
+  local free = obs.free_slots
+  if M.keep_all or type(free) ~= "number" or free >= (M.places or 4) then return false end
+  local sell = #for_sale(obs)
+  return sell > 0 and (free + sell >= (M.places or 4) or free < 4 and free + sell >= 4)
+end
+
 local function wear(obs)
   local have, full = 0, 0
   local ours = stays_worn(obs)
@@ -655,6 +706,7 @@ function M.needs(obs)
   -- of water we keep is no errand (dgh 2026-12-25 03:16:00: the mage at
   -- three free with 96 conjured waters, mended forty minutes before, and a
   -- town was asked for at the dungeon's door).
+  if M.places and room_short(obs) then return true end   -- before a run: a place for each boss
   if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
   if M.keep_all then return false end   -- nothing to sell: no errand for room
   local sell = #for_sale(obs)
@@ -773,6 +825,17 @@ local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 11
 -- went to the smith alone; the hunter stood at the Ramparts' door with an
 -- empty quiver). The best the level may use is looked for first.
 local ARROWS = { { 65, 28056 }, { 55, 28053 }, { 40, 11285 }, { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
+-- What a run's worth of the best drink costs one of that level; nil where the price is not known.
+local PACK = 5   -- drinks for one price: all six are sold so (item data, BuyCount)
+function M.drink_cost(level)
+  for _, d in ipairs(DRINKS) do
+    if type(level) == "number" and d[1] <= level then
+      local f = wb.item and wb.item(d[2])
+      local price = type(f) == "table" and tonumber(f.buy_price) or 0
+      return price > 0 and math.ceil((M.run_drinks or 40) / PACK) * price or nil
+    end
+  end
+end
 -- How far from the smith a seller still belongs to the same town. Measured on
 -- the published spawns of the three continents: of 349 smiths with a seller of
 -- something to throw of their own faction within 2,000 yards, 320 have one
@@ -792,6 +855,8 @@ local function ammo_kind(obs)
     end
   end
 end
+
+M.ammo_kind = ammo_kind   -- ammo_home.lua
 
 local function ammo_left(obs, sub)
   local n = 0
@@ -839,7 +904,7 @@ end
 -- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
 -- went in unshopped behind a restart and one came out again for arrows):
 -- "a" a ranged weapon worn and too little ammunition for it (`too_few`); "b" a
--- worn piece under a fifth of its durability; "r" fewer than four free slots;
+-- worn piece under a fifth of its durability; "r" fewer free slots than bosses (`room_short`);
 -- "t" a level past our last training; "v" no spell to raise the dead, of a class that has one; "h" a hunter with no pet (not shopped
 -- for, see below). "-" with none. Said in "hi"; the
 -- leader makes a shop round of it before going in, once a run.
@@ -851,20 +916,7 @@ function M.start_lacks(obs)
   for _, item in ipairs(holdings(obs)) do
     if (item.max_durability or 0) > 0 and ours(item) and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
   end
-  -- Bag room only where a smith can make it: enough stacks he buys to
-  -- bring us to four (dga 2026-12-25 02:21:53: Degzan at three free four
-  -- minutes after a full round, the rest water, food and gems we keep; a
-  -- town was asked for again).
-  if type(obs.free_slots) == "number" and obs.free_slots < 4 then
-    local sell = 0
-    for _, item in ipairs(holdings(obs)) do
-      if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
-        local info = wb.item(item.entry)
-        if info and SELLS[info.class] then sell = sell + 1 end
-      end
-    end
-    if obs.free_slots + sell >= 4 then s = s .. "r" end
-  end
+  if room_short(obs) then s = s .. "r" end
   if M.untrained and M.untrained(obs) then s = s .. "t" end
   if M.no_raise and M.no_raise(obs) then s = s .. "v" end   -- a round for this alone, and that stop first
   -- "h": a hunter with no pet out. Not shopped for: the leader gives it a
@@ -975,8 +1027,10 @@ function M.short(obs, any_purse)
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
   -- A run takes about 1700 (dgh Gnomeregan 2026-12-24: Ragsyn's 1615 gone
   -- in 105 minutes, before the last boss; Thrall: 3000). Asked below 2000.
+  -- Two whole runs of it since 2026-12-28, not in the raid's fives: 3,011 bought
+  -- on 2026-12-27 19:00 were gone at 23:59, in the second Kraul run after an Armory run.
   if sub and money > 300 and ammo_left(obs, sub) < 2000 then
-    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 3000 }
+    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = M.keep_all and 3000 or 2 * 1700 }
   end
   -- A warrior with nothing to throw or shoot: a throwing weapon, to pull with
   -- (throw.lua): never used up, one is enough. Only where one is sold in the
@@ -1062,6 +1116,8 @@ end
 local TRAINER = 0x20
 local function trained_level()
   if type(memory.trained_at) == "number" then return memory.trained_at end
+  if memory.trained_checked then return end   -- the store was asked already this session and had no trained; only a training writes one, and that sets trained_at itself
+  memory.trained_checked = true
   local k = wb.kept and wb.kept()
   if type(k) == "table" and type(k.trained) == "number" then memory.trained_at = k.trained return k.trained end
 end
@@ -1452,7 +1508,9 @@ function M.may_use(obs, object)
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
       elseif (w.lock_type == 10 or w.lock_type == 12) and quick_open(object) then
         return true
-      elseif (w.lock_type == 5 or w.lock_type == 13) and plain_open(object) then
+      -- 14: struck open by the Attacking every character knows (spell 8386 of the client's own
+      -- table; the Larva Spewer in Maraudon, lock 99, 29 December 2026).
+      elseif (w.lock_type == 5 or w.lock_type == 13 or w.lock_type == 14) and plain_open(object) then
         return true
       end
     end

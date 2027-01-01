@@ -44,6 +44,7 @@ return {
   [4807] = { name = "Blackfathom Myrmidon", how = "ran off" },   -- ran off 1 of the 57 times it was low
   [6206] = { name = "Caverndeep Burrower", how = "ran off" },   -- ran off 1 of the 10 times it was low
   [6427] = { name = "Haunting Phantasm", how = "summoned" },   -- 4 of them seen to call
+  [7275] = { name = "Shadowpriest Sezz'ziz", how = "summons" },   -- 30 December 2026, the leaders' logs of four fives at Zul'Farrak's stair: from half a minute into the fight on two and more at once, every ten to twenty seconds, at 1874 1199 and 1895 1199, ten yards from where he stands, until he fell; none after
   [7849] = { name = "Mobile Alert System", how = "summons" },   -- 50 fights in the leaders' logs to 26 December 2026, others joined in 28 of them; a Mechanized Sentry and a Leprous Defender within five yards of it in the recording dg4a-gnomer-pk2
   [10411] = { name = "Eye of Naxxramas", how = "summoned" },   -- in 2 lines of our leaders
   [10419] = { name = "Crimson Conjuror", how = "summoned" },   -- in 15 lines of our leaders

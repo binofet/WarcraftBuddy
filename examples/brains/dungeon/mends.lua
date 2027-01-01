@@ -4,12 +4,27 @@
 -- Healing Ward, five health, gave him 17,498 of his 75,174 back in seven
 -- beats; each of us walked away from it as from a mine, and the healer was
 -- dry with a third of him left.)
+-- A row may say another reason than mending ("burns us"): anything planted that falls to one shot and is better shot than
+-- walked away from. (Zul'Farrak, six logs of 28 and 29 Dec 2026: 2,297 steps off Lava Spout Totems, and 487 times the
+-- tank's place moved for one. Bardan, 29 Dec, 10:11:00: eighteen yards from where the fight was planned, toward the next
+-- pack, which joined thirteen seconds later, and Velratha after it; a wipe.)
 local M = {}
 M.REACH = 30   -- yards
 
 function M.is(here, u)
-  return type(here) == "table" and type(here.mends) == "table" and type(u) == "table" and here.mends[u.entry] == true
+  return type(here) == "table" and type(here.mends) == "table" and type(u) == "table" and here.mends[u.entry or 0] and true or false
 end
+
+-- What we say of it.
+function M.why(here, u)
+  local w = here.mends[u.entry]
+  return type(w) == "string" and w or "mends them"
+end
+
+-- The trolls' healing wards, in any dungeon: each only heals its own side, so nobody steps off one. Too much health to be
+-- shot first. (By the client's Spell.dbc: what the spells named Healing Ward, 4971, 5605, 6274 and 11899, call. In the
+-- same six logs 1,602 steps off them.)
+M.WARDS = { [2992] = true, [3560] = true, [3844] = true, [8179] = true }
 
 -- The nearest one standing in reach and in sight, or nil.
 function M.first(obs, here)

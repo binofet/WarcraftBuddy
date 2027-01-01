@@ -100,6 +100,7 @@ W.x, W.y = 1269, -4899 run(20)
 expect(not has("landed"), "aboard, on the other map: not landed yet", all())
 W.x, W.y, W.aboard = 1331, -4649, nil memory.life.ride = nil run(5)
 expect(has("landed") and memory.errands.job and memory.errands.job.entry == FAR_TEACHER, "set down: to the one nearest the tower", all())
+expect(memory.errands.job.trip.flew, "set down by the ship: what can be walked in the time is worth it, as after a flight (training_trip.lua)")
 
 -- When nobody sails.
 world({ shut = true }) expect(not run(200, far), "the gate shut: nobody", all())
@@ -240,8 +241,54 @@ expect(step(9000, function() return W.rides > 0 and not far() end) and not learn
 jeweller() W.trades.input("trade jewelcrafting") step(60, far) step(3)
 start_up() W.trades = include("trades") W.trades.picks = true
 expect(step(900, function() return not far() end) and learnt() and W.map == 1, "a restart over there: the lesson, and home", all())
+jeweller() memory.trades = { job = { craft = "Alchemy", lesson = "Apprentice Alchemist", need = "learn", line = 171, entry = 11042, at = { entry = 11042, map = 1, x = 6900, y = 500, z = 8 }, since = W.t } }
+W.trades.input("trade jewelcrafting")
+expect(step(1500, function() return W.rides > 0 and not far() end) and learnt() and has("Alchemy is no craft of ours now"), "on the way to another craft's teacher as the order comes: that way is left", all())
 jeweller({ map = 0, x = -900, y = -3500 }) W.trades.input("trade jewelcrafting") step(200)
-expect(not far() and has("the craft waits: no ride to a teacher from here"), "from the Eastern Kingdoms: no one ride, said", all())
+expect(not far() and has("the craft waits: no ride to a teacher from here"), "north of the Burning Steppes, no flight known and no tunnel: no ride, said", all())
+-- From the Eastern Kingdoms by two boats, a change at Auberdine.
+local function east(over, x, y)
+  jeweller(over) W.map, W.x, W.y, W.bound = 0, x or -9000, y or 400, 0
+  HOME = { map = 0, x = W.x, y = W.y, z = 60 }
+  W.trades.input("trade jewelcrafting")
+end
+local function tunnel() travel.tunnels = true travel.flies = function(o, p) return travel.by_tunnel(o, p) ~= nil end end      -- (start_up: no flights)
+local ways = {}
+local function sailed(n) ways = {} local was = 0 return step(n, function() if W.rides > was then was = W.rides ways[was] = W.by end return was > 0 and not far() end) end
+east()
+expect(sailed(3000) and learnt() and table.concat(ways, ", ") == "Auberdine-Stormwind boat, Azuremyst-Auberdine boat" and W.map == 0 and W.stoned, "from Elwynn: two boats, the lesson, and home by the stone", all())
+expect(has("by the Auberdine-Stormwind boat and another") and has("half way, on by the next ride") and W.back_home == true, "said; no new home on the way", all())
+east({ stone = false })
+expect(sailed(3000) and learnt() and W.rides == 4 and ways[3] == "Azuremyst-Auberdine boat" and ways[4] == "Auberdine-Stormwind boat" and W.map == 0, "the stone not ready: home by the same two", table.concat(ways, ", ") .. all())
+east({}, -900, -2500) tunnel()
+expect(sailed(3000) and learnt() and ways[1] == "Auberdine-Stormwind boat", "from Arathi's side, the tunnel's door in reach: to Stormwind's pier first", all())
+east({ stone = false }, -900, -2500) tunnel()
+expect(sailed(3000) and learnt() and W.rides == 4 and W.map == 0, "and home the same way, though Stormwind is not on our side of the mountains", all())
+east({}, 2000, -3500) tunnel() step(200)
+expect(not far() and has("no ride to a teacher"), "over a trip from the tunnel's door and no flight: no", all())
+east({}, 2000, -3500) tunnel() travel.by_air = function() return true end
+expect(step(60, far) and memory.life.ride.from.x == -8650.2, "a flight there known: goes", all())
+east({}, -3600, -900) step(200) expect(not far(), "in Menethil, no flight: not to Theramore, 11,700 yd from the other pier", all())
+-- Wrong at the change: home from there, not left standing.
+local function half() east() step(200, function() return W.rides == 1 end) end
+half() W.dock = true step(5) memory.life.ride = nil step(5) memory.life.ride = nil W.stone = false step(8)
+expect(far() and far().home and has("no ride, half way: home") and memory.errands.trip_failed, "no second boat, twice: home", all())
+expect(memory.life.ride and memory.life.ride.name == "Auberdine-Stormwind boat", "the stone not ready: by the boat we came with", all())
+W.dock = nil step(40)
+expect(not far() and W.map == 0 and not learnt(), "and there it is over", all())
+W.x, W.y = -9000, 400 step(200) expect(not far(), "and not again within the hour", all())
+half() W.dock = true W.stone = false step(5) W.t = W.t + 9500 step(1)
+expect(not far().home, "forty minutes are counted from the change", all())
+W.t = W.t + 200 step(1) expect(far().home and has("forty minutes on the way, half way: home"), "and then: home", all())
+half() W.dock = true step(5) start_up() W.trades = include("trades") W.trades.picks, W.dock = true, nil
+expect(step(900, function() return not far() end) and learnt() and W.map == 0, "a restart at Auberdine: on, and home", all())
+east() W.dock = true step(60, far) W.t = W.t + 9700 step(1)
+expect(not far() and has("over after") and memory.life.ride == nil, "forty minutes and never aboard: over, no ride left behind", all())
+-- Saving for riding: a first lesson is coppers, and waits behind no savings (Wyndan, 27 Dec).
+jeweller({ money = 51099 }) errands.put_by = function() return 600000 end W.trades.input("trade jewelcrafting")
+expect(step(1500, function() return W.rides > 0 and not far() end) and learnt(), "5 gold and saving 60 for riding: goes, and learns", all())
+jeweller({ money = 51099 }) errands.put_by = function() return 600000 end errands.repair_estimate = function() return 51000 end W.trades.input("trade jewelcrafting") step(200)
+expect(not far() and has("the craft waits: too little money"), "the repair comes first all the same", all())
 jeweller({ money = 100 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("the craft waits: too little money"), "no money: said", all())
 jeweller(nil, { { id = 393, value = 1, max = 75 }, { id = 186, value = 1, max = 75 } }) W.trades.input("trade jewelcrafting") step(200)
@@ -250,4 +297,74 @@ jeweller({ closed = true }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and has("no craft is taken up here"), "where the policy opens no crafts: refused", all())
 jeweller({ map = 530, x = -1516, y = -10993 }) W.trades.input("trade jewelcrafting") step(200)
 expect(not far() and W.rides == 0 and not has("the craft waits"), "on the Exodar's islands already: no ride, and none missed", all())
+-- The next rank (Farii: skill 50, level 10, 5 silver; 125, 20, 50 silver; 200, 35, 5 gold), without an order.
+local function ranked(value, max, over)
+  jeweller(over, { { id = 755, value = value, max = max } })
+  W.kept, W.trades.ranks = { trades = { craft = 755 } }, true
+  local cost = ({ [75] = 500, [150] = 5000, [225] = 50000 })[max] or 100000
+  wb.recipes = function() return over and over.recipe and { { spell = 9, name = "Ring", skill = 755, colour = over.recipe, makes = 5, reagents = {} } } or {} end
+  wb.spell = function(id) return id == 9 and { name = "Ring", effects = { 24 }, auras = {} } or SPELLS[id] end
+  wb.item = function() return { buy_price = 1, name = "tool" } end
+  wb.items = function() return { { entry = 20815, count = 1 } } end
+  wb.trainer_spells = function() return W.shown and { npc = "F", spells = { { spell = 99, name = "Next rank", cost = W.asks or cost, level = 5, state = W.skills[1].max > max and "known" or "available" } } } or nil end
+  wb.learn = function() W.skills[1].max, W.money, W.got = max + 75, W.money - (W.asks or cost), true return true end
+end
+local function round(n) return step(n or 1500, function() return W.rides > 0 and not far() end) end
+ranked(60, 75, { money = 3000 })
+expect(step(300, far) and far().craft == 755 and far().price == 500 and has("for a craft's next rank to Farii"), "skill 60 of 75: to Farii for the next rank", all())
+expect(W.kept.errands.training.far.max == 75 and errands.purse(obs({ level = 39 }), memory.errands) <= 2500, "its price put by on the way, and kept", errands.purse(obs({ level = 39 }), memory.errands))
+expect(round() and W.got and W.map == 1 and has("the next rank is learnt: home"), "learnt, and home", all())
+W.x, W.y = 6400, 500 step(400) expect(not far() and W.rides == 1, "once: 60 is far from 150", all())
+ranked(60, 75, { money = 3000 }) step(300, far) step(3) start_up() W.trades = include("trades") W.trades.picks = true      -- (shut meanwhile: who is on the way goes on)
+expect(round() and W.got and W.map == 1, "a restart over there: the rank all the same", all())
+ranked(200, 225, { money = 50550 + 95 }) expect(step(300, far) and round() and W.got, "the last one, 5 gold, the money just there: paid", all())
+local function stays(what, value, max, over, first) ranked(value, max, over) if first then first() end step(400) expect(not far() and W.rides == 0, what, all()) end
+-- Who may: the residents' policy says so, others by name.
+expect(include("trades").ranks == true and assert(loadfile(BRAINS .. "/world/trades.lua"))().ranks == false, "shut unless a policy opens it", "")
+stays("where the policy leaves it shut: not", 60, 75, { money = 3000 }, function() W.trades.ranks = false end)
+expect(W.trades.input("trade ranks on") and W.kept.trades.ranks == "on" and W.kept.trades.craft == 755 and step(300, far), "\"trade ranks on\": goes", all())
+ranked(60, 75, { money = 3000 }) W.trades.input("trade ranks on") start_up() W.trades = include("trades") W.trades.picks = true
+expect(step(300, far), "and after a restart too", all())
+stays("\"trade ranks off\": not, whatever the policy says", 60, 75, { money = 3000 }, function() W.trades.input("trade ranks off") end)
+jeweller() W.trades.ranks = false W.trades.input("trade jewelcrafting") expect(step(60, far), "a first lesson by order: as ever", all())
+stays("skill 49 of 75: not yet", 49, 75, { money = 3000 })
+stays("the price there and the flights not: waits", 60, 75, { money = 800 })
+expect(has("the craft waits: too little money for the next rank"), "said", all())
+stays("saving for riding: waits", 60, 75, { money = 51099 }, function() errands.put_by = function() return 600000 end end)
+stays("a recipe that still teaches: made first", 60, 75, { money = 3000, recipe = "orange" })
+stays("300: the teacher has no more", 300, 300, { money = 900000 })
+stays("a teacher on this map: no ship", 60, 75, { money = 3000 }, function()
+  wb.services = function() return { { entry = 77, x = 6000, y = 500, z = 8 } } end
+  wb.creature = function() return { subname = "Jewelcrafting Trainer" } end
+  W.trades.open = function() return true end W.stuck = true
+end)
+-- A prize ordered of us (29 Dec): skilled enough for it, its recipe not learnt, another still orange: to Farii for that one.
+local function prized(value, order)
+  ranked(value, 75, { money = 3000, recipe = "orange" })
+  W.trades.ranks = false
+  W.kept.prize = order
+  wb.recipe = function(s) return { spell = s, skill = 755, makes = 21934, name = "Necklace", reagents = {} } end
+  local ring = wb.recipes()[1]
+  wb.recipes = function() return W.got and { ring, { spell = 26928, name = "Necklace", skill = 755, colour = "orange", makes = 21934, reagents = {} } } or { ring } end
+  local spell = wb.spell
+  wb.spell = function(id) return id == 26928 and { name = "Necklace", effects = { 24 }, auras = {} } or spell(id) end
+  wb.spell_count = function() return W.got and 9 or 8 end
+  wb.trainer_spells = function() return W.shown and { npc = "F", spells = { { spell = 26928, name = "Necklace", cost = 50, level = 5, state = W.got and "known" or "available" } } } or nil end
+  wb.learn = function() W.money, W.got = W.money - 50, true return true end
+end
+prized(42, { spell = 26928, also = {}, asks = 30 })
+expect(step(300, far) and far().lesson == 26928 and has("a prize's recipe, to Farii"), "a prize's recipe lacking: to Farii, though the policy opens no ranks", all())
+expect(W.kept.errands.training.far.lesson == 26928, "kept", "")
+expect(round() and W.got and W.map == 1 and has("the recipe is learnt: home"), "learnt, and home", all())
+W.x, W.y = 6400, 500 step(400) expect(not far() and W.rides == 1, "once", all())
+prized(29, { spell = 26928, also = {}, asks = 30 }) step(400) expect(not far() and W.rides == 0, "a point short of it: not yet", all())
+prized(42, { spell = 26928, also = {} }) step(400) expect(not far() and W.rides == 0, "an order from before, without the skill it asks for: as it was", all())
+wb.recipe = nil
+ranked(60, 75, { money = 3000, asks = 90000 })
+expect(round() and not W.got and W.map == 1 and has("the next rank was not to be had: home"), "dearer than we thought: one visit, and home", all())
+W.x, W.y = 6400, 500 step(400) expect(W.rides == 1, "and not off again at once", all())
+-- Too dear at the last visit, and only the money has come since: with the flights paid and the price put by, no turning round before Farii.
+ranked(60, 75, { money = 1120 }) memory.trades = { want = {}, keep = {}, later = {}, taught = { ["755"] = { value = 60, dear = 500 } } }
+step(300, far) W.money = W.money - 420
+expect(round() and W.got, "the money has come: flights paid, and learnt", all())
 if bad > 0 then error("failed: " .. bad) end

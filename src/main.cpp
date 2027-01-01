@@ -19,6 +19,8 @@
 #include "base/log.h"
 #include "base/loop.h"
 #include "bus/bus.h"
+#include "bus/relay.h"
+#include "net/way.h"
 #include "game/character.h"
 #include "game/config.h"
 #include "data/transports.h"
@@ -38,6 +40,8 @@ int usage() {
         "                            create a character (one request, with readback)\n"
         "  wb ps                     list running characters\n"
         "  wb discover               one JSON line per character for a spectator director\n"
+        "  wb way [port ...]         carry TCP connections between two machines in one compressed stream\n"
+        "  wb relay                  join the characters of two machines: one on each, their pipes tied together\n"
         "  wb watch <character> [seconds]\n"
         "                            print the character's spectator stream as text\n"
         "  wb dump <recording> [-q]  print a spectator recording, or just its summary\n"
@@ -113,14 +117,15 @@ int run(const std::vector<std::string>& paths, bool list_only, const CreateArgs*
   bool asked = false;
   loop.add(sfd, EPOLLIN, [&](uint32_t) {
     signalfd_siginfo info;
-    while (read(sfd, &info, sizeof info) == sizeof info) {
-    }
+    while (read(sfd, &info, sizeof info) == sizeof info)
+      fprintf(stderr, "wb: asked to end by signal %u from process %u\n", info.ssi_signo, info.ssi_pid);
     if (asked) return loop.stop();
     asked = true;
     for (auto& character : characters) character->stop();
   });
 
   loop.run();
+  fprintf(stderr, "wb: ending: %s, %d of %zu still running\n", asked ? "as asked" : "nobody asked", running, characters.size());
   close(sfd);
 
   int rc = 0;
@@ -329,6 +334,12 @@ int main(int argc, char** argv) {
   }
   if (verb == "ps" && args.empty()) return ps();
   if (verb == "discover" && args.empty()) return discover();
+  if (verb == "way") {
+    std::vector<uint16_t> ports;
+    for (const auto& a : args) ports.push_back(static_cast<uint16_t>(atoi(std::string(a).c_str())));
+    return way(ports);
+  }
+  if (verb == "relay" && args.empty()) return relay(bus::default_runtime_dir());
   if (verb == "watch" && (args.size() == 1 || args.size() == 2))
     return watch(args[0], args.size() == 2 ? atoi(args[1].c_str()) : 0);
   if (verb == "dump" && (args.size() == 1 || (args.size() == 2 && args[1] == "-q")))

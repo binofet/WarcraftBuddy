@@ -130,6 +130,30 @@ local function healer_safe(obs, p)
 end
 M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
+-- The healer to ask (healers.lua), chosen once a death, and again when there was no way to it. Nil: nothing known, the
+-- nearest as before. "planning": the ways to them are being planned. A body in a dungeon cannot be gone to: then the nearest.
+local function healer_pick(obs, s)
+  local c = obs.corpse
+  if not c or not c.same_map then return nil end
+  local n = 0
+  for _ in pairs(type(s.passed) == "table" and s.passed or {}) do n = n + 1 end
+  local key = string.format("%d %.0f %.0f %d", obs.map, c.x, c.y, n)
+  -- One chosen before the ways were planned (to 28 Dec, 05:22) names none, and the turn back to the body came after six
+  -- minutes as before: Bertok, a ghost from 04:51, turned round on its way with the new files loaded. Chosen anew.
+  local old = type(s.pick) == "table" and type(s.pick.spot) == "table" and type(s.pick.spot.way) ~= "number"
+  if type(s.pick) ~= "table" or s.pick.key ~= key or old then
+    if type(s.picking) ~= "table" or s.picking.key ~= key then s.picking = { key = key, ways = {} } end
+    local spot, first = include("healers").pick(obs, travel.side(obs), c, s.passed, s.picking.ways)
+    if spot == "planning" then return spot end
+    s.pick, s.picking = { key = key, spot = spot }, nil
+    if spot and first.foe >= obs.level then
+      wb.log(string.format("the nearest spirit healer sets us down at %.0f %.0f among creatures of level %d: %s %.0f %.0f, %.0f yd", first.x, first.y, first.foe,
+                           spot.down == first and "there all the same, no better one is worth the way:" or "to the one at", spot.x, spot.y, spot.way))
+    end
+  end
+  return type(s.pick.spot) == "table" and s.pick.spot or nil
+end
+
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local HEARTH_WAIT = 7200                    -- half an hour: Spell.dbc, 8690, category recovery 1,800,000 ms
 local function recover(obs)
@@ -226,15 +250,37 @@ local function recover(obs)
   -- hours. So the healer at once; and if the way to one is no way, the next nearest, each once.
   -- (After a restart only the missing answer tells it.)
   local elsewhere = s.unanswered or type(s.died_map) == "number" and s.died_map ~= obs.map
+  -- In broken gear and killed by creatures: not up beside them with half our health and a weapon that is none, where the
+  -- healer sets us down on better ground. It wears the gear by a quarter, which broken gear has not; the sickness is sat
+  -- out. Fenbel (46, all ten pieces broken) rose by its body among the coyotes of the Badlands and was killed by them five
+  -- times from 10:57 to 11:10 on 29 Dec. All logs to that day, over level 20, nine deaths and more since the last repair, the
+  -- healer's ground over 150 yd from the body: dead again within half an hour 5,894 of 9,315 up by the body, 3,791 of 7,745
+  -- by the healer. From 75 to 150 yd the two do not differ by more than chance (594 of 898, 526 of 842): by the body, as
+  -- before. Asked once a death.
+  local gear = memory.errands
+  if not s.ruin_asked and corpse and corpse.same_map and not elsewhere and not s.by_players and not s.no_healer and not s.crowded and
+     type(gear) == "table" and (gear.broken or gear.ragged) then
+    local near = healer_pick(obs, s)
+    if near == "planning" then return end
+    s.ruin_asked = true
+    near = near and near.down
+    if near and math.sqrt((near.x - corpse.x) ^ 2 + (near.y - corpse.y) ^ 2) > 150 and healer_safe(obs, near) then
+      wb.log("in broken gear, and killed by creatures: not up beside them, to the spirit healer")
+      s.crowded = true
+    end
+  end
   local long = elsewhere or obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- Six minutes after the healer without reaching it: four to the body, then
   -- the healer again. (A minute was too short for a healer 755 yards off:
   -- Dunhil turned back 268 short each time, a ghost for over an hour.)
-  local lost = not elsewhere and s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map
+  -- And the time its way takes on top: Sortok turned back three times on one of eleven minutes (28 Dec).
+  local on = type(s.pick) == "table" and type(s.pick.spot) == "table" and type(s.pick.spot.way) == "number" and s.pick.spot.way or 0
+  local try = 1440 + on * 4 / (type(obs.run_speed) == "number" and obs.run_speed > 0 and obs.run_speed or 7)
+  local lost = not elsewhere and s.seeking and (obs.tick - s.seeking) % (try + 960) > try and corpse and corpse.same_map
   -- Whichever healer a ghost takes, the server sets it down at the graveyard
-  -- nearest its BODY (SendSpiritResurrect). The walk to one far from where we
+  -- nearest its BODY, of those of the zone the ghost stands in (healers.lua). The walk to one far from where we
   -- keep dying brought nobody away: chosen 6,501 times, put back 2,195 times
   -- and more, 650 to 1,250 yards each (logs to 25 Dec). So the nearest. And
   -- where that graveyard itself is what kills us (Gernus, 31, set down among
@@ -246,9 +292,16 @@ local function recover(obs)
     s.no_healer, s.healer_shut = true, true
     wb.log("the graveyard here is what kills us: up by the body")
   end
+  local pick
+  if long and not lost and not s.no_healer then
+    pick = healer_pick(obs, s)
+    if pick == "planning" then return end
+  end
   if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
-      if unit.spirit_healer and (s.healer_tries or 0) < 8 and not s.no_healer then
+      -- One in sight that is not the one chosen (its spawn point, 30 yards) is passed by.
+      if unit.spirit_healer and (s.healer_tries or 0) < 8 and not s.no_healer and
+         (not pick or math.sqrt((unit.x - pick.x) ^ 2 + (unit.y - pick.y) ^ 2) < 30) then
         if unit.distance > 4 then
           if not obs.moving then wb.approach(unit.guid, 3) end
         elseif obs.tick - (s.healer_at or -99) > 20 then
@@ -263,8 +316,8 @@ local function recover(obs)
     if obs.tick - s.ghost_at < 20 then return end
     local passed, n = elsewhere and type(s.passed) == "table" and s.passed or {}, 1
     for _ in pairs(passed) do n = n + 1 end
-    local spot
-    for _, h in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, n) or {}) do
+    local spot = pick or nil
+    for _, h in ipairs(not pick and wb.spawns and wb.spawns(SPIRIT_HEALER, n) or {}) do
       if not passed[string.format("%.0f %.0f", h.x, h.y)] then spot = h break end
     end
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
@@ -383,7 +436,8 @@ local function recover(obs)
     s.fallen_asked = true
     -- Only when the nearest healer's place is a better one than the body's:
     -- over 150 yd from it and safe (healer_safe). Else up by the body.
-    local near = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    local near = healer_pick(obs, s)
+    if near then near = near.down elseif near == nil then near = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1] end
     if near and quest.fallen(obs, { map = obs.map, x = corpse.x, y = corpse.y }) and
        math.sqrt((near.x - corpse.x) ^ 2 + (near.y - corpse.y) ^ 2) > 150 and healer_safe(obs, near) then
       wb.log("the body lies where we fell before: to the spirit healer")
@@ -722,7 +776,11 @@ local function engage(obs, unit)
   if obs.casting_spell or unit.distance > 36 or class.helpless and class.helpless(obs) then s.quiet = obs.tick end
   -- With a broken weapon the server refuses every strike but still lets us swing.
   local bare = memory.errands and memory.errands.broken and (obs.class == 1 or obs.class == 2 or obs.class == 3 or obs.class == 4)
-  if bare or obs.tick - s.quiet > 12 then
+  -- Nor one that fights in arm's reach: it swings all the while, and without a press it waits for its energy or rage.
+  -- Sinister Strike asks 45 energy and 10 come back a second, so a rogue was set aside for twelve seconds in the middle
+  -- of its fights, without a strike or Evasion, at up to 100 energy (Kissyn, rogue 23, recording of 28 Dec 2026: 17 of
+  -- 63 seconds in melee; Korvash, 16, killed after ten such seconds).
+  if bare or obs.tick - s.quiet > 12 and not (class.at_hand and class.at_hand()) then
     if obs.tick - s.quiet > 60 then s.quiet = obs.tick end        -- Give the class another go now and then.
     if obs.attack_target ~= unit.guid then wb.attack(unit.guid) end
     if unit.distance > 4 then
@@ -808,7 +866,7 @@ end
 -- Dunnus's trip, watched with Thrall: map 530 to 0 in two seconds (13:22).
 local ORB = { entry = 184502, map = 530, x = 10032, y = -7000, z = 61 }
 local function outgrown(obs, side)
-  if obs.map ~= ORB.map then return false end
+  if obs.map ~= ORB.map or include("outland").there(obs) then return false end      -- (from Outland nobody walks to it)
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level <= hub.to then return false end
   end
@@ -1453,9 +1511,41 @@ function M.input(text)
   local want = string.match(text, "^seen towns last (o[nf]+)$")
   if want ~= "on" and want ~= "off" then return false end
   memory.life = memory.life or {}
-  memory.life.seen_last = want == "on" or nil
+  memory.life.seen_last = want == "on"
+  if rawget(wb, "kept") and rawget(wb, "keep") then      -- outlives a restart, as the switch in over_sea.lua
+    local k = wb.kept()
+    k = type(k) == "table" and k or {}
+    k.seen_last = want == "on"
+    wb.keep(k)
+  end
   wb.log("towns with enemy players seen: " .. (want == "on" and "last" or "never") .. " for a ride")
   return true
+end
+
+-- The switch as last told, read back once after a restart.
+local function seen_last()
+  local s = memory.life
+  if s.seen_last == nil and not s.seen_read then
+    s.seen_read = true
+    local k = rawget(wb, "kept") and wb.kept()
+    if type(k) == "table" and type(k.seen_last) == "boolean" then
+      s.seen_last = k.seen_last
+      if s.seen_last then wb.log("towns with enemy players seen: last for a ride, as before the restart") end
+    end
+  end
+  return s.seen_last == true
+end
+
+-- Whether every town of ours on this map is for lower levels than ours (the Draenei's isles past 20).
+local function towns_outgrown(obs, side)
+  local any = false
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map then
+      if obs.level <= hub.to then return false end
+      any = true
+    end
+  end
+  return any
 end
 
 -- Our towns on this map all looked round at about our level and nothing left
@@ -1479,31 +1569,52 @@ local function worked_out(obs, side, stalled)
   -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
   -- over the Sepulcher (10-20); a ride only when the best is across the sea,
   -- a tie going to the other side (where we stalled is no better).
-  local last = memory.life.seen_last == true
+  -- Where every town of the map is for lower levels than ours, nothing is to be had by staying: then a seen one comes last
+  -- too, not never. Bexgor and Puxgor (33, 32) came to the Draenei's isles for their riding lesson at 07:23 and
+  -- 06:31 on 27 Dec, and were still there at 05:30 the next day: Nijel's Point was refused them every hour as seen.
+  -- Nor for one in broken gear that earns nothing here (stalled) and so cannot have it mended: Kulnus (31) in Dustwallow, whose
+  -- creatures are of 36 and over, gained nothing from 05:01 to 10:03 on 29 Dec, died 12 times and had 47 copper, while
+  -- Refuge Pointe was refused it every hour as seen. Not for everybody stalled: 1,146 newcomers were refused a ride so.
+  local e = memory.errands
+  local ruined = stalled and type(e) == "table" and (e.broken or e.ragged) and true or false
+  local always = ruined or towns_outgrown(obs, side)
+  local trial = seen_last()
+  local last = always or trial
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) + (last and M.sighted(obs, hub) and LAST_OF_ALL or 0) end
   local here_best, there_best, there_hub
-  for _, hub in ipairs(side.hubs or {}) do
-    if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
-      if hub.map == obs.map and not across(hub) then
-        if not here_best or fit(hub) < here_best then here_best = fit(hub) end
-      -- Never across the sea to a town where one of ours saw an enemy player
-      -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
-      -- Mill while four of ours were leaving it, and made its home there (25
-      -- Dec 05:50).
-      elseif (not there_best or fit(hub) < there_best) and ride.route(obs, hub) then
-        if last or not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
-        elseif not here_best or fit(hub) <= here_best then
-          -- Said once an hour a town, to count whom this holds back (Thrall).
-          local said = memory.life.passed_over or {}
-          memory.life.passed_over = said
-          if not said[hub.name] or obs.tick < said[hub.name] or obs.tick - said[hub.name] >= 14400 then
-            said[hub.name] = obs.tick
-            wb.log(string.format("no ride to %s: one of ours saw an enemy player by it this hour", hub.name))
+  local function weigh()
+    here_best, there_best, there_hub = nil, nil, nil
+    for _, hub in ipairs(side.hubs or {}) do
+      if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
+        if hub.map == obs.map and not across(hub) then
+          if not here_best or fit(hub) < here_best then here_best = fit(hub) end
+        -- Never across the sea to a town where one of ours saw an enemy player
+        -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
+        -- Mill while four of ours were leaving it, and made its home there (25
+        -- Dec 05:50).
+        elseif (not there_best or fit(hub) < there_best) and ride.route(obs, hub) then
+          if last or not M.sighted(obs, hub) then there_best, there_hub = fit(hub), hub
+          elseif not here_best or fit(hub) <= here_best then
+            -- Said once an hour a town, to count whom this holds back (Thrall).
+            local said = memory.life.passed_over or {}
+            memory.life.passed_over = said
+            if not said[hub.name] or obs.tick < said[hub.name] or obs.tick - said[hub.name] >= 14400 then
+              said[hub.name] = obs.tick
+              wb.log(string.format("no ride to %s%s: one of ours saw an enemy player by it this hour", hub.name, trial and " but for the trial" or ""))
+            end
           end
         end
       end
     end
   end
+  -- On trial, whom the rule would have refused is said all the same, by the rule itself: the two halves are held against each
+  -- other from that moment on (tools/seen_towns_trial.py reads both lines).
+  if trial and not always then
+    last = false
+    weigh()
+    last = true
+  end
+  weigh()
   if there_best and (not here_best or there_best <= here_best) then
     if there_best >= LAST_OF_ALL then wb.log(string.format("a ride to %s, though one of ours saw an enemy player by it this hour", there_hub.name)) end
     return there_hub
@@ -1533,7 +1644,7 @@ function M.by_two_rides(obs, side)
         local first = ride.route(obs, far)
         for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
           if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
-             ride.route(first.to, hub) and (s.seen_last == true or not M.sighted(obs, hub)) then
+             ride.route(first.to, hub) and (seen_last() or not M.sighted(obs, hub) or towns_outgrown(obs, side)) then
             local off = math.abs((hub.from + hub.to) / 2 - obs.level) + (M.sighted(obs, hub) and LAST_OF_ALL or 0)
             if not best or off < least then
               best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off
@@ -1594,7 +1705,7 @@ local function ride_away(obs, side)
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
     s.through = route.onward and { map = obs.map, at = obs.tick } or nil
     if route.hand_in then s.landed = nil else M.moved(obs, route.name) end      -- there and back: no new home
-    if not route.onward then include("over_sea").landed(obs, route, M.next_hub(obs, side, nil, true)) end
+    if not route.onward then include("over_sea").landed(obs, route, M.next_hub(obs, side, nil, true), side.towns ~= nil) end
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
@@ -2167,13 +2278,18 @@ local function survey(obs, side)
 end
 
 -- Broken gear and no money to mend it: earn some where creatures are weaker than
--- we are; the young on the ground they began on. Ten minutes, then the quests
--- have their turn for as long: strength() already counts the broken gear.
+-- we are; the young on the ground they began on. With a finished quest in the log, which pays too, ten minutes, and then
+-- the quests have their turn for as long. Without one they brought nothing: Rakfay (48, 27 Dec) killed none in the turns of
+-- the quests at 17:12, 17:32 and one at 18:52, two or three in each of its own.
+-- What carries coin is not looked for: a beast of 40 to 49 has none, but what it drops sells for 1,006 copper in the middle,
+-- where a humanoid's coin and goods come to 819 (the public loot tables).
 local function earn(obs, side)
   if not (memory.errands and (memory.errands.broken or memory.errands.ragged)) then return false end
   local s = store()
   if not s.earning or obs.tick - s.earning >= 4800 then s.earning = obs.tick end
-  if obs.tick - s.earning > 2400 then return false end
+  if obs.tick - s.earning > 2400 then
+    for _, q in ipairs(obs.quests or {}) do if q.complete and not q.failed then return false end end
+  end
   local game = quest.game(obs)
   if game and engage(obs, game) then return true end
   if quest.graze(obs, walk, true) then return true end
@@ -2187,6 +2303,7 @@ local function earn(obs, side)
   end
   return quest.explore(obs, walk, home, 300)
 end
+M.earn = earn          -- for dev/brain-checks/earn_away.lua
 
 -- A step away from the nearest hostile within 40 yd that could hurt us, or from `from`: to a place 50 yd off, chosen
 -- once and walked to. It was "50 yd from the nearest", asked anew each tick: between two of them every step made the
@@ -2508,6 +2625,35 @@ local function fishes(obs, s)
   return true
 end
 
+-- Something begun that a pause would put off: a walk, a trip, a ride, an errand, a leave, a company.
+local function begun(obs, s)
+  local function trip(t) return type(t) == "table" and t.trip ~= nil end
+  return obs.moving or s.leave or s.ride or s.landed or s.retreat or s.hobby == "learn" or company.on() or trip(memory.quest) or
+         trip(memory.class_trip) or trip(memory.mount) or type(memory.errands) == "table" and (memory.errands.job or memory.errands.far)
+end
+
+-- In a capital, when the errands there are done: ten minutes in town, once an hour (city.lua).
+local function in_city(obs, s, begin)
+  local city = include("world/city")
+  if city.on() and (company.on() or s.leave) then city.leave(obs) return false end
+  if not city.step(obs, walk, { free = begin and not begun(obs, s), worked = s.doing == "errand" }) then return false end
+  if s.xp_at then s.xp_at = s.xp_at + 1 end              -- no part of the forty minutes without experience (ride_away)
+  return true
+end
+M.in_city = in_city        -- for dev/brain-checks/city.lua
+
+-- In a town with docks (docks.lua: Booty Bay), when all there is to do in it is done: ten minutes with a line in the water,
+-- then on, and none for fifty. Nobody comes for it, and nothing begun is put off: no walk, trip, ride, order or company.
+local function by_docks(obs, s, begin)
+  local docks = include("world/docks")
+  if begin and not docks.on() then
+    if begun(obs, s) then return false end
+  elseif not docks.on() then return false
+  elseif company.on() then docks.leave(obs) return false end
+  return docks.step(obs, { keep = errands.repair_estimate(obs), safe = no_grave(obs) })
+end
+M.by_docks = by_docks      -- for dev/brain-checks/docks.lua
+
 local function sit_out(obs, s)
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
@@ -2568,15 +2714,17 @@ local function live(obs, side)
   end
   -- Killed by creatures: up from here and off their ground before we rest (M.off_camp).
   if s.died then s.camp_rose = M.camp_rise(obs, s) end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed = nil, nil, nil, nil end
-  s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut = nil, nil, nil, nil, nil
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked, s.died_map, s.unanswered, s.passed, s.pick = nil, nil, nil, nil, nil end
+  s.crowded, s.ground_said, s.body_said, s.unseen_said, s.healer_shut, s.ruin_asked = nil, nil, nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs
     s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
   end
   s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said, s.foe_at = nil, nil, nil, nil, nil, nil
   if include("lifts").aboard(obs) then return "travel" end           -- on a lift: only off it again
-  if slip_out(obs, side) then return "travel" end
+  -- In rags, with the money and a mender to go to: nothing is begun before that, no ride away, no company, no quest.
+  local rags = errands.mending(obs)
+  if (not rags or s.leaving) and slip_out(obs, side) then return "travel" end
   if flee(obs, side) then return "travel" end
   if company.fight(obs, engage) then return "fight" end        -- one target for all of a company (company.lua)
   if pvp.step(obs, walk) then return "fight" end
@@ -2589,10 +2737,10 @@ local function live(obs, side)
       if unit.guid == s.foe and not unit.dead and engage(obs, unit) then return "fight" end
     end
   end
-  local friend = not sick(obs) and band.assist(obs)        -- sick, we help nobody: a quarter of our strength
+  local friend = not rags and not sick(obs) and band.assist(obs)        -- sick, we help nobody: a quarter of our strength
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
-  if band.close(obs, walk) then return "travel" end
-  if band.meet(obs, walk) then return "travel" end
+  if not rags and band.close(obs, walk) then return "travel" end
+  if not rags and band.meet(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
   -- (Where even the graveyard kills us, the hearthstone before that.)
   local hb = s.healer_bad
@@ -2602,15 +2750,17 @@ local function live(obs, side)
   -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
   -- aboard, errands weighed the zeppelin's own vending machines).
-  if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
+  if include("outland").on() and wb.riding and wb.riding() and include("outland").step(obs, walk) then return "travel" end      -- its ship, no stray one
+  if not memory.life.ride and include("ride").stray(obs) then return "travel" end
+  if (memory.life.ride and not rags or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
   -- Just off a ride: to the nearest town of our level before anything else
   -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
   -- Not on the way to a mount: Dundan, 32 gold, off the zeppelin in Orgrimmar
   -- by its riding trainer, was sent to Freewind Post (25 Dec).
-  if not obs.in_combat and include("over_sea").step(obs, walk) then return "travel" end      -- finished ones first (over_sea.lua)
+  if not rags and not obs.in_combat and include("over_sea").step(obs, walk) then return "travel" end      -- finished ones first (over_sea.lua)
   if s.landed and mount.bound(obs) then s.landed, s.landed_said, s.landed_stuck = nil, nil, nil end
-  if s.landed and not obs.in_combat then
+  if s.landed and not rags and not obs.in_combat then
     local hub = next_hub(obs, side, nil, true)
     if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
       s.landed = nil
@@ -2638,6 +2788,8 @@ local function live(obs, side)
   if class.slip and class.slip(obs) then return "rest" end
   -- A line in the water is seen to first: the bite is gone in seconds.
   if s.hobby and not obs.in_combat and include("fishing").busy(obs) and (learns(obs, s) or fishes(obs, s)) then return "fish" end
+  if by_docks(obs, s) then return "fish" end
+  if in_city(obs, s) then return "town" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if rest_off(obs, s) then return "rest" end
@@ -2646,12 +2798,15 @@ local function live(obs, side)
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if company.go(obs, walk) then return "quest" end
-  if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
+  if not rags and not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   -- Before errands too: Dunbel walked to a mender sick, in broken gear, and a
   -- bear of 12 killed it at 16. Resurrection Sickness: three-quarters of our strength gone for up to ten
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   if sit_out(obs, s) then return "rest" end
+  -- Of 58 and more, to Hellfire (outland.lua): fed, mended and well, for it is a long way on foot.
+  if not rags and include("outland").step(obs, walk) then return "travel" end
+  if rags and errands.step(obs, quest.keep(obs), 100) then return "errand" end
   local first = mount.nearly(obs)
   if first and mount.step(obs, walk) then return "errand" end      -- before the money goes to a class trainer beside ours
   -- A walk to an honor seller, once begun, is seen through before the errands: Urkbel, 49, in broken gear with two
@@ -2662,6 +2817,8 @@ local function live(obs, side)
   if honor.step(obs, M.honor) then return "errand" end      -- what battlegrounds earned, spent on gear
   if not first and mount.step(obs, walk) then return "errand" end      -- riding and a mount of our own
   if learns(obs, s) then return "fish" end
+  if by_docks(obs, s, true) then return "fish" end
+  if in_city(obs, s, true) then return "town" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
@@ -2966,7 +3123,7 @@ function M.decide(obs, side)
   n[doing] = (n[doing] or 0) + 1
   -- Idle: neither moving, fighting, casting nor resting for over two seconds;
   -- at a merchant or a corpse, where answers take a moment, for over five.
-  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "fish" then
+  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "fish" or doing == "town" then
     s.still = 0
   else
     s.still = (s.still or 0) + 1
