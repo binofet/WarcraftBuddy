@@ -73,15 +73,18 @@ end
 local function round_about(obs, m)
   if not (type(m.distance) == "number" and m.distance > NEAR) then return false end
   local at = place(obs, m)
-  local way = at and include("dungeon/body_way").to(obs, at)
+  if not at then return false end
+  local way, no = include("dungeon/body_way").to(obs, at)
+  if not way and no == "planning" then return nil end
   return type(way) == "table" and type(way.length) == "number" and way.length > math.max(3 * NEAR, 60) and way.length > 1.5 * m.distance
 end
 
--- Not to be walked to: round about, and not safe.
+-- Not to be walked to: round about, and not safe. Nor while that is being asked, a few ticks.
 function M.barred(obs, m)
   local b = memory.round_body
-  if type(b) ~= "table" or b.guid ~= m.guid or type(b.tick) ~= "number" or obs.tick < b.tick or obs.tick - b.tick >= ASK then
-    b = { guid = m.guid, tick = obs.tick, no = round_about(obs, m) and M.no_way(obs, m) ~= nil }
+  if type(b) ~= "table" or b.guid ~= m.guid or type(b.tick) ~= "number" or obs.tick < b.tick or obs.tick - b.tick >= ASK or b.asking and obs.tick > b.tick then
+    local round = round_about(obs, m)
+    b = { guid = m.guid, tick = obs.tick, no = round == nil or round and M.no_way(obs, m) ~= nil, asking = round == nil }
     memory.round_body = b
   end
   return b.no

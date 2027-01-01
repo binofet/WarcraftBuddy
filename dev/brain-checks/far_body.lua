@@ -22,7 +22,7 @@ local function scene(opt)
   local to, members
   wb = setmetatable({ name = opt.stand_in and "Degbel" or opt.who or "Degmir", log = function(s) said[#said + 1] = s end,
     tell = function(peer, text) told[#told + 1] = peer .. ": " .. text end,
-    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if g == TANK then to = opt.off - (near or 0) elseif g == ROGUE then to = near - opt.two end return true end, stop = function() to = nil end,
+    move_to = function(tx) went[#went + 1] = tx to = tx return true end, approach = function(g, near) went[#went + 1] = g if opt.up then near = 0 end if g == TANK then to = opt.off - (near or 0) elseif g == ROGUE then to = near - opt.two end return true end, stop = function() to = nil end,
     path = function(tx, ty, tz)   -- as the client: one goal at a time, "planning" first, an answer once
       local key = tx .. " " .. ty .. " " .. tz
       if not slot or slot.key ~= key then slot = { key = key, at = memory.now } end
