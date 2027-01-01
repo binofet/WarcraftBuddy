@@ -607,7 +607,11 @@ M.instances = {
              -- be at the pull; from 178 and 181 yards it held (25 Dec).
              { x = -8585.0, y = 1965.0, wide = 40, anchor = { x = -8505.0, y = 2005.5, z = 20.1 } },
              { x = -8628.0, y = 2102.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } },
-             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } } },
+             { x = -8546.0, y = 2122.0, wide = 30, hidden = true, reach = 180, anchor = { x = -8559.0, y = 1954.0, z = 5.2 } },
+             -- The field of the Anubisath Defenders: those of us who stand back from a Thunderclap went 27 yards back, to the
+             -- next of them, and two clapped together (527,000 in all, the raid lost; 1 Jan 2027, 08:11:40). At the hall's head,
+             -- 190 yards from where they walk. `reach`: that far he is led.
+             { x = -8855.0, y = 1505.0, wide = 75, reach = 220, anchor = { x = -8697.0, y = 1650.0, z = -82.8 } } },
     stops = {
       -- Goes from one platform to another, forgets who had him, and at 75, 50 and 25% two images of him stand there too
       -- (the guides): `images`, the one from before stays the target.
