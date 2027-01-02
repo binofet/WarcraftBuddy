@@ -3914,6 +3914,22 @@ local function lead_fight(obs, foes)
           end
         end
       end
+      -- Set upon where packs stand close: not here, back along our own way (raid/fallback.lua).
+      if here.apart and upon and not is_boss(foes[1].entry) and not data.alone[foes[1].entry or 0] then
+        local ours, near_ = {}, {}
+        for _, u in ipairs(foes) do ours[u.guid] = true end
+        for _, u in ipairs(rawget(wb, "foes") and wb.foes(120) or {}) do
+          if u.x and not u.dead and not u.in_combat and not ours[u.guid] and math.abs((u.z or obs.z) - obs.z) < 25 and
+             not is_boss(u.entry) and not data.never[u.entry] and not skip(u) then near_[#near_ + 1] = u end
+        end
+        local p, yards, n = include("raid/fallback").place(near_, function(y) return field.back(obs, y) end, obs.x, obs.y)
+        if p then
+          memory.anchor, memory.behind = p, field.back(obs, yards + RANGED_BACK) or p
+          set_phase(obs, "pull")
+          memory.since = obs.tick
+          say(obs, string.format("set upon with %d more near: fought %d yards back", n, yards))
+        end
+      end
     end
     count("pulls")
     if r.last then count("gaps", obs.time - r.last) end
