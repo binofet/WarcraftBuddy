@@ -469,6 +469,18 @@ do
     for tick = 600, 620 do word("fight", tick, { in_combat = true, units = { foe(12, "m1", 900000, 14020) } }) end
     expect(drunk == (c[2] == 5 and 1 or 2), c[1] .. ": and in the fight, two minutes on", drunk)
   end
+  -- The packs by Firemaw's corner have a place of their own to be fought at, whether he lives or not.
+  do
+    local D, ruins = include("data"), include("raid/ruins")
+    for _, p in ipairs({ { -7551, -1041 }, { -7524, -1060 }, { -7515, -1057 } }) do
+      local home
+      for _, f in ipairs(ruins.open(D.instances.bwl, { z = 449 })) do if (p[1] - f.x) ^ 2 + (p[2] - f.y) ^ 2 < f.wide ^ 2 then home = f.anchor end end
+      expect(home and (p[1] - home.x) ^ 2 + (p[2] - home.y) ^ 2 > 40 ^ 2, "the corner's pack is led to our place", p[1])
+    end
+    for _, f in ipairs(ruins.open(D.instances.bwl, { z = 477 })) do
+      expect((-7470 - f.x) ^ 2 + (-1044 - f.y) ^ 2 > (f.wide + 40) ^ 2, "waiting in Chromaggus' room nobody is sent down there", f.x)
+    end
+  end
   -- Held and let go again in his room, "door" for three seconds: nobody sets out for the entrance.
   do
     raider("Malmir", 5, { "Greater Heal" })
