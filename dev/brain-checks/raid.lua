@@ -6024,6 +6024,28 @@ memory.begun, memory.run = nil, { n = 1 }
 on_input("hold")
 expect(memory.held_stop == nil, "hold before any run: nothing kept")
 
+-- Nefarian's call makes a totem by a healer, 25 yards off: a rogue stays on him, a hunter takes it.
+for _, who in ipairs({ { "Ventok", 4, 11583 }, { "Malbel", 3, 14664 } }) do
+  follower(who[1], who[2], {})
+  data = include("data")
+  include("data").instances.mc.map = 409
+  on_input("raid first")
+  local at, group = {}, wb.group
+  include("combat").fight = function(_, u) at[#at + 1] = u.entry end
+  wb.group = function() return { { name = "Maldan", guid = "m1" }, { name = "Malmir", guid = "h1" } } end
+  local nef, totem = foe(1, "m1", 400000, 11583), foe(2, "h1", 5, 14664)
+  nef.max_health, nef.x, nef.y, nef.z = 2165150, -7558, -1268, 477
+  for _, other in ipairs({ "hide", "aside", "home", "rain", "bones" }) do include("raid/throne")[other] = function() return false end end      -- checked elsewhere
+  totem.distance, totem.x, totem.y, totem.z = 27, -7572, -1243, 477
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 -7549 -1255 477 %s -7549 -1255 477 -7562 -1268 477 m1 maldan=%s", nef.guid, nef.guid))
+    decide(look(tick, who[2], { map = 469, x = -7561, y = -1268, z = 477, in_combat = true, attacking = true, units = { totem, nef } }))
+  end
+  expect(#at > 0 and at[#at] == who[3], who[1] .. (who[2] == 4 and ": the blades stay on him" or ": who shoots takes the totem"), tostring(at[#at]) .. " of " .. #at)
+  wb.group = group
+end
+
 -- Broodlord: nobody but his holder above nine tenths of the holder's threat in blade's reach.
 follower("Malbel", 3, { "Auto Shot" })
 do
