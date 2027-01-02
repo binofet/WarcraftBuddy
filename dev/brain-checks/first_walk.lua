@@ -97,4 +97,53 @@ expect(not run(1) and #went == 1, "far off, no way back: what else life has")
 expect(not run(1) and #went == 0, "not asked again from there")
 o.x, refuse = 9300, nil
 expect(run(1) and #went == 1, "from elsewhere: asked, and back to the walk")
+
+-- The way round is longer than the leg. From Camp Narache's edge to the ground below it: the router's own way, 827 yards
+-- (wb route, map 1), walked at 7 yards a second. Hakoda turned round 150 yards from its end, again and again.
+local ROUND = { { -2857, -137 }, { -2952, -139.5 }, { -3008, -128 }, { -3025.6, -116.8 }, { -3072, -85.3 }, { -3093.3, -42.7 }, { -3066.4, 8 },
+  { -3063.2, 48.3 }, { -3046.1, 79.5 }, { -3026.4, 97.9 }, { -3000.3, 117.1 }, { -2970.7, 121.3 }, { -2916.3, 104.5 }, { -2882.9, 74.7 },
+  { -2849.6, 32.8 }, { -2840.8, 17.3 }, { -2831.5, -68.3 }, { -2827, -107 } }
+local function toward(obs, x, y, yards)
+  local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
+  if d <= yards then obs.x, obs.y = x, y return true end
+  obs.x, obs.y = obs.x + (x - obs.x) / d * yards, obs.y + (y - obs.y) / d * yards
+end
+local leg
+local function afoot(obs, p)
+  if obs.x == p.x and obs.y == p.y then leg = nil return "there" end
+  if p.x == -2827 and p.y == -107 then
+    leg = leg or 2
+    if toward(obs, ROUND[leg][1], ROUND[leg][2], 1.75) and leg < #ROUND then leg = leg + 1 end
+  else leg = nil toward(obs, p.x, p.y, 1.75) end
+  return "going"
+end
+local function narache() fresh(0.58, { class = 1, race = 6, x = -2917, y = -257, z = 53 }) memory.errands, leg = { broken = true }, nil end
+local function steps(n, each)
+  for i = 1, n do
+    o.tick = o.tick + 1
+    if each then each(i) end
+    first.step(o, afoot)
+    if memory.first_walk.to > 3 then return i end
+  end
+end
+narache()
+local took = steps(1200)
+expect(took and took < 700, "Camp Narache: down by the way round, without turning", took or string.format("still at %.0f %.0f", o.x, o.y))
+-- Kept from before this was mended, in the middle of the turning.
+narache()
+memory.first_walk = { to = 3, area = 12, deaths = 0 } o.x, o.y = -2960, -138
+took = steps(1200)
+expect(took, "with what an older file kept: down all the same", took)
+-- A fight on the way round moves us a little: on, not back.
+narache()
+took = steps(1200, function(i) if i == 250 then o.x, o.y, o.tick = o.x + 15, o.y + 10, o.tick + 80 end end)
+expect(took and took < 750, "a fight on the way round: on with it", took)
+-- Carried off for good: to where the walk is nearest, and that place is kept till we are there.
+narache()
+local chosen = {}
+steps(250)
+o.x, o.y = -2437, 200
+for _ = 1, 20 do o.tick = o.tick + 1 first.step(o, afoot) chosen[memory.first_walk.to] = true end
+local n = 0 for _ in pairs(chosen) do n = n + 1 end
+expect(n == 1 and not chosen[3], "carried off: one place, the nearest", n)
 if bad > 0 then error(bad .. " wrong") end

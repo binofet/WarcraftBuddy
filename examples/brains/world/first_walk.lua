@@ -74,25 +74,35 @@ function M.step(obs, go)
   end
   -- Killed on the way to one: that one is left. And from wherever we rise, back to the walk where it is nearest.
   if deaths > (w.deaths or deaths) then
-    w.deaths, w.to = deaths, 0
+    w.deaths, w.to, w.at = deaths, 0, nil
     if not on("killed on the way") then return false end
   end
   if w.to == 0 or not points[w.to] then w.to = nearest(obs, points) end
   if quest.talk(obs) then return true end      -- in sight of the walk: a quest to take or hand in
+  local function off(q, x, y) return math.sqrt((x - q.x) ^ 2 + (y - q.y) ^ 2) > 150 end
   local p = points[w.to]
-  -- Drawn off it (a flight from players, a fight): to where it is nearest now. No leg is as long as 150 yards
-  -- (tools/first_walks.py), so further off than that we are not on the walk.
-  local far = math.sqrt((p[1] - obs.x) ^ 2 + (p[2] - obs.y) ^ 2) > 150
-  if far then
-    local off
-    w.to, off = nearest(obs, points)
-    p, far = points[w.to], off > 150
+  -- Drawn off it (a flight from players, a fight): to where it is nearest now, and that one is kept until we are there. No
+  -- leg is as long as 150 yards (tools/first_walks.py), so further than that from where the walk last had us, and from the
+  -- next place, we are not on it. The next place alone does not say so: from the edge of Camp Narache the ground below is
+  -- 42 yards off and 827 by the way round, and 150 yards out Hakoda was sent back to the edge, for 45 minutes (1 Jan 2027).
+  local last = w.at
+  if not (type(last) == "table" and last.x and last.y) or off(obs, last.x, last.y) then
+    w.back = nil
+    if off(obs, p[1], p[2]) then
+      w.to = nearest(obs, points)
+      p = points[w.to]
+      w.back = off(obs, p[1], p[2]) or nil
+    end
   end
+  local far = w.back
   -- No way back to it from about here: the hearthstone, or what else life has for us until we are somewhere else.
   local cut = w.cut
   if far and type(cut) == "table" and math.sqrt((cut.x - obs.x) ^ 2 + (cut.y - obs.y) ^ 2) < 150 then return false end
+  w.at = { x = obs.x, y = obs.y }
   local state = go(obs, { map = obs.map, x = p[1], y = p[2], z = p[3] }, 5)
   if state == "going" then return true end
+  w.back = nil
+  if state ~= "there" then w.at = nil end      -- no way: where the walk is nearest is asked anew
   if far and state ~= "there" then
     w.cut = { x = obs.x, y = obs.y }
     return travel.home(obs, "no way back to the first walk") and true or false
