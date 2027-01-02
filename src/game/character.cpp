@@ -2623,6 +2623,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return out;
   };
   book_view_.advice = [this](brain::Advice* out, uint64_t* age) { return advisor_ && advisor_->newest(out, age); };
+  book_view_.advice_waits = [this](uint64_t* age) { return advisor_ && advisor_->waits(age); };
   book_view_.advised = [this](std::string_view what) { return advisor_ && advisor_->note(what); };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
   book_view_.casts = [this](uint64_t guid, uint64_t since_ms) {

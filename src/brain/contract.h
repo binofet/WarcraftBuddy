@@ -406,7 +406,8 @@ struct Advice {             // 32 bytes
   uint16_t version;
   uint16_t pad;
   uint32_t spell;           // 0: press nothing.
-  float confidence;         // 0 to 1, the service's own estimate.
+  float confidence;         // 0 to 1, the service's own estimate. With spell 0: above 0 the service says "wait now"
+                            // (it leads this life), 0 it has nothing to say and the policy plays as it would alone.
   uint64_t target;          // 0: at nobody (a spell that needs no target).
   uint64_t tick;            // The observation tick it was computed for.
 };

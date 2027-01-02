@@ -5,7 +5,8 @@
 // Senses an external brain would get, and keeps the newest Advice that comes
 // back: a spell and whom to press it on. The policy reads it with wb.advice()
 // and does as it likes with it. Nothing here presses anything, and with the
-// service slow or gone the policy simply finds no fresh advice.
+// service slow or gone the policy simply finds no fresh advice. A service that
+// leads also says when to wait (wb.advice_waits()).
 //
 //   wb ctl <name> brain input advice <service socket> | advice off | advice
 #pragma once
@@ -56,10 +57,18 @@ class Advisor {
     return true;
   }
 
+  // The newest answer says to wait: spell 0 and a confidence above 0. A service that only advises never sends it
+  // (its spell 0 comes with confidence 0: nothing to say); one that leads does, on every tick it would not press.
+  bool waits(uint64_t* age) const {
+    if (!received_ || newest_.spell || !(newest_.confidence > 0)) return false;
+    *age = tick_ - newest_.tick;
+    return true;
+  }
+
   // The policy's own account of what became of it: wb.advised("pressed"). "masked": advice at a unit out
-  // of sight, left to the rotation.
-  static constexpr std::array<const char*, 6> kNotes = {"pressed", "refused", "fell_back", "rotation", "rotation_refused",
-                                                             "masked"};
+  // of sight, left to the rotation. "waited": the service said to wait and the rotation pressed nothing.
+  static constexpr std::array<const char*, 7> kNotes = {"pressed", "refused", "fell_back", "rotation", "rotation_refused",
+                                                             "masked", "waited"};
   bool note(std::string_view what) {
     for (size_t i = 0; i < kNotes.size(); ++i)
       if (what == kNotes[i]) return ++notes_[i], true;

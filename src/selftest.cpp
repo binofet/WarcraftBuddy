@@ -5183,14 +5183,16 @@ static void test_advice() {
   CHECK(advisor.newest(&got, &age) && got.spell == 116 && age == 2);
   a.tick = 9;                                    // Overtaken on the way: the newer one stays.
   hear(a, service.path());
-  CHECK(advisor.newest(&got, &age) && got.tick == 10);
+  CHECK(advisor.newest(&got, &age) && got.tick == 10 && !advisor.waits(&age));
 
   // Through a policy.
   BookView book;
   book.advice = [&](Advice* out, uint64_t* ticks) { return advisor.newest(out, ticks); };
   book.advised = [&](std::string_view what) { return advisor.note(what); };
+  book.advice_waits = [&](uint64_t* ticks) { return advisor.waits(ticks); };
   write_file(dir + "/policy.lua",
-             "function decide(obs) local a = wb.advice() if a and a.target == 'f130000123000001' and a.confidence == 0.75 and "
+             "function decide(obs) if wb.advice_waits() == 2 then wb.advised('waited') return end "
+             "local a = wb.advice() if a and a.target == 'f130000123000001' and a.confidence == 0.75 and "
              "a.age_ticks == 2 then wb.cast(a.spell, a.target, 1) wb.advised('pressed') end end");
   struct Sink : ActionSink {
     std::vector<Action> got;
@@ -5203,11 +5205,22 @@ static void test_advice() {
   if (lua) lua->decide(o, sink);
   CHECK(sink.got.size() == 1 && sink.got[0].spell == 116 && sink.got[0].guid == a.target && sink.got[0].tag == 1);
   CHECK(advisor.status().find("advice_received=1\nadvice_rejected=3\nadvice_pressed=1\n") != std::string::npos);
-  a.tick = 12, a.spell = 0;                      // Press nothing.
+  a.tick = 12, a.spell = 0, a.confidence = 0;    // Press nothing: nothing to say.
   hear(a, service.path());
   CHECK(!advisor.newest(&got, &age) && !advisor.note("nonsense"));
+  CHECK(!advisor.waits(&age));                   // Spell 0 and confidence 0: nothing to say, as ever.
   if (lua) lua->decide(o, sink);
   CHECK(sink.got.size() == 1);
+  a.confidence = 0.9f;                           // Spell 0 and sure of it: wait now.
+  hear(a, service.path());
+  o.tick = 14;
+  advisor.send(o, s);
+  CHECK(!advisor.newest(&got, &age) && advisor.waits(&age) && age == 2);
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.got.size() == 1 && advisor.status().find("advice_waited=1\n") != std::string::npos);
+  a.tick = 14, a.spell = 116;                    // A spell again: no wait.
+  hear(a, service.path());
+  CHECK(advisor.newest(&got, &age) && !advisor.waits(&age));
   unlink((dir + "/policy.lua").c_str());
   character.close(), service.close();
   rmdir(dir.c_str());

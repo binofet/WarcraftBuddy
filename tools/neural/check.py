@@ -259,6 +259,14 @@ with tempfile.TemporaryDirectory() as folder:
         hushed.net = lambda x, shift=shift: (lambda b, t: (b + shift * torch.nn.functional.one_hot(torch.tensor(0), b.shape[1]), t))(*inner(x))
         assert hushed.advise(f) == want, (shift, hushed.advise(f))
     assert hushed.silent == 2 and hushed.withheld == 0
+    # A service that leads says "wait" where it names no spell in a fight, and only to those it leads; one that does not never says it.
+    led = serve.Adviser(policy, sys.argv[1], device="cpu", quiet=True, lead=True)
+    led.net = lambda x: (lambda b, t: (b + 50.0 * torch.nn.functional.one_hot(torch.tensor(0), b.shape[1]), t))(*inner(x))
+    picks = led.choose(f)
+    assert led.answers(picks) == [(0, 0, 1.0)] * 2 and led.answers(picks, np.array([True, False])) == [(0, 0, 1.0), (0, 0, 0.0)]
+    assert hushed.answers(hushed.choose(f)) == [(0, 0, 0.0)] * 2
+    led.net = lambda x: (lambda b, t: (b - 50.0 * torch.nn.functional.one_hot(torch.tensor(0), b.shape[1]), t))(*inner(x))
+    assert led.answers(led.choose(f)) == plain
     torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=2.0), head)    # Never sure enough.
     lenient = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
     assert lenient.advise(f) == plain and lenient.withheld == 0

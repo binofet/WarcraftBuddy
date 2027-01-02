@@ -270,6 +270,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   };
   std::function<bool(uint64_t, Threat*)> threat;
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
+  std::function<bool(uint64_t*)> advice_waits;           // The newest answer says "wait now", and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
   std::function<std::vector<SeenCast>(uint64_t, uint64_t)> casts;   // A unit's casts since a time (ms), oldest first.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs advice by coin on a group from start to verdict, unattended: the service, the recordings, the switches, the stops.
 
-    arms_run.py <new folder> <recordings folder> <policy.pt> <dbc> --names FILE --matches N [--refusal head.pt] [--lean lean.json] [--quiet] [--seed S]
+    arms_run.py <new folder> <recordings folder> <policy.pt> <dbc> --names FILE --matches N [--refusal head.pt] [--lean lean.json] [--quiet [--lead]] [--seed S]
                 [--draw SHARE] [--hours 12] [--gate 2]
 
 Every named character (one a line) is recorded and asks the service (serve.py --arms, on the CPU), which deals advice
@@ -126,13 +126,13 @@ def main():
         ap.add_argument(a)
     ap.add_argument("--names", required=True), ap.add_argument("--matches", type=int, required=True)
     ap.add_argument("--refusal"), ap.add_argument("--lean"), ap.add_argument("--seed", default="1"), ap.add_argument("--draw", type=float, default=0)
-    ap.add_argument("--hours", type=float, default=12), ap.add_argument("--gate", type=int, default=2), ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--hours", type=float, default=12), ap.add_argument("--gate", type=int, default=2), ap.add_argument("--quiet", action="store_true"), ap.add_argument("--lead", action="store_true")
     args = ap.parse_args()
     os.makedirs(args.folder), os.makedirs(args.recordings)         # Both new: one run, one folder.
     names = open(args.names).read().split()
     sock, choices, result = (os.path.join(args.folder, x) for x in ("advice.sock", "choices", "verdict.json"))
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="2")
-    more = [x for k in ("refusal", "lean") if getattr(args, k) for x in ("--" + k, getattr(args, k))] + ["--quiet"] * args.quiet
+    more = [x for k in ("refusal", "lean") if getattr(args, k) for x in ("--" + k, getattr(args, k))] + ["--quiet"] * args.quiet + ["--lead"] * args.lead
     service = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "serve.py"), args.policy, args.dbc, sock, "--minutes", str(args.hours * 60 + 30),
                                 "--idle", "1800", "--arms", args.seed, "--log", choices, "--draw", str(args.draw), *more],
                                stdout=open(os.path.join(args.folder, "serve.log"), "w"), stderr=subprocess.STDOUT, env=env)
