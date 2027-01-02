@@ -812,6 +812,10 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
       float d = reach * static_cast<float>(i) / static_cast<float>(steps);
       Vec3 probe{position_.x + cos_angle * d, position_.y + sin_angle * d, landing.z};
       if (!hooks_.ground(&probe)) break;
+      // Behind a wall there may be walkable ground again: Firemaw's wing beat threw his tank through the wall of his room,
+      // and the body lay where no healer could reach it (2 January 2027, twice). Half a yard is left before the wall.
+      Vec3 beyond{probe.x + cos_angle * 0.5f, probe.y + sin_angle * 0.5f, probe.z};
+      if (hooks_.clear && !hooks_.clear(landing, beyond)) break;
       landing = probe;
     }
   } else {
