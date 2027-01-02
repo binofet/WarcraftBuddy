@@ -2338,6 +2338,14 @@ do
     expect(where_to() == b.aside.x and memory.phase == "pull", "awake and on his way: the others stay where they wait", tostring(where_to()))
     near_him(757, 3, b.stand.x, b.stand.y, b.stand.x + 5, b.stand.y - 1, "0000000000000001")
     expect(where_to() == b.wait.x, "at our place: all step in beside him", tostring(where_to()))
+    -- Waited for anew in the midst of a fight with whelps, which had let all step in: to where they are counted again.
+    do
+      local kept = { memory.staging, memory.fighting, memory.stepped, memory.phase, memory.anchor, memory.behind }
+      memory.staging, memory.fighting, memory.stepped, memory.phase, memory.anchor, memory.behind = 760, memory.fighting or 750, true, "pull", b.stand, b.wait
+      local at = memory.behind_now({ tick = 761, x = b.aside.x, y = b.aside.y, z = 449, units = {} })
+      expect(at and at.x == b.aside.x, "waited for again in a whelp fight: the others to where they wait", tostring(at and at.x))
+      memory.staging, memory.fighting, memory.stepped, memory.phase, memory.anchor, memory.behind = kept[1], kept[2], kept[3], kept[4], kept[5], kept[6]
+    end
     camp.press = old
   end
   rawset(wb, "approach", approach)
