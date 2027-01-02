@@ -414,7 +414,10 @@ local function broadcast(obs)
   local held = {}
   for guid, name in pairs(memory.holds or {}) do held[#held + 1] = name .. "=" .. guid end
   local g = guest()
+  -- Held and let go again deep inside, we gather where he stands: three seconds of this order sent thirty-nine from Chromaggus'
+  -- room towards the entrance, and three of eight healers were back after 107 seconds of his fight (2 Jan 2027 02:28:30).
   local at = memory.phase == "door" and arrival(obs) or obs
+  if at ~= obs and obs.map == here.map and not near(obs, at, 60) then at = obs end
   local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s %d %s", memory.phase or "gather", obs.map, at.x, at.y, at.z,
     memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none", (obs.dead or obs.ghost) and 1 or 0, include("raid/fallen").told(here, memory.run))
   for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end
@@ -6501,9 +6504,16 @@ local function follow(obs, foes)
   end
   if o.phase == "door" then
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    -- He who leads stands deep inside: we stay by him, and do not go to the way in.
+    if o.map == obs.map and obs.map == here.map and not near(o, arrival(obs), 60) then
+      memory.stranded = nil
+      if field.gap(obs, o) > 16 then go(obs, combat.spot(obs, o, 10)) end
+      return
+    end
     homeward(obs)
     return
   end
+  memory.stranded = nil      -- told something else: the two minutes begin anew
   if o.phase == "ready" then
     if shielded(obs) or loot_bodies(obs) then return end
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
