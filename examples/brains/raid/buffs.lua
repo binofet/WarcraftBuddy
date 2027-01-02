@@ -442,11 +442,14 @@ function M.fight(obs, holder, last, part)
     end
   end
   if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
-  if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
+  -- (`frost_kept`: nine of forty had drunk theirs for health and had none against the second Frost Burn, 2 Jan 2027 02:30:26.)
+  local spared = memory.frost_kept and obs.tick >= memory.frost_kept and obs.tick - memory.frost_kept < 8      -- the one potion is against his next Frost Burn
+  if obs.health < obs.max_health * 0.35 and not spared and drink(obs, HEALTH, 240) then return true end
   if memory.no_mana == obs.tick then return false end      -- raid.lua, spare_mana
+  if rawget(wb, "channeling") and (wb.channeling() or 0) ~= 0 then return false end      -- it would cut the channel off
   local stone = obs.class == 8 and obs.power < obs.max_power * 0.7 and gem(obs)
   if stone and drink(obs, stone, 480) then return true end
-  if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and drink(obs, MANA, 240) then return true end
+  if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and not spared and drink(obs, MANA, 240) then return true end
   -- A rune beside it, for it is no potion: it costs up to a thousand of our health (Spell.dbc 27869).
   if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and obs.health > obs.max_health * 0.6 and drink(obs, RUNE, 480) then return true end
   return false

@@ -109,7 +109,9 @@ M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true, [26556] = t
 M.stamps = { [12460] = 17 }
 -- Woken with a shot from where we stand, though no boss: walked up to, those three did not stir until the leader
 -- was six yards from them, and he was dead two seconds later, 45 yards from the raid (the same pull).
-M.shot_at = { [12460] = true }
+-- And the pack by Firemaw's corner, a Technician, a Spellbinder, a Warlock: walked up to past the devices that slow us, they had
+-- the leader dead ten and nine seconds after they woke, far before all who heal (1 Jan 2027 23:06:32, 23:23:11).
+M.shot_at = { [12460] = true, [13996] = true, [12457] = true, [12459] = true }
 M.kept = { [22997] = true, [26556] = true }      -- not carried off by who has a foe on him: he would bring it along
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
@@ -178,7 +180,10 @@ M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [1466
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
 -- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
 M.first = { [15247] = true, [15630] = true, [15325] = true, [15236] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
-  [14662] = true, [14663] = true, [14664] = true, [14666] = true }
+  [14662] = true, [14663] = true, [14664] = true, [14666] = true,
+  -- A Blackwing Warlock: his Rain of Fire (19717) is cast in no time, so nobody breaks it, and burns ten yards for six seconds.
+  -- Two of them did 130,000 of it to 38 of us in 22 seconds, struck last of their pack (Firemaw's corner, 1 Jan 2027 23:23).
+  [12459] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
 -- ten yards. Six of those who fight at arm's length fell within four seconds (25 Dec 22:40:36).
@@ -322,7 +327,11 @@ M.instances = {
     -- where nothing of that hall is in sight (`wb sights` to eight places in it): who casts has to come down to us.
     -- `low`: the whelps' hall lies at 440 and the ramp at 428, this room at 449. `hidden`: all but the leader stay there
     -- while he fetches, and nobody goes up (ruins.lua).
-    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, hidden = true, anchor = { x = -7512.0, y = -980.0, z = 449.2 } } },
+    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, hidden = true, anchor = { x = -7512.0, y = -980.0, z = 449.2 } },
+             -- The two packs by Firemaw's corner come back within 18 minutes, and with him dead his stop no longer says where they are
+             -- met: on our way the fourteen killed fourteen (2 Jan 2027 01:23). Here the same ones had killed nobody (00:17).
+             -- `high`: Chromaggus' room lies over there at 477.
+             { x = -7535.0, y = -1050.0, wide = 30, low = 445, high = 460, anchor = { x = -7589.0, y = -1063.0, z = 449.2 } } },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.
@@ -366,7 +375,7 @@ M.instances = {
       { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
       -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
       -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
-      { boss = 12017, name = "Broodlord Lashlayer", careful = true, x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
+      { boss = 12017, name = "Broodlord Lashlayer", careful = true, under_second = true, x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
@@ -403,7 +412,10 @@ M.instances = {
       -- 120, 102 and 83 degrees off him if he stops 5, 8 or 12 yards short of the tank, and the way there 96,
       -- 82 and 70. No one place is safe for both.
       -- near_us 50: he turns 39 from the corner, and in the three seconds left the tank is within a shot's thirty.
-      { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
+      -- hot: his Flame Buffet (23341) did 437,000 of some 640,000 to us in five minutes twenty, every fire potion left in the bags
+      -- (2 Jan 2027 00:20 to 00:25). tight: the wall is at his tank's back at the place itself; two yards beside it, at -7572 -1027,
+      -- there is none for 39 yards by `wb sight`, and his wing beat threw our first tank 37. 1.7: the floor ends at -7571.7 -1026.1, 1.3 from it.
+      { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, hot = true, tight = 1.7, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7571.0, y = -1025.0, z = 449.3 }, stand = { x = -7571.0, y = -1025.0, z = 449.3 },
         turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 },
@@ -455,7 +467,7 @@ M.instances = {
         -- and his first breath struck all thirty-nine (30 Dec 23:34:03). So nobody leaves off for it. He had 38,413 of
         -- 1,831,958 left in that try. `hot`: Incinerate, 1,500 to 5,600 on each every minute. `sand`: raid/pen.lua.
         -- `weak`: raid/school.lua. `keeps`: no blow of his halves his holder's threat, as Broodlord's does.
-        hot = true, sand = true, keeps = true,
+        hot = true, breaths = true, sand = true, keeps = true,
         weak = { [22277] = "fire", [22278] = "frost", [22279] = "shadow", [22280] = "nature", [22281] = "arcane" } },
       -- Nefarian: Lord Victor Nefarius on his throne (public spawn list and object list) is spoken to, sends waves from two
       -- doors, and comes himself when 42 of them are dead (the guides). `waves`: where those are met, twelve yards before

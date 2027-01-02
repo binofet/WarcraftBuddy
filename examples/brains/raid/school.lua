@@ -25,6 +25,14 @@ function M.run(obs, him, row, act)
     for _, name in ipairs(mine or {}) do have = have or act.known(name) and name end
     if s.of.casts[obs.class or 0] then act.say(string.format("WEAK to %s: I cast %s", school or "nothing I can read", have or "what I have")) end
   end
+  -- A channel runs to its end, while it is still of his school: five Arcane Missiles of some 685 each, and a barrier, the wand
+  -- or the next press cut them off after one or two (2 Jan 2027, 03:18:25 to 03:18:42).
+  local now = rawget(wb, "channeling") and wb.channeling() or 0
+  local f = now ~= 0 and wb.spell(now)
+  if f then
+    if f.name == "Evocation" then return true end
+    for _, name in ipairs(mine or {}) do if f.name == name then return true end end
+  end
   if school ~= "nature" and include("raid/pour").chain(obs, act) then return true end
   if not mine and school and (obs.class == 8 or obs.class == 9) then
     -- Not his school: what is left of our mana is for the times that are, once more is gone than left. Five warlocks
@@ -48,6 +56,25 @@ function M.run(obs, him, row, act)
     end
   end
   return false
+end
+
+-- One curse from each warlock: the first of them lays the one by which all magic but holy and nature strikes a boss for a
+-- tenth more (Spell.dbc, 11722), and leaves Agony to the others (classes/warlock.lua). All five had laid Agony, and five
+-- mages, five warlocks and the hunters' shots went without (2 Jan 2027, 03:17 to 03:19). True when it pressed it.
+local ELEMENTS = "Curse of the Elements"
+function M.curse(obs, him, act)
+  local id = act.known(ELEMENTS)
+  if obs.class ~= 9 or not id then return false end
+  for _, u in ipairs(include("raid/allies").list(obs, 60)) do
+    if u.class == 9 and not u.dead and not u.ghost and (u.health or 0) > 1 and u.guid < obs.guid then return false end
+  end
+  memory.keeps_curse = obs.tick
+  for _, a in ipairs(wb.auras(him.guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f and f.name == ELEMENTS then return false end
+  end
+  if obs.moving or obs.casting_spell or not him.distance or him.distance > 30 then return false end
+  return act.press(obs, ELEMENTS, him.guid) and true or false
 end
 
 return M

@@ -47,7 +47,12 @@ function M.run(obs, act)
       local much = gain(g.list, m, FIVE)
       if not g.much or much > g.much or much == g.much and m.guid < g.at then g.much, g.at = much, m.guid end
     end
-    if g.much > single * COST then best[#best + 1] = g end
+    -- Nor before a whole prayer fits into them: after one tick of his fire, 330 on each, it was already worth more than a heal
+    -- for one, 46 in 100 of what it mended was wanted, and all eight healers were dry after eighty seconds (2 Jan 2027, 03:02:21).
+    -- `brim`: a blow on all of us is due, and everybody is to be full for it.
+    local short = 0
+    for _, m in ipairs(g.list) do short = short + m.missing end
+    if g.much > single * COST and (act.brim or short >= FIVE * #g.list) then best[#best + 1] = g end
   end
   if #best == 0 then return false end
   table.sort(best, function(a, b) if a.much ~= b.much then return a.much > b.much end return a.n < b.n end)
@@ -58,6 +63,7 @@ function M.run(obs, act)
     local u = act.guid(name) and allies.find(obs, act.guid(name))
     if u and u.class == 5 and not u.dead and not u.ghost then rank = rank + 1 end
   end
+  if rank >= #best and not act.brim then return false end      -- two on one group: the second mends nobody
   local g = best[rank % #best + 1]
   return act.press(obs, PRAYER, g.at) and true or false
 end

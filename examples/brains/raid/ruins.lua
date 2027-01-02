@@ -898,7 +898,7 @@ end
 function M.open(here, obs)
   local list = {}
   for _, f in ipairs(here.open or {}) do
-    if not f.low or (obs.z or f.low) >= f.low then list[#list + 1] = f end
+    if (not f.low or (obs.z or f.low) >= f.low) and (not f.high or (obs.z or f.high) <= f.high) then list[#list + 1] = f end
   end
   return list
 end
