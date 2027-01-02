@@ -6152,10 +6152,27 @@ end
 -- The fight is over and the ground still burns: hurt twice within four seconds
 -- with nobody at us, off that spot, ten yards, each time another way. One died
 -- so with the boss already dead (Jeklik, 24 Dec 09:01).
+-- And what burns on our own body is no ground: an aura of damage laid on us (effect 6) goes where we go, one of a place is
+-- effect 27. With Chromaggus dead his Ignite Flesh burned on for 30 seconds, all walked ten yards off at each of its blows,
+-- the healers broke every cast for it (21 of 50 heals came through, 148 of 151 in the fight), and sixteen died (2 Jan 2027).
 local function embers(obs, foes)
+  local function carried()
+    local mine = false
+    for _, a in ipairs(wb.auras(obs.guid) or {}) do
+      local f = a.harmful and wb.spell(a.spell)
+      for i = 1, 3 do
+        local kind = f and f.auras and f.auras[i]
+        if kind == 3 or kind == 53 or kind == 89 then      -- damage by and by, a leech, damage by the hundredth
+          if f.effects and f.effects[i] == 27 then return false end
+          mine = true
+        end
+      end
+    end
+    return mine
+  end
   local e = memory.embers
   -- The Plague is carried, not stood in: five steps "off it" took one away from every healer.
-  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick or camp.aura(obs.guid, "Plague") then memory.embers = nil return false end
+  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick or camp.aura(obs.guid, "Plague") or carried() then memory.embers = nil return false end
   e = e or { hp = obs.health, turn = place_in(data.members, me) }
   if obs.health < e.hp - obs.max_health * 0.05 then
     if not e.to and not e.tries and e.hurt and obs.tick - e.hurt <= 16 then e.tries = 0 end
