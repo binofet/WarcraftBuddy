@@ -3235,6 +3235,24 @@ do
   expect(over and (over[1] == v.flank.x and over[2] == v.flank.y or over[1] == v.flank2.x and over[2] == v.flank2.y), "then goes to the flank away from the raid", over and over[1])
   for tick = 101, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y, over and over[1], over and over[2]) end
   expect(blows > 0, "and joins once he is held", blows)
+  -- And stays: sent round his back from there, and called to the post again, the next tanks walked the whole fight.
+  do
+    local away
+    local al = include("raid/allies")      -- his tank is seen, so it is known which way he looks
+    local list, find = al.list, al.find
+    local first = { guid = "m1", name = "Maldan", x = -7495, y = v.stand.y, z = v.z }
+    al.list = function() return { first } end
+    al.find = function(_, guid) return guid == "m1" and first or nil end
+    for tick = 1001, 1120 do
+      did = {}
+      memory.now = tick / 4
+      scene(tick, "fight", -7484, -1016, over and over[1], over and over[2])
+      local m = done("move")
+      if m and (m[1] - over[1]) ^ 2 + (m[2] - over[2]) ^ 2 > 6 ^ 2 then away = away or string.format("%.0f %.0f", m[1], m[2]) end
+    end
+    al.list, al.find = list, find
+    expect(not away, "the next tank stays at its post on his flank", away)
+  end
   local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
   -- He turned to this one when the first fell: it goes to the first one's place, so that he looks away from us again.
   local function turned(tick, who, x, y, burning)

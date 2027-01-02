@@ -3215,7 +3215,10 @@ local function fight(obs, foes, orders)
   if lone and stop.before and orders.phase == "fight" and not mine_to_hold and salve(obs, spent) then return true end
   -- (Not a tank of his whom no taunt turns: it has him if he looks at it, and waits at his front if he does not. Kept
   -- with us at his back, the next one to draw him turned his breath on us all, 31 Dec 06:20:35.)
-  local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight" and not (stop.waves and role == "tank")
+  -- Nor a tank where no taunt holds him (`from`) and the tanks have a post of their own (`flank`): that lies before him, so they were sent round his back, and
+  -- called to the post again, all through the fight. Vendan struck Vaelastrasz for 7,040 in a minute, his tank for 33,902, and
+  -- with that one dead he went to three warlocks in turn (1 Jan 2027 21:16:15, he at 12%, lost at 2%).
+  local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight" and not ((stop.waves or stop.from and stop.flank) and role == "tank")
   if settled and role ~= "tank" and specials(obs, foes) then return true end
   if settled and place(obs, lone, orders) then spent.place = spent.place + 1 return true end
   -- The warlocks draw more than any tank of his: after two minutes, with a
