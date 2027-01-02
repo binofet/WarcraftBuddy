@@ -2842,6 +2842,9 @@ local function guard(obs, foes, him, stop, tanks)
   if best then
     if memory.going then stand(obs) end
     if not tank.raid(obs, best) then combat.fight(obs, best) end
+  -- No small ones about, and he stays at his tank (`keeps`): then they strike him as the others do. Two bears and a paladin
+  -- stood sixteen yards from Chromaggus through a whole fight and gave not one blow (2 Jan 2027, 03:17 to 03:19).
+  elseif stop.keeps then return false
   elseif not near(obs, stop.wait, 8) then go(obs, stop.wait)
   else stand(obs) end
   return true
@@ -3265,7 +3268,9 @@ local function fight(obs, foes, orders)
   -- curses burned on through the pause, 263 a second as before, 06:08.) And none
   -- while he is loose from his tanks.
   local at_it = lone and spent and obs.tick - (spent.from or obs.tick) or 0
-  local eased = lone and stop.before and obs.class == 9 and at_it > 80 and
+  -- (Nor where he stays at his tank whatever they draw, `keeps`: all five had their turn at once, from 80 to 118 seconds, and
+  -- wanded through the fifteen in which Shadow Bolt struck Chromaggus for 2,500; 2 Jan 2027, 03:18:45.)
+  local eased = lone and stop.before and not stop.keeps and obs.class == 9 and at_it > 80 and
     (at_it > 240 and (math.floor(at_it / 160) + place_in(data.members, me)) % 2 == 0 or lone.target and lone.target ~= "" and not tanks[lone.target]) and
     lone.health > lone.max_health * 0.1
   -- And the rogues: a hundred a second into him each, and every Blast Wave of
@@ -3459,6 +3464,7 @@ local function fight(obs, foes, orders)
       memory.over_threat = nil
     end
   end
+  if s and obs.class == 9 and orders.phase == "fight" and include("raid/school").curse(obs, target, { known = camp.known, press = camp.press }) then return true end
   if s and s.weak and orders.phase == "fight" and
      include("raid/school").run(obs, target, s, { known = camp.known, press = camp.press, say = function(text) say(obs, text) end,
        ready = function(name) local id = camp.known(name) return id and (wb.cooldown(id) or 0) <= 0 end }) then return true end

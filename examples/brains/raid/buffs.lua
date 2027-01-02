@@ -446,6 +446,7 @@ function M.fight(obs, holder, last, part)
   local spared = memory.frost_kept and obs.tick >= memory.frost_kept and obs.tick - memory.frost_kept < 8      -- the one potion is against his next Frost Burn
   if obs.health < obs.max_health * 0.35 and not spared and drink(obs, HEALTH, 240) then return true end
   if memory.no_mana == obs.tick then return false end      -- raid.lua, spare_mana
+  if rawget(wb, "channeling") and (wb.channeling() or 0) ~= 0 then return false end      -- it would cut the channel off
   local stone = obs.class == 8 and obs.power < obs.max_power * 0.7 and gem(obs)
   if stone and drink(obs, stone, 480) then return true end
   if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and not spared and drink(obs, MANA, 240) then return true end
