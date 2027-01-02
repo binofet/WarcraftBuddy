@@ -3219,8 +3219,15 @@ local function fight(obs, foes, orders)
     local his = false
     for _, u in ipairs(foes) do his = his or not u.dead and not small_one(u.entry) end
     his = his and not small_keeper(obs)
+    -- The blades do not leave one they are to stay at (throne.stay) for what is out of their reach: at Nefarian's last fifth all
+    -- seven ran twenty yards to the corrupted totems and did nothing to him for 25 seconds (2 Jan 2027, 04:04:17 to 04:04:42).
+    -- Who shoots and casts takes those.
+    local stays = false
+    if obs.class == 1 or obs.class == 4 then
+      for _, u in ipairs(foes) do stays = stays or not u.dead and include("raid/throne").stay(is_boss(u.entry)) end
+    end
     for _, u in ipairs(foes) do
-      if not u.dead and u.target and healer[u.target] and not (his and small_one(u.entry)) and not is_boss(u.entry) and (u.distance or 99) < 45 and (not at or u.distance < at.distance) then at = u end
+      if not u.dead and u.target and healer[u.target] and not (his and small_one(u.entry)) and not is_boss(u.entry) and (u.distance or 99) < (stays and 8 or 45) and (not at or u.distance < at.distance) then at = u end
     end
     if at then
       if memory.saving ~= at.guid then memory.saving = at.guid say(obs, string.format("%s is at a healer: mine first", at.name or "it")) end
