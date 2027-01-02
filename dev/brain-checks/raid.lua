@@ -1363,6 +1363,39 @@ for _, who in ipairs({ "Maldan", "Vendan", "Malmir" }) do
   mc.open, wb.sight = nil, sight
 end
 
+-- Fetched slowly, the time is long over when they wake: he comes back all the same, as long as he gets on (1 Jan 2027 23:06).
+do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  members = {}
+  for _, name in ipairs(h.members) do if name ~= "maldan" then members[#members + 1] = { guid = "g" .. name, name = name } end end
+  memory.begun, memory.stop, memory.run = true, 1, { n = 1, at = 0 }
+  memory.phase, memory.since, memory.fighting, memory.pulling = "pull", 1, nil, "foe1"
+  memory.anchor, memory.behind = { x = 1000, y = -900, z = -180 }, { x = 980, y = -900, z = -180 }
+  memory.on_map, memory.arrived = 409, -100
+  local function way(from, to, x, step)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 409 1000 -900 -180 100 100 0 0 %s 90", m.guid)) end
+      x = x - step
+      local units = {}
+      for i = 1, 3 do
+        local u = foe(i, "0000000000000001", 15260, 11666)
+        u.x, u.y, u.z, u.distance = x + 4, -900, -180, 4
+        units[i] = u
+      end
+      decide(look(tick, 1, { x = x, y = -900, z = -180, in_combat = true, units = units }))
+    end
+    return x
+  end
+  local x = way(150, 170, 1038, 0.5)
+  local m = done("move")
+  expect(memory.phase == "pull" and m, "woken long after the pull was called, he comes back with them", tostring(memory.phase))
+  way(171, 290, x, 0)
+  expect(memory.phase == "fight", "and no longer than he gets on", tostring(memory.phase))
+end
+
 -- Geddon walks about: told where, no trash while he is near, taken when he comes by.
 for _, scene in ipairs({ { 65, false }, { 40, true } }) do
   follower("Maldan", 1, {})
