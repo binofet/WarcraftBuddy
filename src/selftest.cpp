@@ -3676,6 +3676,27 @@ static void test_taxi() {
   }
 }
 
+// A throw ends before a wall, though there is walkable ground again behind it.
+static void test_throw_stops_at_a_wall() {
+  for (bool wall : {false, true}) {
+    Loop loop;
+    Mover::Hooks hooks;
+    hooks.send = [](uint32_t, ByteView) { return true; };
+    hooks.ticks = [] { return 1u; };
+    hooks.ground = [](Vec3* p) { p->z = 0; return true; };
+    if (wall) hooks.clear = [](const Vec3& from, const Vec3& to) { return !(from.x < 4.2f && to.x >= 4.2f); };
+    Mover mover(loop, std::move(hooks));
+    mover.place(7, {0, 0, 0}, 0);
+    Writer w(32);   // Along x at 100 yd/s for about a tenth of a second: ten yards.
+    w.u8(1).u8(7).u32(1).f32(1).f32(0).f32(100).f32(-0.96f);
+    CHECK(mover.handle(op::SMSG_MOVE_KNOCK_BACK, w));
+    loop.after(200, [&] { loop.stop(); });
+    loop.run();
+    float x = mover.position().x;
+    CHECK(wall ? x > 2.5f && x < 3.8f : x > 9.5f && x < 10.5f);
+  }
+}
+
 // A walk on the deck of a ship that sails and turns under us: aboard, about, and off again.
 // Riding along in a player's sidecar: seated by the server, carried by the vehicle, put down again.
 static void test_ride_along() {
@@ -5548,6 +5569,7 @@ int main() {
   if (const char* which = getenv("WB_BENCH")) return strcmp(which, "collector") ? bench_brain() : bench_collector(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
   test_ride_along();
+  test_throw_stops_at_a_wall();
   test_primitives();
   test_srp6_roundtrip();
   test_brain_before_login();

@@ -35,6 +35,8 @@ class Mover {
     // Optional: is a body at `p` swimming (in water too deep to stand in)? A player there
     // swims, at swimming speed, and the server takes it off its mount.
     std::function<bool(const Vec3& p)> swims;
+    // Optional: nothing solid stands between two places a yard or so apart. A throw ends where this says no.
+    std::function<bool(const Vec3& from, const Vec3& to)> clear;
   };
 
   Mover(Loop& loop, Hooks hooks) : loop_(loop), hooks_(std::move(hooks)) {}
@@ -54,6 +56,7 @@ class Mover {
   void set_heartbeat_ms(uint32_t ms) { heartbeat_ms_ = ms < 50 ? 50 : ms > 2000 ? 2000 : ms; }
   uint32_t heartbeat_ms() const { return heartbeat_ms_; }
   void set_crowd(std::function<uint32_t()> crowd) { hooks_.crowd = std::move(crowd); }
+  void set_clear(std::function<bool(const Vec3&, const Vec3&)> clear) { hooks_.clear = std::move(clear); }
   void set_swims(std::function<bool(const Vec3&)> swims) { hooks_.swims = std::move(swims); }
   // Added to the timestamp of every movement packet; for diagnosing how observers' clients time us.
   void set_stamp_offset_ms(int32_t ms) { stamp_offset_ms_ = ms; }

@@ -198,6 +198,11 @@ Character::Character(Loop& loop, Config config)
     swims_at_ = p, swims_ms_ = now;
     return swims_ = in_water(p);
   });
+  mover_.set_clear([this](const Vec3& a, const Vec3& b) {   // At eye height, as for a plain step.
+    float from[3] = {a.x, a.y, a.z + 1.6f}, to[3] = {b.x, b.y, b.z + 1.6f};
+    bool known = false;
+    return config_.nav_dir.empty() || sight(config_.nav_dir + "/..", self_.map, from, to, &known) || !known;
+  });
   mover_.set_crowd([this]() -> uint32_t {   // Players in view, counted once a second.
     uint64_t now = Loop::clock_ms();
     if (now - crowd_at_ms_ >= 1000) {
