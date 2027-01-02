@@ -327,7 +327,11 @@ M.instances = {
     -- where nothing of that hall is in sight (`wb sights` to eight places in it): who casts has to come down to us.
     -- `low`: the whelps' hall lies at 440 and the ramp at 428, this room at 449. `hidden`: all but the leader stay there
     -- while he fetches, and nobody goes up (ruins.lua).
-    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, hidden = true, anchor = { x = -7512.0, y = -980.0, z = 449.2 } } },
+    open = { { x = -7440.0, y = -915.0, wide = 68, low = 445, hidden = true, anchor = { x = -7512.0, y = -980.0, z = 449.2 } },
+             -- The two packs by Firemaw's corner come back within 18 minutes, and with him dead his stop no longer says where they are
+             -- met: on our way the fourteen killed fourteen (2 Jan 2027 01:23). Here the same ones had killed nobody (00:17).
+             -- `high`: Chromaggus' room lies over there at 477.
+             { x = -7535.0, y = -1050.0, wide = 30, low = 445, high = 460, anchor = { x = -7589.0, y = -1063.0, z = 449.2 } } },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.
