@@ -2392,6 +2392,22 @@ do
     expect(where_to() == b.aside.x and memory.phase == "pull", "awake and on his way: the others stay where they wait", tostring(where_to()))
     near_him(757, 3, b.stand.x, b.stand.y, b.stand.x + 5, b.stand.y - 1, "0000000000000001")
     expect(where_to() == b.wait.x, "at our place: all step in beside him", tostring(where_to()))
+    -- Shot at in vain he is not walked after: the next round.
+    do
+      local kept = {}
+      for k, v in pairs(memory) do kept[k] = v end
+      memory.staging, memory.pulling, memory.pulled_boss, memory.waking, memory.phase, memory.fighting = nil, "firemaw", "firemaw", nil, "pull", nil
+      memory.since, memory.anchor, memory.behind, memory.pull_seen = 762, b.stand, b.wait, 762
+      fetched = false
+      for tick = 762, 790 do
+        memory.now = tick / 4
+        for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.aside.x, b.aside.y, i)) end
+        if not memory.staging then near_him(tick, 0, -7560, -1028, -7534, -1036) end
+      end
+      expect(memory.staging and not fetched and memory.phase == "pull", "not woken by a shot, he is waited for again and not walked after", tostring(memory.staging) .. " " .. tostring(fetched))
+      for k in pairs(memory) do memory[k] = nil end
+      for k, v in pairs(kept) do memory[k] = v end
+    end
     -- Waited for anew in the midst of a fight with whelps, which had let all step in: to where they are counted again.
     do
       local kept = { memory.staging, memory.fighting, memory.stepped, memory.phase, memory.anchor, memory.behind }
@@ -3077,6 +3093,18 @@ do
   end
   local m = done("move")
   expect(m and m[1] == b.stand.x and m[2] == b.stand.y, "two yards beside the wall his tank goes to the place itself", m and m[1])
+  -- There, as near as the floor goes, he strikes and walks no more.
+  did = {}
+  for tick = 141, 170 do
+    if tick == 150 then did = {} end
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 -7580 -1035 449 %s -7571 -1025 449.3 -7574 -1052 449 m1 vendan=%s", lord, lord))
+    others_down()
+    local u = foe(9, "0000000000000001", 999000, 11983)
+    u.guid, u.x, u.y, u.z, u.distance, u.auras = lord, -7572, -1029, 449, 3, {}
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7571.7, y = -1026.1, z = 449.2, units = { u } }))
+  end
+  expect(not done("move"), "as near as the floor goes he stays and strikes", done("move") and done("move")[1])
 end
 
 -- A pack woken from behind a corner is waited for at our place, and nobody goes out to those of it who hang back.

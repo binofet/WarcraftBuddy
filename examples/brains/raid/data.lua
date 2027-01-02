@@ -410,8 +410,8 @@ M.instances = {
       -- near_us 50: he turns 39 from the corner, and in the three seconds left the tank is within a shot's thirty.
       -- hot: his Flame Buffet (23341) did 437,000 of some 640,000 to us in five minutes twenty, every fire potion left in the bags
       -- (2 Jan 2027 00:20 to 00:25). tight: the wall is at his tank's back at the place itself; two yards beside it, at -7572 -1027,
-      -- there is none for 39 yards by `wb sight`, and his wing beat threw our first tank 37.
-      { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, hot = true, tight = true, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
+      -- there is none for 39 yards by `wb sight`, and his wing beat threw our first tank 37. 1.7: the floor ends at -7571.7 -1026.1, 1.3 from it.
+      { boss = 11983, name = "Firemaw", breath = 22539, flame = 22682, hot = true, tight = 1.7, careful = true, passer = 11983, near_us = 50, shot = true, x = -7606.0, y = -1085.0, z = 449.2,
         march = { x = -7540.0, y = -953.0, z = 428.2, near = 50, small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         before = { x = -7571.0, y = -1025.0, z = 449.3 }, stand = { x = -7571.0, y = -1025.0, z = 449.3 },
         turn = { x = -7534.0, y = -1036.0 }, aside = { x = -7601.0, y = -1070.0, z = 449.2 }, wait = { x = -7574.0, y = -1052.0, z = 449.3 },
