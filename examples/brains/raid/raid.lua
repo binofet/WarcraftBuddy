@@ -1233,6 +1233,7 @@ end
 
 local BIG = { [2] = { "Holy Light", "Flash of Light" }, [5] = { "Greater Heal", "Flash Heal", "Heal" }, [11] = { "Healing Touch", "Regrowth" } }
 local SMALL = { [2] = { "Flash of Light" }, [5] = { "Renew", "Flash Heal" }, [11] = { "Rejuvenation", "Regrowth" } }
+QUICK = { [2] = { "Flash of Light" }, [5] = { "Flash Heal" }, [11] = { "Regrowth" } }
 local function press_one(obs, names, guid)
   for _, n in ipairs(names or {}) do if camp.press(obs, n, guid) then memory.mending = guid return true end end
   return false
@@ -1273,7 +1274,9 @@ local function anyone(obs)
   if #hurt == 0 then return false end
   table.sort(hurt, function(a, b) if a.part ~= b.part then return a.part < b.part end return a.guid < b.guid end)
   local one = hurt[(math.max(HEALER, 1) - 1) % #hurt + 1]
-  return press_one(obs, one.part < 0.5 and BIG[obs.class] or SMALL[obs.class], one.guid)
+  -- More of us hurt than one group: others' heals are on their way to the same, and a slow big one comes too late. Of Healing
+  -- Touch, Greater Heal and Holy Light 31, 19 and 25 in 100 were wanted (Chromaggus, 2 Jan 2027, 03:34:41 to 03:35:30).
+  return press_one(obs, one.part < 0.5 and (#hurt <= 5 and BIG[obs.class] or QUICK[obs.class]) or SMALL[obs.class], one.guid)
 end
 
 -- A healer's part. Healers 1 to 3 look after the first tank, each other one
@@ -1423,7 +1426,7 @@ local function mend(obs, orders)
     if g and not g.dead and g.distance < 38 and g.health < g.max_health * 0.8 and press_one(obs, BIG[obs.class], g.guid) then return true end
     if dispel.run(obs, HEALER, first) then return true end
     if anyone(obs) then return true end
-    if hp < (ruins.thrift(obs) and 0.8 or 0.92) and not (obs.class == 11 and camp.aura(unit.guid, "Rejuvenation")) and press_one(obs, SMALL[obs.class], unit.guid) then return true end
+    if hp < ((ruins.thrift(obs) or include("raid/breaths").calm(obs, is_boss)) and 0.8 or 0.92) and not (obs.class == 11 and camp.aura(unit.guid, "Rejuvenation")) and press_one(obs, SMALL[obs.class], unit.guid) then return true end
     return false
   end
   return dispel.run(obs, HEALER) or anyone(obs)
