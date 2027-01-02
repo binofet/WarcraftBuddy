@@ -6024,6 +6024,24 @@ memory.begun, memory.run = nil, { n = 1 }
 on_input("hold")
 expect(memory.held_stop == nil, "hold before any run: nothing kept")
 
+-- A rule that ends the tick with a walk: who is struck at arm's length on that walk strikes back (raid/strike.lua).
+follower("Ventok", 4, { "Sinister Strike" })
+do
+  data = include("data")
+  include("data").instances.mc.map = 409
+  on_input("raid first")
+  local swung, walked, attack = 0, 0, wb.attack
+  wb.attack = function() swung = swung + 1 return true end
+  include("raid/hide").run = function() walked = walked + 1 return true end
+  local it = foe(1, "0000000000000001", 3000)
+  it.distance = 3
+  for tick = 1, 2 do
+    memory.now = tick / 4
+    decide(look(tick, 4, { in_combat = true, moving = true, units = { it } }))
+  end
+  expect(walked == 2 and swung > 0, "struck on a walk a rule ordered: he strikes back", walked .. " " .. swung)
+  wb.attack = attack
+end
 -- Nefarian's call makes a totem by a healer, 25 yards off: a rogue stays on him, a hunter takes it.
 for _, who in ipairs({ { "Ventok", 4, 11583 }, { "Malbel", 3, 14664 } }) do
   follower(who[1], who[2], {})
