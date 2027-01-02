@@ -2093,12 +2093,37 @@ do
   expect(with(22277) and cast == "Fireball", "fire", tostring(cast))
   expect(with(22278) and cast == "Frostbolt", "frost", tostring(cast))
   expect(with(22281) and cast == "Arcane Missiles", "arcane", tostring(cast))
+  do      -- what is channelled runs to its end, unless his school has changed
+    local channeling, by_id = rawget(wb, "channeling"), wb.spell
+    wb.spell = function(id) local f = by_id(id) f.name = id return f end
+    rawset(wb, "channeling", function() return "Arcane Missiles" end)
+    expect(with(22281) and not cast, "the missiles are on their way: nothing else is pressed", tostring(cast))
+    expect(with(22277) and cast == "Fireball", "his school has changed: the next spell", tostring(cast))
+    rawset(wb, "channeling", channeling)
+    wb.spell = by_id
+  end
   expect(not with(22280) and not cast and said, "nature: a mage has none, its own way", tostring(cast))
   expect(not with(nil) and not cast, "no such aura seen: its own way", tostring(cast))
   act.known = function(n) return (n == "Frostbolt" or n == "Shoot") and n or nil end
   act.ready = function() return false end
   on, cast = 22280, nil
   expect(school.run({ class = 8, tick = 8, guid = "me", power = 100, max_power = 900 }, { guid = "him", distance = 12 }, row, act) and cast == "Shoot", "not its school and little mana: the wand", tostring(cast))
+  do      -- the first warlock's curse is the one that helps us all
+    local allies, by_id = include("raid/allies"), wb.spell
+    local list = allies.list
+    local folk = { { guid = "a", class = 9, health = 1 }, { guid = "z", class = 9, health = 3000 }, { guid = "b", class = 8, health = 3000 } }
+    allies.list = function() return folk end
+    wb.spell = function(id) return { id = id, name = id } end
+    act.known = function(n) return n end
+    local w = { class = 9, tick = 50, guid = "m" }
+    on, cast = nil, nil
+    expect(school.curse(w, { guid = "him", distance = 12 }, act) and cast == "Curse of the Elements" and memory.keeps_curse == 50, "the first living warlock lays the Elements", tostring(cast))
+    on, cast, w.tick = "Curse of the Elements", nil, 51
+    expect(not school.curse(w, { guid = "him", distance = 12 }, act) and not cast and memory.keeps_curse == 51, "it lies on him: kept, not laid again", tostring(cast))
+    folk[1].health, on, cast, w.tick = 3000, nil, nil, 52
+    expect(not school.curse(w, { guid = "him", distance = 12 }, act) and not cast and memory.keeps_curse ~= 52, "one before us lives: Agony for us", tostring(cast))
+    allies.list, wb.spell, memory.keeps_curse = list, by_id, nil
+  end
   do      -- a shaman mends three at once, but in his nature times he strikes
     local allies = include("raid/allies")
     local list, folk = allies.list, {}

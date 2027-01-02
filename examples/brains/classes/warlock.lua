@@ -168,7 +168,7 @@ function M.fight(c)
       or (not c.closing and c.cast("Blood Fury"))
       or c.dot("Haunt", e)
       or c.dot("Corruption", e)
-      or c.dot("Curse of Agony", e)
+      or (memory.keeps_curse ~= c.obs.tick and c.dot("Curse of Agony", e))      -- raid/school.lua: another curse of ours is on it
       or c.dot("Unstable Affliction", e)
       or (c.hp < 0.6 and channel(c, "Drain Life", e, 5))
       -- Life Tap costs health: not while something is hitting us, unless there is plenty.
