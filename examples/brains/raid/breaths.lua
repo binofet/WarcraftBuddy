@@ -37,6 +37,15 @@ function M.early(obs, s)
   local from = memory.staging
   return s and M.potion(s) and from and obs.tick >= from and obs.tick - from < EARLY or false
 end
+-- His tank loses little to him, some 100 a second, and five healers kept topping that one up through the first minute: a tenth
+-- to a quarter of it was wanted, and the first priest was under half his mana before the fire began (2 Jan 2027, 03:33:21 to
+-- 03:34:21). He is mended from 0.8 on, as at those where mana is spared (ruins.thrift).
+function M.calm(obs, boss)
+  for _, u in ipairs(obs.units or {}) do
+    if u.in_combat ~= false and not u.dead and u.target and u.target ~= "" and M.potion(boss(u.entry)) then return true end
+  end
+  return false
+end
 -- A priest: a shield on who has mana and no potion on, healers first, in the seconds before he breathes frost. It takes 942
 -- and more (Spell.dbc 10901); Ignite Flesh eats at it, so not long before.
 local SHIELD, SOUL = "Power Word: Shield", "Weakened Soul"
@@ -78,7 +87,14 @@ end
 -- His frost is due within ten seconds: everybody full for it (pour.lua).
 function M.brim(obs)
   local due = memory.breath_due
-  return memory.breath_from and due and obs.tick >= due - 40 and obs.tick <= due or false
+  if not (memory.breath_from and due and obs.tick >= due - 40 and obs.tick <= due) then return false end
+  -- Not while the potion stands between: it took 40,800 off forty of us together, and filling everybody up for that cost
+  -- 115,000 of healing, half of it on nobody's wound (2 Jan 2027, 03:34:41 to 03:35:01).
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f and f.name == FROST[2] then return false end
+  end
+  return true
 end
 -- Whom an order to pull means while his gate is shut and no target has a name yet: by the tank's place. No such word reached
 -- anybody at Chromaggus; twenty-four drank a second before the first blow, in the fight, and had no second potion (02:16:43).

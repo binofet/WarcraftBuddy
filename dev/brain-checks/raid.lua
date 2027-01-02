@@ -2182,6 +2182,17 @@ do
   local B = include("raid/breaths")
   memory.breath_from, memory.breath_due = 100, 340
   expect(not B.brim({ tick = 290 }) and B.brim({ tick = 310 }) and not B.brim({ tick = 345 }), "due within ten seconds")
+  do
+    local auras, spell = wb.auras, wb.spell
+    wb.auras = function() return { { spell = 17544 } } end
+    wb.spell = function() return { name = "Frost Protection" } end
+    expect(not B.brim({ tick = 310, guid = "me" }), "the potion stands between: nobody is filled up for it")
+    wb.auras, wb.spell = auras, spell
+    memory.frost_breath = true
+    local function at(entry) return B.calm({ units = { { entry = entry, in_combat = true, target = "t" } } }, function(e) return e == 14020 and { breaths = true } or nil end) end
+    expect(at(14020) and not at(11983), "his tank is mended from four fifths on, another's as ever")
+    memory.frost_breath = nil
+  end
   memory.breath_from, memory.breath_due = nil, nil
   allies.list, allies.find = list, find
   rawset(wb, "roster", roster)
