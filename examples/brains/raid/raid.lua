@@ -1698,10 +1698,14 @@ local function boss_hot(foes)
   for _, u in ipairs(foes) do if (is_boss(u.entry) or {}).hot then return true end end
 end
 local function drink_fire(obs, foes)
+  local breaths = include("raid/breaths")
+  for _, u in ipairs(foes) do if breaths.potion(is_boss(u.entry)) then memory.potion_kept, memory.frost_kept = obs.tick, obs.tick end end
   if memory.drank_fire and obs.tick >= memory.drank_fire and obs.tick - memory.drank_fire < 490 then return false end
   local hot = 0
+  local potion, mark = data.fire_potion, "Fire Protection"
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
+    if s and breaths.potion(s) then potion, mark = breaths.potion(s) end
     if s and (s.fire or s.hot) then hot = MANY elseif data.fireproof[u.entry] then hot = hot + 1 end
   end
   -- It keeps off 1,950 and more for two minutes and works again after two (Spell.dbc, 17543). Drunk at the door and
@@ -1716,13 +1720,15 @@ local function drink_fire(obs, foes)
       word, whom = fresh and o.phase, fresh and o.target
     end
     local s = word == "pull" and type(whom) == "string" and is_boss(tonumber(string.sub(whom, 7, 10), 16) or 0)
+    if word == "pull" and not s and not leading then s = breaths.meant(here.stops, o.anchor) end
     if leading or not s or not s.hot or s.passer then return false end      -- who walks a round is waited for, for minutes: drunk in the fight
     hot = MANY
-  elseif role == "healer" and boss_hot(foes) then return false end
+    if breaths.potion(s) then potion, mark = breaths.potion(s) end
+  elseif role == "healer" and boss_hot(foes) and potion == data.fire_potion then return false end
   if role == "tank" and hot >= MANY and #foes == 1 and obs.in_combat then return false end   -- its one potion is stoneshield (raid/buffs.lua)
-  if hot < MANY or obs.casting_spell or camp.aura(obs.guid, "Fire Protection") then return false end
+  if hot < MANY or obs.casting_spell or camp.aura(obs.guid, mark) then return false end
   for _, item in ipairs(camp.holdings(obs)) do
-    if item.entry == data.fire_potion then
+    if item.entry == potion then
       memory.drank_fire = obs.tick
       wb.use_item(item.guid)
       return true
@@ -7011,6 +7017,7 @@ function decide(obs)
     return true
   end
   if not (obs.dead or obs.ghost) then
+    include("raid/breaths").note(obs)
     if dress(obs) then return gate("dress") end
     if drink_fire(obs, foes) then return gate("drink_fire") end
   end
@@ -7147,6 +7154,7 @@ end
 
 function on_input(text)
   if talents.input(text) then return end      -- "talents five": the build our points go to (talents.lua)
+  if include("raid/breaths").input(text) then return end
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true

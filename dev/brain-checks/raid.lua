@@ -469,6 +469,33 @@ do
     for tick = 600, 620 do word("fight", tick, { in_combat = true, units = { foe(12, "m1", 900000, 14020) } }) end
     expect(drunk == (c[2] == 5 and 1 or 2), c[1] .. ": and in the fight, two minutes on", drunk)
   end
+  -- His gate still shut the word names nobody: known by the place. Who has seen Frost Burn drinks against frost, and a healer
+  -- keeps the potion of the fight for the next one.
+  for _, c in ipairs({ { "Maltok", 8, { "Frostbolt" } }, { "Malmir", 5, { "Greater Heal" } } }) do
+    for _, seen in ipairs({ false, true }) do
+      raider(c[1], c[2], c[3])
+      local got = {}
+      wb.items = function() return { { entry = 13457, guid = "fire", count = 5, slot = 24, bag = 255 }, { entry = 13456, guid = "frost", count = 5, slot = 25, bag = 255 }, { entry = 13444, guid = "mana", count = 5, slot = 26, bag = 255 } } end
+      wb.use_item = function(g) got[g] = (got[g] or 0) + 1 return true end
+      if seen then on_input("breath frost") end
+      local D = include("data")
+      local s for _, v in ipairs(D.instances.bwl.stops) do if v.boss == 14020 then s = v end end
+      local function word(phase, tick, over)
+        memory.now = tick / 4
+        on_message("maldan", string.format("rs %s 469 -7464 -1052 476 none %.0f %.0f 476 -7464 -1052 476 m1 none", phase, s.stand.x, s.stand.y))
+        over = over or {}
+        over.map, over.x, over.y, over.z = 469, -7464, -1052, 476
+        decide(look(tick, c[2], over))
+      end
+      for tick = 1, 30 do word("ready", tick) end
+      expect(not got.fire and not got.frost, c[1] .. ": none while they wait, the gate shut")
+      for tick = 31, 50 do word("pull", tick) end
+      local one = seen and "frost" or "fire"
+      expect(got[one] == 1 and not got[seen and "fire" or "frost"], c[1] .. ": one on the word though no target has a name, " .. one, tostring(got.fire) .. " " .. tostring(got.frost))
+      for tick = 600, 620 do word("fight", tick, { in_combat = true, power = tick < 603 and 6000 or 100, max_power = 6000, power_type = 0, units = { foe(12, "m1", 800000, 14020) } }) end
+      if seen then expect(got.frost == 2 and not got.mana, c[1] .. ": the second frost potion before any for mana", tostring(got.frost) .. " " .. tostring(got.mana)) end
+    end
+  end
   wb.items, wb.use_item = items, use
 end
 

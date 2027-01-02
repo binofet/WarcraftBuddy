@@ -463,7 +463,7 @@ M.instances = {
         -- and his first breath struck all thirty-nine (30 Dec 23:34:03). So nobody leaves off for it. He had 38,413 of
         -- 1,831,958 left in that try. `hot`: Incinerate, 1,500 to 5,600 on each every minute. `sand`: raid/pen.lua.
         -- `weak`: raid/school.lua. `keeps`: no blow of his halves his holder's threat, as Broodlord's does.
-        hot = true, sand = true, keeps = true,
+        hot = true, breaths = true, sand = true, keeps = true,
         weak = { [22277] = "fire", [22278] = "frost", [22279] = "shadow", [22280] = "nature", [22281] = "arcane" } },
       -- Nefarian: Lord Victor Nefarius on his throne (public spawn list and object list) is spoken to, sends waves from two
       -- doors, and comes himself when 42 of them are dead (the guides). `waves`: where those are met, twelve yards before
