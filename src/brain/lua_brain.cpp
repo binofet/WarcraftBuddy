@@ -26,6 +26,7 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
+#include "brain/lua_memory.h"
 #include "brain/lua_pool.h"
 #include "brain/emotes.h"
 #include "base/disk.h"
@@ -68,6 +69,12 @@ using namespace brain;
 // A guard against a policy that hoards without end, not a ration: on 28 December 2026 the fullest of 2,131 characters held
 // 52 MB, the middle one 18, against a limit of 64 then.
 constexpr size_t kMemoryLimit = 256u << 20;
+// When the next collection begins, in % of what the last one left, and how much faster than the policy asks for memory
+// it then works; WB_LUA_GC_PAUSE and WB_LUA_GC_STEPMUL set others. Lua's own are 200 and 200. Measured on 2 Jan 2027
+// (WB_BENCH=collector; 27 MB in use, 120 KB thrown away a tick, as a newcomer of forty hours has it), Lua's memory in
+// the mean and at most, and a tick's time: 200/200 46 and 64 MB, 219 us; 150/200 39 and 51, 241; 125/400 32 and 38,
+// 307; 110/400 30 and 34, 337. 88 us a tick more are 2% of a processor for fifty characters, for 0.7 GB less.
+constexpr int kGcPause = 125, kGcStepMul = 400;
 constexpr int kHookEvery = 10000;
 constexpr int kInstructionBudget = 5'000'000;  // Per call into the policy.
 const char* const kStageNames[] = {"not_sent", "sent", "started", "launched", "failed", "unknown"};
@@ -594,6 +601,7 @@ class LuaBrain final : public Brain {
   }
 
   uint64_t sources() const override { return sources_; }
+  std::string memory(size_t lines) override { return lua_memory_text(L_, used_, lines); }
   std::string profile() override {
     uint64_t ticks = ticks_ - prof_ticks0_;
     std::string out = strf("window: %llu ticks, %llu samples (one per %d instructions), %.1f samples a tick\n",
@@ -642,11 +650,11 @@ class LuaBrain final : public Brain {
     for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
     return strf("script=%s\nrevision=%u\nsource_sha1=%s\nfiles_sha1=%s\nfiles=%zu\nfiles_changed_on_disk=%zu\n"
                 "included=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
-                "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
+                "last_error=%s\nlua_memory_kb=%zu\nlua_held_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
                 "decide_mean_us=%llu\nunits_beyond_last=%zu\nunits_beyond_max=%zu\nunits_beyond_mean=%.2f\n",
                 path_.c_str(), revision_, source_sha1_.c_str(), files_.sha1().c_str(), files_.count(),
                 files_.changed_on_disk(), included.c_str(), static_cast<unsigned long long>(ticks_),
-                static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
+                static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024, pool_.held() / 1024,
                 static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
                 static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0), beyond_last_, beyond_max_,
                 ticks_ ? static_cast<double>(beyond_total_) / static_cast<double>(ticks_) : 0.0);
@@ -3764,9 +3772,16 @@ class LuaBrain final : public Brain {
     return lua_error(L);
   }
 
+  static int collector_setting(const char* name, int otherwise) {
+    const char* text = getenv(name);
+    return text && atoi(text) > 0 ? atoi(text) : otherwise;
+  }
+
   void open() {
     L_ = lua_newstate(allocate, this);
     if (!L_) return;
+    lua_gc(L_, LUA_GCSETPAUSE, collector_setting("WB_LUA_GC_PAUSE", kGcPause));
+    lua_gc(L_, LUA_GCSETSTEPMUL, collector_setting("WB_LUA_GC_STEPMUL", kGcStepMul));
     lua_atpanic(L_, panic);
     const luaL_Reg libraries[] = {{"", luaopen_base}, {LUA_MATHLIBNAME, luaopen_math},
                                   {LUA_STRLIBNAME, luaopen_string}, {LUA_TABLIBNAME, luaopen_table}};
