@@ -3033,6 +3033,52 @@ do
   auras["0000000000000001"], wb.spell, memory.run = nil, spell, nil
 end
 
+-- Firemaw: his tank stands exactly at the wall, and the fire potion is drunk in the fight, not while he is waited for.
+do
+  follower("Vensyn", 8, { "Frostbolt" })
+  memory.instance = "bwl"
+  local items, used = wb.items, nil
+  local use = wb.use_item
+  wb.items = function() return { { entry = 13457, guid = "fire", count = 4, slot = 24, bag = 255 } } end
+  wb.use_item = function(g) used = used or g end
+  local lord = "f130002ecf000083"
+  local function others_down()
+    local down = {}
+    for _, s in ipairs(include("data").instances.bwl.stops) do down[s.boss] = s.boss ~= 11983 or nil end
+    memory.run = { n = 1, at = 0, down = down }
+  end
+  local function at(from, to, phase)
+    used = nil
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs %s 469 -7571 -1025 449 %s -7571 -1025 449 -7574 -1052 449 m1 maldan=%s", phase, lord, lord))
+      others_down()
+      local u = foe(9, "m1", 999000, 11983)
+      u.guid, u.x, u.y, u.z, u.distance, u.auras, u.health = lord, -7574, -1040, 449, 12, {}, 900000
+      decide(look(tick, 8, { map = 469, in_combat = phase == "fight", x = -7574, y = -1052, z = 449, units = phase == "fight" and { u } or {} }))
+    end
+    return used
+  end
+  expect(not at(1, 30, "pull"), "Firemaw is waited for: the fire potion stays in the bag")
+  expect(at(31, 90, "fight") == "fire", "in the fight it is drunk")
+  wb.items, wb.use_item = items, use
+  follower("Vendan", 1, {})
+  memory.instance = "bwl"
+  local b
+  for _, s in ipairs(include("data").instances.bwl.stops) do if s.boss == 11983 then b = s end end
+  for tick = 100, 140 do
+    if tick == 125 then did = {} end
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 -7580 -1035 449 %s -7571 -1025 449.3 -7574 -1052 449 m1 vendan=%s", lord, lord))
+    others_down()
+    local u = foe(9, "0000000000000001", 999000, 11983)
+    u.guid, u.x, u.y, u.z, u.distance, u.auras = lord, -7566, -1029, 449, 4.5, {}
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7572, y = -1027, z = 449.3, units = { u } }))
+  end
+  local m = done("move")
+  expect(m and m[1] == b.stand.x and m[2] == b.stand.y, "two yards beside the wall his tank goes to the place itself", m and m[1])
+end
+
 -- A pack woken from behind a corner is waited for at our place, and nobody goes out to those of it who hang back.
 for _, who in ipairs({ "Gardan", "Vensyn" }) do
   local class = who == "Gardan" and 1 or 8

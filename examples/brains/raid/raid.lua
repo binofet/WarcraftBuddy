@@ -1114,12 +1114,12 @@ local function hold(obs, foes, holds, tanks)
           go(obs, side)
           return true
         elseif memory.to_side then memory.to_side = nil stand(obs) end
-        if side == true then memory.back = nil
-        elseif not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
+        if side == true and not (stop.tight and not near(obs, spot, 1.2)) then memory.back = nil
+        elseif not near(obs, spot, stop.tight and 1.2 or stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
         -- And at one who is no tank: to him, and struck. The next tank went to and fro between him and our place for ten
         -- seconds, and two breaths took fourteen of us (31 Dec 08:09:44 to 08:10:08).
         if stop.waves and boss.target ~= obs.guid then memory.back = nil end
-        if memory.back and near(obs, spot, stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
+        if memory.back and near(obs, spot, stop.tight and 0.6 or stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
       if not tank.raid(obs, boss) then combat.fight(obs, boss) end
@@ -1716,7 +1716,7 @@ local function drink_fire(obs, foes)
       word, whom = fresh and o.phase, fresh and o.target
     end
     local s = word == "pull" and type(whom) == "string" and is_boss(tonumber(string.sub(whom, 7, 10), 16) or 0)
-    if leading or not s or not s.hot then return false end
+    if leading or not s or not s.hot or s.passer then return false end      -- who walks a round is waited for, for minutes: drunk in the fight
     hot = MANY
   elseif role == "healer" and boss_hot(foes) then return false end
   if role == "tank" and hot >= MANY and #foes == 1 and obs.in_combat then return false end   -- its one potion is stoneshield (raid/buffs.lua)
@@ -4096,7 +4096,7 @@ local function lead_fight(obs, foes)
       local lone = not s and data.alone[u.entry or 0] and #foes == 1
       -- Woken with a shot, he is won at the place itself: straight there, and stood still until he comes.
       if s and s.shot and s.stand and u.target == obs.guid then
-        if not near(obs, s.stand, 3) then return go(obs, s.stand) end
+        if not near(obs, s.stand, s.tight and 0.6 or 3) then return go(obs, s.stand) end
         if u.distance >= 7 then
           memory.since = obs.tick
           if obs.moving then stand(obs) end
