@@ -4096,8 +4096,17 @@ local function lead_fight(obs, foes)
       end
     end
   end
-  -- Coming back with them: to where the raid waits, fifteen seconds at most.
-  if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - memory.since < 100 then
+  -- Coming back with them: to where the raid waits, for as long as it goes forward. The time ran from when the pull was
+  -- called: slowed by the devices he was twenty-nine seconds on his way out, stood still as eight woke, thirty-eight yards
+  -- before all who heal, and was dead in ten (1 Jan 2027 23:05:52 to 23:06:32).
+  local drawn = memory.drawn
+  if memory.phase == "pull" and memory.anchor then
+    local gap = field.gap(obs, memory.anchor)
+    if type(drawn) ~= "table" or drawn.guid ~= memory.pulling or obs.tick < drawn.last or obs.tick - drawn.last > 20 then drawn = { guid = memory.pulling, at = obs.tick, gap = gap } end
+    if gap < drawn.gap - 1 then drawn.gap, drawn.at = gap, obs.tick end
+    drawn.last, memory.drawn = obs.tick, drawn
+  end
+  if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - math.max(memory.since, drawn.at) < 100 then
     -- The others coming to meet a leader who leads one a long way was tried once and taken out:
     -- healers two to nine yards from him, he was dead in four seconds all the same and the half
     -- stood far from the crystal (25 Dec 08:41).
