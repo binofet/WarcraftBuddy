@@ -659,6 +659,17 @@ do
   wb.path, wb.walkable = path, walkable
   text = sore(200, true)
   expect(not string.find(text, "the ground burns here", 1, true), "but not for a Plague we carry", text)
+  -- A burn laid on us goes where we go; the same of a place on the ground does not.
+  local spell, before = wb.spell, auras["0000000000000001"]
+  for i, effect in ipairs({ 6, 27 }) do
+    wb.spell = function(id) local f = spell(id) if id == 23315 then f.auras, f.effects = { 3 }, { effect } end return f end
+    local given = wb.auras
+    wb.auras = function(g) return g == "0000000000000001" and { { spell = 23315, harmful = true, remaining = 30, stacks = 1 } } or given(g) end
+    text = sore(200 + 60 * i, false)
+    expect((string.find(text, "the ground burns here", 1, true) ~= nil) == (effect == 27), effect == 6 and "nor for what burns on our body" or "but for the ground that does", text)
+    wb.auras = given
+  end
+  wb.spell, auras["0000000000000001"] = spell, before
 end
 
 -- What kills when it runs out is taken off before a hurt tank is healed; a
@@ -3936,6 +3947,10 @@ do
     expect(token(5, 3, 1) == "pass", "a priest passes with a warrior there", votes[1])
     expect(token(5, 3, 9) == nil and #memory.rolls == 1, "with nobody there who can, it is left to greed", votes[1])
     expect(token(9, 4, 1) == nil and #memory.rolls == 1, "what every class may use is left to the other rule", votes[1])
+    ITEM[5] = { class = 4, inventory_type = 3, quality = 4, classes = 256 }      -- a warlock's set piece
+    expect(token(3, 5, 9) == "pass", "a hunter leaves a warlock's shoulders to the warlock", votes[1])
+    expect(token(9, 5, 9) == nil and #memory.rolls == 1, "the warlock asks himself whether he needs them", votes[1])
+    expect(token(3, 5, 1) == nil and #memory.rolls == 1, "no warlock there: greed, as before", votes[1])
   end
   -- Won and in the bags: on at once, a ring in the place of the worse one.
   memory = { job = "healer", gear_kept = true }
