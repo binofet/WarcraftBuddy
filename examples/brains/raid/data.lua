@@ -109,7 +109,9 @@ M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true, [26556] = t
 M.stamps = { [12460] = 17 }
 -- Woken with a shot from where we stand, though no boss: walked up to, those three did not stir until the leader
 -- was six yards from them, and he was dead two seconds later, 45 yards from the raid (the same pull).
-M.shot_at = { [12460] = true }
+-- And the pack by Firemaw's corner, a Technician, a Spellbinder, a Warlock: walked up to past the devices that slow us, they had
+-- the leader dead ten and nine seconds after they woke, far before all who heal (1 Jan 2027 23:06:32, 23:23:11).
+M.shot_at = { [12460] = true, [13996] = true, [12457] = true, [12459] = true }
 M.kept = { [22997] = true, [26556] = true }      -- not carried off by who has a foe on him: he would bring it along
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
@@ -178,7 +180,10 @@ M.idle = { [14987] = true, [15112] = true, [14662] = true, [14663] = true, [1466
 -- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
 -- (15247, a Qiraji Brainwasher: takes one of ours, 26079, and burns mana, 26046, by the client's spell data.)
 M.first = { [15247] = true, [15630] = true, [15325] = true, [15236] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true,
-  [14662] = true, [14663] = true, [14664] = true, [14666] = true }
+  [14662] = true, [14663] = true, [14664] = true, [14666] = true,
+  -- A Blackwing Warlock: his Rain of Fire (19717) is cast in no time, so nobody breaks it, and burns ten yards for six seconds.
+  -- Two of them did 130,000 of it to 38 of us in 22 seconds, struck last of their pack (Firemaw's corner, 1 Jan 2027 23:23).
+  [12459] = true }
 M.guarded = { [11663] = true, [11664] = true }
 -- Whose fire bursts on everybody close to them, and how far off is safe: Majordomo's Elites, Blast Wave,
 -- ten yards. Six of those who fight at arm's length fell within four seconds (25 Dec 22:40:36).

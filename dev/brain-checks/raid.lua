@@ -1394,6 +1394,23 @@ do
   expect(memory.phase == "pull" and m, "woken long after the pull was called, he comes back with them", tostring(memory.phase))
   way(171, 290, x, 0)
   expect(memory.phase == "fight", "and no longer than he gets on", tostring(memory.phase))
+  -- Shot awake (data.shot_at) and come up with him while the healers reach him: fought there. And who rains fire dies first.
+  memory.phase, memory.since, memory.drawn, memory.fighting, memory.target, memory.pulling = "pull", 300, nil, nil, nil, "foe1"
+  memory.anchor, memory.behind = { x = 1000, y = -900, z = -180 }, { x = 990, y = -900, z = -180 }
+  did = {}
+  for tick = 301, 304 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do on_message(m.name, string.format("rh 409 1000 -900 -180 100 100 0 0 %s 90", m.guid)) end
+    local units = {}
+    for i, entry in ipairs({ 13996, 12457, 12459 }) do
+      local u = foe(i, "0000000000000001", 15260 * i, entry)
+      u.x, u.y, u.z, u.distance = 1014, -900, -180, 4
+      units[i] = u
+    end
+    decide(look(tick, 1, { x = 1010, y = -900, z = -180, in_combat = true, units = units }))
+  end
+  expect(memory.phase == "fight" and memory.anchor.x == 1010, "come up with him in the healers' reach: fought there", tostring(memory.phase) .. " " .. tostring(memory.anchor and memory.anchor.x))
+  expect(memory.target == foe(3).guid, "the Warlock who rains fire dies first", tostring(memory.target))
 end
 
 -- Geddon walks about: told where, no trash while he is near, taken when he comes by.
@@ -2300,7 +2317,11 @@ do
       memory.passer = { d = 60, tick = tick, away = true }
       decide(look(tick, 1, { map = 469, x = b.aside.x, y = b.aside.y, z = 449.3, units = {} }))
     end
-    expect(memory.pulling == "goblin" and memory.anchor == b.aside and not memory.staging, "as he walks away that one is fetched, to where all wait", tostring(memory.pulling))
+    do
+      local a, w = memory.anchor or {}, memory.behind or {}
+      local gap = math.sqrt(((a.x or 0) - b.aside.x) ^ 2 + ((a.y or 0) - b.aside.y) ^ 2)
+      expect(memory.pulling == "goblin" and not memory.staging and w.x == b.aside.x and w.y == b.aside.y and gap > 12 and gap < 16, "as he walks away that one is fetched, to a little before where all wait", tostring(memory.pulling) .. " " .. gap)
+    end
     -- The first pack dead, the other by his turn lives: it as well, before him.
     memory.pulling, memory.pulled_boss, memory.staging, memory.anchor, memory.behind, memory.pull_from = "firemaw", "firemaw", 719, b.stand, b.wait, nil
     rawset(wb, "foes", function() return {
