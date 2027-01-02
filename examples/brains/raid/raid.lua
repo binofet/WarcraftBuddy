@@ -3368,7 +3368,10 @@ local function fight(obs, foes, orders)
       if not s.keeps then limit = 0.9 * math.min(1, math.max(next_tank / math.max(held_by, 1), 0.5)) end
       -- One no taunt turns goes to whoever is next when his tank dies: that has to be a tank. Four warlocks at 94 to 99% of
       -- a dead tank's threat died one after the other, and the fight with them (Nefarian, 31 Dec 10:56:25).
-      if s.untaunted and second > 0 then limit = math.min(limit, 0.9 * second / math.max(held_by, 1)) end
+      -- (`under_second`: the same for Broodlord, whose Knock Away halves it besides. At 46 and 47% of his holder's, under the
+      -- half allowed above, four warlocks stood over every other tank: he went from one to the next, and lost us the fight at
+      -- 60%, 1 Jan 2027 21:53:59 to 21:54:33.)
+      if (s.untaunted or s.under_second) and second > 0 then limit = math.min(limit, 0.9 * second / math.max(held_by, 1)) end
       -- At one who is no tank (Taunt missed him twice of twice, 24 Dec 20:48): nobody adds to it,
       -- so that a tank passes the one he is at. He went to a mage 23 seconds after the fetch.
       if not guids[list.holder] and list.holder ~= obs.guid then limit = 0 mine = mine or 1 end
