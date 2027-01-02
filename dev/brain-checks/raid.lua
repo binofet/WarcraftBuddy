@@ -469,6 +469,18 @@ do
     for tick = 600, 620 do word("fight", tick, { in_combat = true, units = { foe(12, "m1", 900000, 14020) } }) end
     expect(drunk == (c[2] == 5 and 1 or 2), c[1] .. ": and in the fight, two minutes on", drunk)
   end
+  -- Held and let go again in his room, "door" for three seconds: nobody sets out for the entrance.
+  do
+    raider("Malmir", 5, { "Greater Heal" })
+    memory.stranded = 1
+    did = {}
+    for tick = 600, 612 do
+      memory.now = tick / 4
+      on_message("maldan", "rs door 469 -7469 -1046 476 none -7469 -1046 476 -7469 -1046 476 m1 none")
+      decide(look(tick, 5, { map = 469, x = -7464, y = -1052, z = 476 }))
+    end
+    expect(not done("move"), "let go again in his room nobody sets out for the entrance", done("move") and done("move")[1])
+  end
   -- His gate still shut the word names nobody: known by the place. Who has seen Frost Burn drinks against frost, and a healer
   -- keeps the potion of the fight for the next one.
   for _, c in ipairs({ { "Maltok", 8, { "Frostbolt" } }, { "Malmir", 5, { "Greater Heal" } } }) do
