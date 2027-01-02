@@ -2139,9 +2139,25 @@ do
   expect(not pour.run(me, act("venmir")) and not pressed, "nobody hurt: no prayer")
   folk[7].health = 500
   expect(not pour.run(me, act("venmir")) and not pressed, "one alone is hurt: not a prayer for five", tostring(pressed))
-  for i = 5, 14 do folk[i].health = i < 10 and 1000 or 3200 end
+  for i = 5, 14 do folk[i].health = i < 10 and 1000 or 2900 end
   expect(pour.run(me, act("malmir")) and group_of(pressed) == 2, "the first priest: the group hurt most", tostring(pressed))
   expect(pour.run(me, act("venmir")) and group_of(pressed) == 3, "the second: the next", tostring(pressed))
+  -- A tick of fire on everybody is not worth a prayer yet, unless a blow on all is due.
+  pressed = nil
+  for i = 1, 14 do folk[i].health = 3670 end
+  expect(not pour.run(me, act("malmir")) and not pressed, "330 missing on each: no prayer yet", tostring(pressed))
+  local full = act("malmir")
+  full.brim = true
+  expect(pour.run(me, full) and pressed, "a blow on all is due: everybody full for it", tostring(pressed))
+  pressed = nil
+  for i = 5, 9 do folk[i].health = 2900 end
+  expect(pour.run(me, act("malmir")) and group_of(pressed) == 2, "a whole prayer fits: pressed", tostring(pressed))
+  pressed = nil
+  expect(not pour.run(me, act("venmir")) and not pressed, "and not by two on the same five", tostring(pressed))
+  local B = include("raid/breaths")
+  memory.breath_from, memory.breath_due = 100, 340
+  expect(not B.brim({ tick = 290 }) and B.brim({ tick = 310 }) and not B.brim({ tick = 345 }), "due within ten seconds")
+  memory.breath_from, memory.breath_due = nil, nil
   allies.list, allies.find = list, find
   rawset(wb, "roster", roster)
 end

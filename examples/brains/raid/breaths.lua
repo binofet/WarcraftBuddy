@@ -57,6 +57,7 @@ function M.shield(obs, foes, act)
   if obs.dead or obs.casting_spell then return false end
   local seen = memory.frost_at and memory.frost_at >= from and memory.frost_at
   local due = seen and seen + 240 or obs.tick <= from + 124 and from + 120 or from + 240
+  memory.breath_due = due
   if obs.tick < due - 32 or obs.tick > due + 8 then return false end
   local id = act.known(SHIELD)
   if not id or (wb.cooldown(id) or 0) > 0 then return false end
@@ -73,6 +74,11 @@ function M.shield(obs, foes, act)
   local turn = 1
   for i, name in ipairs(act.priests) do if name == act.me then turn = i end end
   return act.press(obs, SHIELD, list[(turn - 1) % #list + 1].guid) and true or false
+end
+-- His frost is due within ten seconds: everybody full for it (pour.lua).
+function M.brim(obs)
+  local due = memory.breath_due
+  return memory.breath_from and due and obs.tick >= due - 40 and obs.tick <= due or false
 end
 -- Whom an order to pull means while his gate is shut and no target has a name yet: by the tank's place. No such word reached
 -- anybody at Chromaggus; twenty-four drank a second before the first blow, in the fight, and had no second potion (02:16:43).

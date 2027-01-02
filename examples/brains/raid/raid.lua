@@ -1262,7 +1262,7 @@ end
 -- Whoever else is hurt, ourselves included, the worst first; each healer
 -- starts at its own place in that list, so eight do not mend the same one.
 local function anyone(obs)
-  if obs.class == 5 and include("raid/pour").run(obs, { priests = data.healers, me = me, guid = function(n) return grouped()[n] end, known = camp.known, press = camp.press }) then return true end
+  if obs.class == 5 and include("raid/pour").run(obs, { brim = include("raid/breaths").brim(obs), priests = data.healers, me = me, guid = function(n) return grouped()[n] end, known = camp.known, press = camp.press }) then return true end
   local hurt = {}
   local thrift = ruins.thrift(obs)
   if obs.health < obs.max_health * (thrift or 0.6) then hurt[1] = { guid = obs.guid, part = obs.health / obs.max_health - 0.2 } end
