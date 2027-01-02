@@ -4106,6 +4106,12 @@ local function lead_fight(obs, foes)
     if gap < drawn.gap - 1 then drawn.gap, drawn.at = gap, obs.tick end
     drawn.last, memory.drawn = obs.tick, drawn
   end
+  -- Shot awake and come up with him on his way back: fought there, within the healers' reach, and not run from at a fifth of a walk.
+  local caught = false
+  if memory.phase == "pull" and memory.anchor and memory.behind and field.gap(obs, memory.behind) <= 29 then
+    for _, u in ipairs(foes) do caught = caught or data.shot_at[u.entry or 0] and not data.stamps[u.entry] and u.target == obs.guid and u.distance <= 6 end
+  end
+  if caught then memory.anchor = { x = obs.x, y = obs.y, z = obs.z } end
   if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - math.max(memory.since, drawn.at) < 100 then
     -- The others coming to meet a leader who leads one a long way was tried once and taken out:
     -- healers two to nine yards from him, he was dead in four seconds all the same and the half
@@ -4776,7 +4782,7 @@ local function lead_inside(obs, foes)
           if v.hostile and not v.dead and v.x and not is_boss(v.entry) and math.abs((v.z or obs.z) - s.stand.z) < 8
             and ((v.x - s.stand.x) ^ 2 + (v.y - s.stand.y) ^ 2 < 45 ^ 2 or s.turn and (v.x - s.turn.x) ^ 2 + (v.y - s.turn.y) ^ 2 < 45 ^ 2) then
             local d = math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2)
-            if not alive or d < alive.d then alive = { guid = v.guid, d = d, name = v.name or tostring(v.entry), x = v.x, y = v.y } end
+            if not alive or d < alive.d then alive = { guid = v.guid, entry = v.entry, d = d, name = v.name or tostring(v.entry), x = v.x, y = v.y } end
           end
         end
       end
@@ -4793,6 +4799,11 @@ local function lead_inside(obs, foes)
           say(obs, string.format("%s lives by our place, at %.0f %.0f: fetched first, %s walks away", alive.name, alive.x, alive.y, s.name))
           memory.pulling, memory.target, memory.pulled_boss, memory.staging, memory.since = alive.guid, alive.guid, nil, nil, obs.tick
           memory.anchor, memory.behind = s.aside, memory.guards_up == obs.tick and s.guards.back or field.back(obs, RANGED_BACK) or s.aside
+          -- Woken with a shot they come to us: met before the others, who stay where they wait and all reach him from there.
+          if data.shot_at[alive.entry or 0] and alive.d > RANGED_BACK then
+            local k = RANGED_BACK / alive.d
+            memory.anchor, memory.behind = { x = obs.x + (alive.x - obs.x) * k, y = obs.y + (alive.y - obs.y) * k, z = obs.z }, s.aside
+          end
           memory.pull_from = { guid = alive.guid, x = obs.x, y = obs.y, reach = math.max(45, alive.d) }
           return
         end
