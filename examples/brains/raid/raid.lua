@@ -389,8 +389,10 @@ memory.behind_now = function(obs)
   for _, s in ipairs(here.stops or {}) do
     if s.aside and b.x == s.wait.x and b.y == s.wait.y then
       if s.guards and memory.guards_up and obs.tick >= memory.guards_up and obs.tick - memory.guards_up < 8 then return s.guards.back end
-      if not memory.fighting then memory.stepped = nil end
-      if memory.fighting and not memory.stepped then
+      -- Nor while he is waited for (`staging`): begun again in the midst of a whelp fight, that fight let all step in, and
+      -- they stood at his front for twenty-four minutes, 0 of 39 counted in place (Firemaw, 1 Jan 2027 22:24:47 to 22:49).
+      if not memory.fighting or memory.staging then memory.stepped = nil end
+      if memory.fighting and not memory.staging and not memory.stepped then
         local there = memory.phase == "fight"
         for _, u in ipairs(obs.units or {}) do
           if u.entry == s.boss and not u.dead and near(obs, s.stand, 4) and u.distance < 7 then there = true end
