@@ -5027,8 +5027,12 @@ std::string Character::ctl(std::string_view command) {
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
     if (what == "profile") return brain_ ? brain_->profile() : "no brain\n";
+    if (what == "memory") {   // memory [lines]
+      int lines = atoi(std::string(spec).c_str());
+      return brain_ ? brain_->memory(lines > 0 ? static_cast<size_t>(lines) : 30) : "no brain\n";
+    }
     if (!what.empty())
-      return "usage: brain [off | on | reload | profile | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
+      return "usage: brain [off | on | reload | profile | memory [<lines>] | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing

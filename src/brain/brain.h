@@ -93,6 +93,8 @@ class Brain {
   virtual std::string status() const { return ""; }
   // Where the policy's time went since the last call (or since load); the call starts a new window.
   virtual std::string profile() { return "this brain keeps no profile\n"; }
+  // What its memory is spent on, the largest first; `lines` of them.
+  virtual std::string memory(size_t /*lines*/) { return "this brain keeps no count of its memory\n"; }
 };
 
 // What a brain may reach besides the body it drives.
