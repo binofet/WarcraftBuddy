@@ -4825,7 +4825,9 @@ local function lead_inside(obs, foes)
           memory.pulling, memory.target, memory.pulled_boss, memory.staging, memory.since = alive.guid, alive.guid, nil, nil, obs.tick
           memory.anchor, memory.behind = s.aside, memory.guards_up == obs.tick and s.guards.back or field.back(obs, RANGED_BACK) or s.aside
           -- Woken with a shot they come to us: met before the others, who stay where they wait and all reach him from there.
-          if data.shot_at[alive.entry or 0] and alive.d > RANGED_BACK then
+          -- Not guards with places of their own: called forward to them the raid had all three in its midst, the healers ran from their
+          -- stamp, twelve great heals in twelve broke off, and the first tank was dead in three seconds (Ebonroc's, 2 Jan 2027 01:44:53).
+          if memory.guards_up ~= obs.tick and data.shot_at[alive.entry or 0] and alive.d > RANGED_BACK then
             local k = RANGED_BACK / alive.d
             memory.anchor, memory.behind = { x = obs.x + (alive.x - obs.x) * k, y = obs.y + (alive.y - obs.y) * k, z = obs.z }, s.aside
           end

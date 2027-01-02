@@ -1929,6 +1929,43 @@ do
   buffs.lacking = lacking
   members = {}
 end
+-- Ebonroc's guards are woken with a shot too, and keep the places that are theirs: nobody is called forward to them.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  local lacking, foes, approach = buffs.lacking, rawget(wb, "foes"), rawget(wb, "approach")
+  buffs.lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 14601 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  rawset(wb, "approach", function() return true end)
+  rawset(wb, "foes", function()
+    local all = {}
+    for i, p in ipairs({ { -7400, -961 }, { -7404, -966 }, { -7396, -957 } }) do
+      all[i] = { guid = "w" .. i, entry = b.guards.entry, name = "Guard", x = p[1], y = p[2], z = 466, health = 216515, max_health = 216515, hostile = true, distance = math.sqrt((p[1] - b.aside.x) ^ 2 + (p[2] - b.aside.y) ^ 2) }
+    end
+    return all
+  end)
+  local fetched
+  local ok, why = pcall(function()
+    for tick = 1, 400 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.unbuffed, memory.run = "bwl", true, at, true, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 465 100 100 0 0 g%d 90", b.guards.back.x, b.guards.back.y, i)) end
+      memory.passer = { d = 80, tick = tick, away = true }
+      decide(look(tick, 1, { map = 469, x = b.aside.x, y = b.aside.y, z = 465.5, units = {} }))
+      if type(memory.pulling) == "string" and string.match(memory.pulling, "^w%d") then fetched = tick break end
+    end
+  end)
+  expect(ok, "Ebonroc's guards: the leader's rules hold", why)
+  expect(fetched and memory.behind == b.guards.back and memory.anchor == b.aside, "his guards are fetched to their tanks' places, the raid stays far back",
+    tostring(fetched) .. " " .. tostring(memory.phase) .. " " .. tostring(memory.behind and memory.behind.x))
+  rawset(wb, "approach", approach) rawset(wb, "foes", foes)
+  buffs.lacking = lacking
+  members = {}
+end
 -- Innervate: to the priest with least left, each druid another; a bear leaves its form for it, not while it is struck.
 do
   start("Garmir", 11, { "Innervate" })
