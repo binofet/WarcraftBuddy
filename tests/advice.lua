@@ -49,6 +49,18 @@ for _, id in ipairs({ 12051, 999 }) do
   expect("a spell with notes of its own, or unknown, falls back", not p or not p.tag)
 end
 expect("each of them counted", counts.fell_back == 3 and counts.pressed == 1)
-wb.advice, wb.advised = false, false
+-- A service that leads says when to wait; the rotation then presses nothing, and only while that answer is fresh.
+local waits
+wb.advice_waits = function() return waits end
+waits = 1
+p = fight(nil)
+expect("the net says wait: the rotation presses nothing, and it is counted", p == nil and counts.waited == 1)
+waits = 4
+p = fight(nil)
+expect("an old wait is no wait", p and p.spell == 116 and not p.tag and counts.waited == 1)
+waits = nil
+p = fight({ spell = 2136, target = "wolf", age_ticks = 1, confidence = 0.9 })
+expect("a spell named after a wait is pressed", p and p.spell == 2136 and p.tag == 1)
+wb.advice, wb.advised, wb.advice_waits = false, false, false
 p = fight(nil)
 expect("a build without the calls plays as before", p ~= nil)

@@ -1600,6 +1600,19 @@ local OURS = { ["Auto Shot"] = true, ["Shoot"] = true, ["Raptor Strike"] = true,
 local STILL = { ["Penance"] = { still = true }, ["Multi-Shot"] = { still = true } }
 local FRESH_TICKS = 4
 
+-- A service that leads (serve.py --lead) also says when to wait: its newest
+-- answer, still fresh, is "press nothing now". Then the rotation and the
+-- support presses stand back for this tick; the walk, the facing, the swing,
+-- evasion, a burn and what a class must cut stay ours. Nothing waits unless
+-- such a service was switched on for this character: from one that only
+-- advises, and with none, this is false. (With advice on the net's own press
+-- ticks only, 83% of 15,947 answers came inside the global cooldown of a press
+-- the rotation had just made itself: nn, 1 Jan 2027, 45 matches.)
+local function net_waits()
+  local age = wb.advice_waits and wb.advice_waits()
+  return type(age) == "number" and age < FRESH_TICKS
+end
+
 -- What an inference service would press now, pressed like any other: true
 -- when it used the tick. There is no advice unless someone switched it on
 -- (`wb ctl <name> brain input advice <socket>`), and advice that is old, not
@@ -2081,12 +2094,13 @@ function M.fight(o, e)
   -- first, as for the rotation, or an advised character stands and casts
   -- where it should be walking in (21 Dec on ab: advised mages fought 21% of
   -- the time against 28%).
+  local hush = not c.waiting and not is_mounted() and net_waits()
   if not c.waiting and not is_mounted() then
     if not c.closing and advised() then return true end
     -- Support is offered every other tick so the rotation gets its turn; not when we
     -- are below half health ourselves, where a heal a tick late is another bolt cast
     -- first (Dungor, shaman 15 on hw, 22 Dec: 4 heals in 130 presses, dead from full).
-    if cls.support and (obs.tick % 2 == 0 or c.closing or holding() or (c.hp or 1) < 0.5) and cls.support(c) then
+    if not hush and cls.support and (obs.tick % 2 == 0 or c.closing or holding() or (c.hp or 1) < 0.5) and cls.support(c) then
       if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
       return true
     end
@@ -2145,7 +2159,8 @@ function M.fight(o, e)
     if cls.cut then cls.cut(c) end   -- a cast of ours given up for what cannot wait
     return true
   end
-  cls.fight(c)
+  if not hush then cls.fight(c)
+  elseif c.free and wb.advised then wb.advised("waited") end   -- the net says wait: a tick the rotation would have had
   -- Nothing to cast at one whose shield reflects every spell: what the class has to do for
   -- itself (its `meanwhile`), and a count of what is left to stand through. (Eight fights with
   -- Pandemonius, 26 and 27 Dec 2026: his shell is up 6 s in every 20 to 22.)
