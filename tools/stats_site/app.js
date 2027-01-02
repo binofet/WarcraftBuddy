@@ -323,8 +323,6 @@ function init() {
   let sc; addEventListener('scroll', () => { clearTimeout(sc); sc = setTimeout(near, 120); }, { passive: true }); addEventListener('hashchange', () => setTimeout(near, 200)); setInterval(near, 2000);
   // a page opened at #section: go there again once the sections above it have taken their height
   if (location.hash && $(location.hash.slice(1))) for (const ms of [60, 700, 1800]) setTimeout(() => { if (scrollY < 40 || ms < 100) { $(location.hash.slice(1)).scrollIntoView({ behavior: 'instant' }); near(); } }, ms);
-  $('theme').addEventListener('click', () => { const r = document.documentElement, dark = getComputedStyle(document.body).colorScheme === 'dark'; r.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('theme', r.dataset.theme); } catch (e) {} redraw(); if (State.live) Sections[0].live(State.live); });
-  try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   drawFilters(); tickLive(); setInterval(tickLive, 30000); setInterval(showAge, 5000); setInterval(tickHeavy, 300000);
   let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { redraw(); if (State.live) Sections[0].live(State.live); }, 200); });
 }

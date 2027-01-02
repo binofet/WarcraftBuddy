@@ -1111,7 +1111,7 @@ class Collector:
 
     # ---- main -------------------------------------------------------------------------------------------------
     def page(self):
-        """Copies the page's own files beside the data, when they are newer: the statistics page, and the rankings and the dungeon board below it."""
+        """Copies the page's own files beside the data, when they are newer: the statistics page and the three pages below it, with the theme.css they all share."""
         for sub in ('', 'rankings/', 'board/', 'raid/'): self.copy_page(HERE + 'stats_site/' + sub, self.data + 'site/' + sub)
 
     def copy_page(self, src, dst):
@@ -1121,7 +1121,7 @@ class Collector:
             if os.path.isfile(a) and f != 'index.html' and (not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b)): shutil.copy2(a, b)
         # the page names its style and scripts with their age, so a browser never runs an old script on new data
         html = open(src + 'index.html').read()
-        for f in re.findall(r'(?:href|src)="([\w.]+\.(?:css|js))"', html):
+        for f in re.findall(r'(?:href|src)="([\w./]+\.(?:css|js))"', html):
             html = html.replace('"%s"' % f, '"%s?v=%d"' % (f, int(os.path.getmtime(src + f))))
         if not os.path.exists(dst + 'index.html') or open(dst + 'index.html').read() != html:
             with open(dst + '.index.html', 'w') as h: h.write(html)
