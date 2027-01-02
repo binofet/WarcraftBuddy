@@ -1784,7 +1784,11 @@ end
 -- The ground burns (Magmadar's Lava Bomb: five hundred every two seconds to all
 -- who stand in it, and nothing in the log): we lose health and nobody is at us.
 -- Round the boss to one side, each its own way, so that the raid comes apart too.
+-- Slowed by a Suppression Device (22247, a fifth of a walk: 1.2 yards a second in our recording) nobody is out of a rain of ten
+-- yards before its six seconds are over: twenty crept about in two Warlocks' for up to sixteen, struck nobody and died there
+-- (1 Jan 2027 23:41:30 to 23:42:08). So there is no stepping out: each strikes and mends where he stands.
 local function in_rain(obs)
+  if obs.map == here.map and camp.aura(obs.guid, "Suppression Aura") then return false end
   for _, a in ipairs(wb.auras(obs.guid) or {}) do
     local s = a.harmful and wb.spell(a.spell)
     if s and data.ground[s.name or ""] then return true end
@@ -1833,6 +1837,7 @@ local function burning(obs, foes)
   memory.hp_was = obs.health
   local boss
   local rain = role ~= "tank" and in_rain(obs)
+  if obs.map == here.map and camp.aura(obs.guid, "Suppression Aura") then memory.off_fire = nil return false end
   -- How long somebody stood in it, written when it is left (Thrall, 25 Dec: read, not guessed).
   if rain then
     local f = memory.in_fire
@@ -5936,7 +5941,10 @@ local function disarm(obs, foes)
   if not on and l and l.phase ~= "fight" and l.phase ~= "pull" then
     for _, s in ipairs(here.stops) do before = before or s.march and s.device and near(obs, s.march, 75) end      -- as far as the ramp, where the first one stands
   end
-  if not (on or before) then return false end
+  -- And about the place where we wait for one to be fetched, as long as nothing fights us: with Broodlord dead nobody kept them
+  -- off any more, and before Firemaw all forty walked and cast at a fifth (1 Jan 2027, three wipes on the pack by his corner).
+  local calm = not on and not before and not obs.in_combat and #foes == 0 and l and l.phase == "pull" and l.map == obs.map and l.behind and l.behind.x and l.behind or nil
+  if not (on or before or calm) then return false end
   if not hidden then
     if obs.in_combat then
       if not on then return false end
@@ -5973,7 +5981,7 @@ local function disarm(obs, foes)
   local open = {}
   for _, o in ipairs(obs.objects or {}) do
     if o.entry == entry and o.ready and not asleep_by(o) then
-      local gap = l and l.map == obs.map and field.gap(o, l) or o.distance
+      local gap = calm and field.gap(o, calm) or l and l.map == obs.map and field.gap(o, l) or o.distance
       -- No farther ahead than the healers reach: 45 yards out all four were
       -- bitten to death within the minute, and nobody switched off the rest (20:27).
       if gap < (before and 65 or 32) then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
@@ -5989,6 +5997,7 @@ local function disarm(obs, foes)
   for _, c in ipairs(open) do if c.o.guid == memory.device and c.o.distance < 12 then pick = c end end
   local o = pick and pick.o
   memory.device = o and o.guid
+  if not o and calm then return false end
   if not o then      -- none in sight: hidden beside our leader, not out among them
     if l and l.map == obs.map then
       if not near(obs, l, 10) then go(obs, combat.spot(obs, l, 5)) elseif obs.moving then stand(obs) end

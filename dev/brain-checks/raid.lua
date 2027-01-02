@@ -3000,6 +3000,39 @@ do
   expect(went == "hatcher", "a tank stays with the Hatcher", went)
 end
 
+-- Broodlord is dead and one is to be fetched: a rogue keeps the devices about our place off until the fight, and then fights.
+-- And who is slowed by one does not creep about in a rain of fire, but strikes.
+do
+  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
+  memory.instance = "bwl"
+  local spell = wb.spell
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth", auras = {} } or id == 19717 and { id = id, name = "Rain of Fire", auras = {} } or id == 22247 and { id = id, name = "Suppression Aura", auras = {} } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
+  local function at(from, to, far, fights)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs %s 469 -7566 -1033 449 foe1 -7590 -1060 449 -7601 -1070 449 m1 none", fights and "fight" or "pull"))
+      memory.run = { n = 1, at = 0, down = { [12017] = true } }
+      local u = foe(1, "m1", 88000, 12459)
+      u.x, u.y, u.z, u.distance, u.auras = -7598, -1069, 449, 3, {}
+      decide(look(tick, 4, { map = 469, in_combat = fights, x = -7600, y = -1068, z = 449, units = fights and { u } or {},
+        objects = { { guid = "far", entry = 179784, ready = true, distance = 9, x = -7601 - far, y = -1070, z = 449 } } }))
+    end
+  end
+  at(1, 20, 9)
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "far", "one to be fetched: the device by our place is switched off, with Broodlord dead too")
+  at(21, 40, 60)
+  expect(not done("cast", "Disarm Trap") and not done("approach"), "but none sixty yards from our place")
+  auras["0000000000000001"] = { { spell = 19717, name = "Rain of Fire", harmful = true, stacks = 1 } }
+  at(41, 50, 9, true)
+  expect(memory.off_fire, "in a rain of fire he steps out")
+  auras["0000000000000001"] = { { spell = 19717, name = "Rain of Fire", harmful = true, stacks = 1 }, { spell = 22247, name = "Suppression Aura", harmful = true, stacks = 1 } }
+  at(51, 60, 9, true)
+  expect(not memory.off_fire and (done("attack") or done("cast", "Sinister Strike")) and not done("cast", "Disarm Trap"), "slowed by a device he stays and strikes", tostring(memory.off_fire))
+  auras["0000000000000001"], wb.spell, memory.run = nil, spell, nil
+end
+
 -- He is fought among the devices: a hidden rogue keeps one off by the raid and strikes nobody.
 do
   follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
