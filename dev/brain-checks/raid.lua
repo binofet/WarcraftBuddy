@@ -3033,6 +3033,32 @@ do
   auras["0000000000000001"], wb.spell, memory.run = nil, spell, nil
 end
 
+-- A pack woken from behind a corner is waited for at our place, and nobody goes out to those of it who hang back.
+for _, who in ipairs({ "Gardan", "Vensyn" }) do
+  local class = who == "Gardan" and 1 or 8
+  follower(who, class, class == 8 and { "Frostbolt" } or {})
+  memory.instance = "bwl"
+  local function at(from, to, phase, x, holds)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs %s 469 -7566 -1033 449 %s -7589 -1063 449 -7601 -1070 449 m1 %s=%s", phase, foe(1).guid, string.lower(who), foe(1).guid))
+      local u = foe(1, "m1", 88000, 12459)
+      u.x, u.y, u.z, u.auras = x, x == -7540 and -1043 or -1062, 449, {}
+      u.distance = math.sqrt((u.x + 7600) ^ 2 + (u.y + 1068) ^ 2)
+      u.health = 60000
+      decide(look(tick, class, { map = 469, in_combat = true, x = -7600, y = -1068, z = 449, units = { u } }))
+    end
+    local east = false      -- toward the corner
+    for _, d in ipairs(did) do east = east or d.what == "approach" or d.what == "attack" or d.what == "move" and d[1] > -7580 end
+    return east
+  end
+  expect(not at(1, 12, "pull", -7540), who .. " waits at our place while the pack is fetched")
+  expect(not at(13, 24, "fight", -7540) and not done("cast", "Frostbolt"), who .. " does not go to one who hangs back by the corner")
+  at(25, 40, "fight", -7588)
+  expect(done("approach") or done("attack") or done("move") or done("cast", "Frostbolt"), who .. " strikes him once he has come")
+end
+
 -- He is fought among the devices: a hidden rogue keeps one off by the raid and strikes nobody.
 do
   follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })

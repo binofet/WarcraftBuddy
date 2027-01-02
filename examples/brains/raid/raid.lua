@@ -1024,7 +1024,27 @@ function living_tank(obs)
     return u and not u.dead and not u.ghost and have[name] or nil
   end
 end
+-- Of a pack woken from behind a corner (data.shot_at) those who have come to our place. 30: the reach of its casters
+-- (Bomb 22334 and what they cast, by the client's spell data): who stands farther off does us no harm and comes after us.
+-- A tank met half of thirteen by the corner, all forty followed him there, and Firemaw turns beside it: he was on us 82
+-- seconds after the fight began (2 Jan 2027 00:02:53 to 00:04:15).
+function memory.come(foes, anchor)
+  local pack, here_now = false, {}
+  for _, u in ipairs(foes) do
+    pack = pack or data.shot_at[u.entry or 0] and not data.stamps[u.entry]
+    if is_boss(u.entry) then return foes end
+    if not (anchor and anchor.x and u.x) or (u.x - anchor.x) ^ 2 + (u.y - anchor.y) ^ 2 <= 30 ^ 2 then here_now[#here_now + 1] = u end
+  end
+  return pack and here_now or foes
+end
 local function hold(obs, foes, holds, tanks)
+  local place = leading and memory.anchor or memory.orders and memory.orders.anchor
+  local come = memory.come(foes, place)
+  if #come == 0 and #foes > 0 then      -- none of them yet: at our place
+    if not near(obs, place, 6) then go(obs, place) elseif obs.moving then stand(obs) end
+    return true
+  end
+  foes = come
   local three = include("raid/guards").of(here.stops, leading and memory.anchor or memory.orders and memory.orders.anchor)
   if three and include("raid/guards").tank(three, obs, foes, holds, data.tanks, { me = me, living = living_tank(obs), go = go, stand = stand, near = near, known = camp.known, press = camp.press }) then return true end
   if ruins.step(obs, foes, holds) then return true end
@@ -3271,6 +3291,18 @@ local function fight(obs, foes, orders)
     if not near(obs, p, stop.flank and p == flank_of(stop) and 3 or 7) then go(obs, p) else stand(obs) end
     return true
   end
+  if role == "tank" and orders.phase == "pull" then      -- not yet come: waited for, not met on their way
+    local theirs = false
+    for _, u in ipairs(foes) do theirs = theirs or data.shot_at[u.entry or 0] and not data.stamps[u.entry] end
+    for _, u in ipairs(foes) do
+      if is_boss(u.entry) or u.target == obs.guid or u.x and orders.anchor.x and (u.x - orders.anchor.x) ^ 2 + (u.y - orders.anchor.y) ^ 2 <= RANGED_BACK ^ 2 then theirs = false end
+    end
+    if theirs then
+      local p = post(obs, orders)
+      if not near(obs, p, 6) then go(obs, p) elseif obs.moving then stand(obs) end
+      return true
+    end
+  end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
   if specials(obs, foes) then return true end
   local mine                                   -- on us: bring it to a tank, not away from one
@@ -3305,6 +3337,7 @@ local function fight(obs, foes, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
   end
+  if orders.phase == "fight" and not mine then foes = memory.come(foes, orders.anchor) end
   local target = find(foes, orders.target)
   -- A careful boss in the fight heads the kill order of everyone who deals damage, but for three
   -- mages who keep his small ones down: he lost 24% in 230 seconds to forty of us (24 Dec 19:41).
@@ -3977,7 +4010,8 @@ local function lead_fight(obs, foes)
     end
     foes = come
   end
-  local target = kill_order(foes)
+  local come = memory.phase == "fight" and memory.come(foes, memory.anchor) or foes
+  local target = kill_order(#come > 0 and come or foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Through the small ones, walking.
   local on = memory.begun and marching(obs, foes)
