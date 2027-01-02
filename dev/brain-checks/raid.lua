@@ -469,6 +469,37 @@ do
     for tick = 600, 620 do word("fight", tick, { in_combat = true, units = { foe(12, "m1", 900000, 14020) } }) end
     expect(drunk == (c[2] == 5 and 1 or 2), c[1] .. ": and in the fight, two minutes on", drunk)
   end
+  -- Frost Burn may come first or second: drunk early enough both are covered, and the priests shield who has no potion on.
+  do
+    start("Malmir", 5, {})
+    local B = include("raid/breaths")
+    local row = { breaths = true }
+    expect(not B.early({ tick = 10 }, row), "no such breath known: fetched at once")
+    memory.frost_breath, memory.staging = true, 100
+    expect(B.early({ tick = 110 }, row) and not B.early({ tick = 268 }, row), "known: the potions are drunk, and he is fetched forty-two seconds on")
+    expect(not B.early({ tick = 110 }, { hot = true }), "another boss is not waited with")
+    local auras, spell, cooldown = wb.auras, wb.spell, wb.cooldown
+    local on, hit = { m2 = "Frost Protection" }, nil
+    wb.auras = function(g) return on[g] and { { spell = on[g] } } or {} end
+    wb.spell = function(n) return { name = n } end
+    wb.cooldown = function() return 0 end
+    local folk = { { guid = "h1", name = "Garmir", class = 11, health = 3000, max_health = 4000 }, { guid = "m1", name = "Maltok", class = 8, health = 3000, max_health = 4000 },
+      { guid = "m2", name = "Vensyn", class = 8, health = 3000, max_health = 4000 }, { guid = "w1", name = "Nortok", class = 1, health = 3000, max_health = 4000 } }
+    local act = { boss = function() return row end, priests = { "malmir", "venmir" }, role = { garmir = "healer" }, me = "malmir", list = function() return folk end,
+      known = function(n) return n end, press = function(_, _, g) hit = g return true end }
+    local function at(tick, me) act.me, hit = me or "malmir", nil B.shield({ tick = tick, in_combat = true, guid = "me" }, { { guid = "him", entry = 14020, target = "t" } }, act) return hit end
+    memory.frost_at = nil
+    expect(not at(1000) and not at(1080), "long before his breath no shield")
+    expect(at(1100) == "h1", "before it a healer first", tostring(hit))
+    expect(at(1100, "venmir") == "me", "the second priest another", tostring(hit))
+    on.h1, on.me = "Weakened Soul", "Power Word: Shield"
+    expect(at(1104) == "m1", "then who has mana and no potion on", tostring(hit))
+    on.m1 = "Weakened Soul"
+    expect(not at(1108), "nobody twice, nobody with a potion on, no warrior", tostring(hit))
+    on, memory.frost_at = {}, 1120
+    expect(not at(1240) and at(1335) == "h1", "sixty seconds after one the next", tostring(hit))
+    wb.auras, wb.spell, wb.cooldown = auras, spell, cooldown
+  end
   -- The packs by Firemaw's corner have a place of their own to be fought at, whether he lives or not.
   do
     local D, ruins = include("data"), include("raid/ruins")
