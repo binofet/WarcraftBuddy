@@ -28,18 +28,21 @@ end
 -- What only some classes may use and nobody wears (a token for a quest, a book of a spell): those
 -- of these classes roll need and the others pass, while one of them is with us. All rolled greed on
 -- Ossirian's, a priest won the ring only others can hand in, and the server let no trade of it
--- through (25 Dec 16:46, 17:01). `others`: ours who are there. Everything else is left to combat.rolls.
+-- through (25 Dec 16:46, 17:01). And a weapon or armour for some classes only (a set's piece): who cannot wear it passes while
+-- one who can is with us; whether those need it stays their own question (the warlocks' Nemesis Spaulders went to a hunter by
+-- greed, 2 Jan 2027 03:52). `others`: ours who are there. Everything else is left to combat.rolls.
 function M.rolls(obs, others)
   local list = memory.rolls
   for i = #(list or {}), 1, -1 do
     local roll = list[i]
     local f = wb.item(roll.item)
-    if f and (f.class == 12 or f.class == 9) and f.classes and f.classes > 0 then
+    local worn = f and (f.class == 2 or f.class == 4)
+    if f and (f.class == 12 or f.class == 9 or worn) and f.classes and f.classes > 0 then
       local function fits(class) return class and math.floor(f.classes / 2 ^ (class - 1)) % 2 == 1 end
       local some, all = false, true
       for _, class in ipairs({ 1, 2, 3, 4, 5, 7, 8, 9, 11 }) do if not fits(class) then all = false end end
       for _, o in ipairs(others or {}) do if fits(o.class) then some = true end end
-      local vote = not all and (fits(obs.class) and math.floor(roll.mask / 2) % 2 == 1 and "need" or not fits(obs.class) and some and "pass")
+      local vote = not all and (not worn and fits(obs.class) and math.floor(roll.mask / 2) % 2 == 1 and "need" or not fits(obs.class) and some and "pass")
       if vote then
         wb.roll(roll.source, roll.slot, vote)
         wb.log(string.format("roll: %s on %s, for some classes only", vote, f.name or tostring(roll.item)))
