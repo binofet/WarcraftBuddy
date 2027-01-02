@@ -4876,6 +4876,11 @@ local function lead_inside(obs, foes)
         if there < enough then return end
       end
       if alive then return end
+      if include("raid/breaths").early(obs, s) then
+        memory.since, memory.pull_seen = obs.tick, obs.tick
+        if obs.tick % 80 == 0 then say(obs, string.format("%d of %d in place: %s waits, the potions are drunk", there, all, s.name)) end
+        return
+      end
       if near(obs, from, 3) and there >= enough or obs.tick - memory.staging > long or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since, memory.since_pen = nil, obs.tick, obs.tick
@@ -7066,6 +7071,7 @@ function decide(obs)
     if include("raid/innervate").run(obs, { ready = function(name) local id = camp.known(name) return id and (wb.cooldown(id) or 0) <= 0 end,
          press = camp.press, aura = camp.aura, shape = druid.shape, held = held }) then return gate("innervate") end
   end
+  if obs.class == 5 and include("raid/breaths").shield(obs, foes, { boss = is_boss, priests = data.priests, role = data.role, me = me, list = allies.list, known = camp.known, press = camp.press }) then return gate("shield") end
   if seat then
     include("raid/throne").hush(obs, camp.known)
     local heard = not leading and memory.orders and obs.time - memory.orders.time <= FRESH and obs.time >= memory.orders.time and memory.orders
