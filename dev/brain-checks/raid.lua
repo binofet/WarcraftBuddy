@@ -5737,6 +5737,19 @@ do
     scene(140, 146)
     expect(#at == was and memory.over_threat ~= nil, "at 85% it stops: he would come to it when his tank dies", #at - was)
     st.keeps, st.untaunted, memory.over_threat = keeps, nil, nil
+    -- Broodlord as he is: his other tanks at 200 and 100, a hunter at 300 would be next, though it has less than half of his holder's.
+    local threat = wb.threat
+    wb.threat = function() return { holder = "m1", age = age, { guid = "m1", threat = 1000 }, { guid = "v1", threat = 200 }, { guid = "g1", threat = 100 }, { guid = "0000000000000001", threat = mine } } end
+    mine = 300
+    scene(147, 147)
+    was = #at
+    scene(148, 154)
+    expect(#at == was and memory.over_threat ~= nil, "above his second tank it stops, under half of his holder's as well", #at - was)
+    mine, memory.over_threat = 20, nil
+    was = #at
+    scene(155, 162)
+    expect(#at > was, "under the second tank it strikes", #at - was)
+    wb.threat, memory.over_threat = threat, nil
   end
   wb.group, wb.threat = group, nil
   -- He is whole and awake: no mana is won back, which draws him; at nine tenths it is again.
