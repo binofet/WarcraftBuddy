@@ -1114,12 +1114,12 @@ local function hold(obs, foes, holds, tanks)
           go(obs, side)
           return true
         elseif memory.to_side then memory.to_side = nil stand(obs) end
-        if side == true and not (stop.tight and not near(obs, spot, 1.2)) then memory.back = nil
-        elseif not near(obs, spot, stop.tight and 1.2 or stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
+        if side == true and not (stop.tight and not near(obs, spot, stop.tight + 0.2)) then memory.back = nil
+        elseif not near(obs, spot, stop.tight and stop.tight + 0.2 or stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
         -- And at one who is no tank: to him, and struck. The next tank went to and fro between him and our place for ten
         -- seconds, and two breaths took fourteen of us (31 Dec 08:09:44 to 08:10:08).
         if stop.waves and boss.target ~= obs.guid then memory.back = nil end
-        if memory.back and near(obs, spot, stop.tight and 0.6 or stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
+        if memory.back and near(obs, spot, stop.tight or stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
       if not tank.raid(obs, boss) then combat.fight(obs, boss) end
@@ -4112,7 +4112,9 @@ local function lead_fight(obs, foes)
       local lone = not s and data.alone[u.entry or 0] and #foes == 1
       -- Woken with a shot, he is won at the place itself: straight there, and stood still until he comes.
       if s and s.shot and s.stand and u.target == obs.guid then
-        if not near(obs, s.stand, s.tight and 0.6 or 3) then return go(obs, s.stand) end
+        -- `tight`: how near one can get to a place at a wall. With him at arm's length no step more: told to within 0.6 yards
+        -- of a point nobody can stand on, he walked on the spot for 47 seconds, struck nobody, and lost him to the healers (2 Jan 2027 00:49:14).
+        if not near(obs, s.stand, u.distance >= 7 and s.tight or 3) then return go(obs, s.stand) end
         if u.distance >= 7 then
           memory.since = obs.tick
           if obs.moving then stand(obs) end
@@ -4916,6 +4918,13 @@ local function lead_inside(obs, foes)
           camp.press(obs, include("raid/arrows").shot(obs, (obs.tick - w.at) % 12 == 1 and "Shoot" or "Throw"), u.guid)
         end
         return
+      end
+      -- Who walks a round comes again: his throw begun as he turned fell short, our first tank walked after him and met him
+      -- sixty-five yards from us, no healer within seventy-nine (Firemaw, 2 Jan 2027 00:48:45 to 00:48:58).
+      if s and s.passer == s.boss and s.near_us then
+        say(obs, "not woken by a shot: we wait for his next round")
+        memory.waking, memory.staging, memory.since = nil, obs.tick, obs.tick
+        return go(obs, s.before or s.from or s.stand)
       end
       if not w.told then w.told = true say(obs, "not woken by a shot: I walk up to him") end
     end
