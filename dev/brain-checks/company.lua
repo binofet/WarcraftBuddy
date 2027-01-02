@@ -540,12 +540,12 @@ do
       if change then change(l) end
     end)
   end
-  local l = eager(2, 0, BRILL, 47)
+  local l = eager(2, 0, BRILL, 46)
   expect(#runs == 5 and tostring(runs[1]):find("bob ann cid dot eve mara", 1, true), "Maraudon from over the sea: the Horde's five, none with a quest", tostring(runs[1]) .. " " .. say(l[1]))
   for _, c in ipairs(l) do expect(flat(c, { x = 1633.9, y = 240.2 }) < 20, c.name .. " came to the Undercity, by the zeppelin", c.x .. " " .. c.y) end
-  eager(1, 0, SW, 47)
+  eager(1, 0, SW, 46)
   expect(#runs == 5 and tostring(runs[1]):find("mara", 1, true), "the Alliance's in Stormwind, by the ship", tostring(runs[1]))
-  eager(1, 0, SW, 47, function(l) l[3].race = 2 end)
+  eager(1, 0, SW, 46, function(l) l[3].race = 2 end)
   expect(#runs == 0, "never the two sides mixed", runs[1])
   l = eager(2, 1, { x = -7100, y = -3800 }, 43)
   expect(#runs == 5 and tostring(runs[1]):find(" zf", 1, true) and flat(l[2], { x = -7159, y = -3841.6 }) < 20, "Zul'Farrak, at Gadgetzan: a row by existing", tostring(runs[1]) .. " " .. say(l[1]))
@@ -554,6 +554,27 @@ do
   hot, whole = nil, false eager(2, 1, { x = -7100, y = -3800 }, 43)
   expect(#runs == 0, "no whole way in: nobody", runs[1])
   whole = true
+  -- The Sunken Temple lies behind water: the way in is asked to the dive's one end and on from the other (travel.lua, GAPS).
+  do
+    local STONARD, legs = { x = -10480, y = -3262 }, nil
+    local function hall(x, y) return x > -10390 and x < -10100 and y < -3830 end
+    local function temple(race, at, dry)
+      legs = {}
+      return eager(race, 0, at, 50, function(l) for _, c in ipairs(l) do
+        c.wb.path_from = function(x, y, _, x2, y2)
+          legs[#legs + 1] = string.format("%.0f>%.0f", x, x2)
+          return { points = {}, length = 1, partial = dry or hall(x, y) ~= hall(x2, y2) }
+        end
+      end end)
+    end
+    temple(2, STONARD)
+    expect(#runs == 5 and tostring(runs[1]):find(" st", 1, true), "the Sunken Temple, at Stonard: the Horde's five", tostring(runs[1]) .. " " .. table.concat(legs, " "))
+    expect(table.concat(legs, " "):find("-10487>-10188 -10487>-10408 -10375>-10188", 1, true), "its way: to the water, and on from behind it", table.concat(legs, " "))
+    temple(1, { x = -10516, y = -1161 })
+    expect(#runs == 5 and tostring(runs[1]):find(" st", 1, true), "and at Darkshire: the Alliance's", tostring(runs[1]) .. " " .. table.concat(legs, " "))
+    temple(2, STONARD, true)
+    expect(#runs == 0, "no way to the water either: nobody", tostring(runs[1]))
+  end
   -- The Armory's door wants the Scarlet Key: one who has it calls.
   local function armory(change) return eager(2, 0, BRILL, 41, change) end
   armory()
@@ -562,24 +583,24 @@ do
   expect(#runs == 5 and tostring(runs[1]):find("smcath", 1, true), "one has the key: the Cathedral", runs[1])
   eager(2, 0, BRILL, 59)
   expect(not tostring(runs[1]):find("scholo", 1, true), "Scholomance is the raid team's", runs[1])
-  eager(2, 0, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = { mara = true } } end end)
+  eager(2, 0, BRILL, 46, function(l) for _, c in ipairs(l) do c.file = { been = { mara = true } } end end)
   expect(#runs == 0, "all have been in: no five calls itself", runs[1])
-  eager(2, 0, BRILL, 47, function(l) for i = 1, 4 do l[i].file = { been = { mara = true } } end end)
+  eager(2, 0, BRILL, 46, function(l) for i = 1, 4 do l[i].file = { been = { mara = true } } end end)
   expect(#runs == 5, "one has not been in: the others come along", #runs)
-  eager(2, 0, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = 7 } end end)
+  eager(2, 0, BRILL, 46, function(l) for _, c in ipairs(l) do c.file = { been = 7 } end end)
   expect(#runs == 5, "kept in another shape: as if never in", #runs)
-  eager(2, 0, BRILL, 47, function(l) for _, c in ipairs(l) do c.file = { been = { mara = 47 } } end end)
+  eager(2, 0, BRILL, 46, function(l) for _, c in ipairs(l) do c.file = { been = { mara = 46 } } end end)
   expect(#runs == 0, "did not get in at this level: not again before the next", runs[1])
-  eager(2, 0, BRILL, 48, function(l) for _, c in ipairs(l) do c.file = { been = { mara = 47 } } end end)
+  eager(2, 0, BRILL, 46, function(l) for _, c in ipairs(l) do c.file = { been = { mara = 45 } } end end)
   expect(#runs == 5, "at the next: again", #runs)
   -- Back from it: kept, if it was inside; else the level.
   for _, inside in ipairs({ true, false }) do
-    l = eager(2, 0, BRILL, 47, function(l)
+    l = eager(2, 0, BRILL, 46, function(l)
       for _, c in ipairs(l) do c.inc["dungeon/chance"].last = function() return { key = "mara", why = "three wipes", done = false, bosses = 0, inside = inside } end end
     end)
     run(4)
     local n = 0
-    for _, c in ipairs(l) do local k = c.file and c.file.been if type(k) == "table" and k.mara == (inside or 47) then n = n + 1 end end
+    for _, c in ipairs(l) do local k = c.file and c.file.been if type(k) == "table" and k.mara == (inside or 46) then n = n + 1 end end
     expect(n == 5, inside and "back from inside: kept by all five" or "given up on the way: its level kept by all five", n)
   end
   -- No two rows of one dungeon and side but by land, and no hand row lost its place.
@@ -597,7 +618,7 @@ do
     end
   end
   for key, row in pairs(all_rows) do
-    if row.levels and row.outside and not row.outside.cut_off and not row.team then
+    if row.levels and row.outside and not row.outside.cut_off and not row.outside.untried and not row.team then
       for _, side in ipairs(row.land and { row.land } or { "alliance", "horde" }) do expect(seen[key .. side], key .. ": a row for the " .. side) end
     end
   end

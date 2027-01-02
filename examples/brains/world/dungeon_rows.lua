@@ -6,7 +6,7 @@
 --   rows.meet(w, side, obs)     -- where its five meets; nil: nowhere on this map
 --   rows.way(w, side, obs)      -- true: the way in is whole and fit for our level; false and why; nil: planned yet
 --
--- Not for one: without levels, `cut_off`, or `team` (the raid team's alone).
+-- Not for one: without levels, `cut_off`, `untried` (nobody has been there yet: only a party told to), or `team` (the raid team's alone).
 -- `land`: its door is in that side's own city or country, so that side's only.
 -- Levels, door and quests are the instance's. No quest is needed (`unasked`), nor on the rows
 -- written by hand. Behind a door whose key lies elsewhere (`key_from`) one who has it calls (`key`).
@@ -61,7 +61,7 @@ function M.add(open)
   end
   for key, row in pairs(all) do
     local out = row.outside
-    if type(row.levels) == "table" and type(out) == "table" and out.door and out.meet and not out.cut_off and not row.team then
+    if type(row.levels) == "table" and type(out) == "table" and out.door and out.meet and not out.cut_off and not out.untried and not row.team then
       for _, over in ipairs({ false, true }) do
         local sides, from, n = {}, nil, 0
         for _, side in ipairs({ "alliance", "horde" }) do
@@ -131,9 +131,18 @@ function M.way(w, side, obs)
   local inn = named(w, side)
   for _, p in ipairs(inn and inn.by or {}) do stops[#stops + 1] = p end
   stops[#stops + 1] = instance(w).outside.meet
+  -- A dive on the way (the Sunken Temple's flooded stairs): its two ends are stops, and between them we swim.
+  local dive = k.dive
+  if dive then table.insert(stops, #stops, dive.out) table.insert(stops, #stops, dive.into) end
+  if dive and k.leg == #stops - 2 then k.leg = k.leg + 1 end
   local a, b = stops[k.leg], stops[k.leg + 1]
   local way, why = wb.path_from(a.x, a.y, a.z, b.x, b.y, b.z)
   if not way and why == "planning" then return nil end
+  if (not way or way.partial) and not dive and k.leg == #stops - 1 then
+    for _, g in ipairs(include("travel").gaps or {}) do
+      if g.dive and g.map == obs.map and flat(g.into, b) <= (g.reach or 0) then k.dive = g return nil end
+    end
+  end
   if not way or way.partial then
     k.ok, k.why = false, string.format("no whole way from %.0f %.0f to %.0f %.0f", a.x, a.y, b.x, b.y)
     return k.ok, k.why

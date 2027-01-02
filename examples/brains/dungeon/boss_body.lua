@@ -16,7 +16,7 @@ function M.look(obs, here)
     -- boss's body at all: Guxdan's second Ragefire run would have been silent.)
     if u.guid and not u.dead and kept[u.guid] ~= nil then
       kept[u.guid] = nil
-      for _, list in ipairs({ "loot_opened", "loot_no" }) do
+      for _, list in ipairs({ "loot_opened", "loot_no", "loot_far" }) do
         if type(memory[list]) == "table" then memory[list][u.guid] = nil end
       end
     end

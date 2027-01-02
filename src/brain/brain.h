@@ -93,6 +93,8 @@ class Brain {
   virtual std::string status() const { return ""; }
   // Where the policy's time went since the last call (or since load); the call starts a new window.
   virtual std::string profile() { return "this brain keeps no profile\n"; }
+  // What its memory is spent on, the largest first; `lines` of them.
+  virtual std::string memory(size_t /*lines*/) { return "this brain keeps no count of its memory\n"; }
 };
 
 // What a brain may reach besides the body it drives.
@@ -270,6 +272,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   };
   std::function<bool(uint64_t, Threat*)> threat;
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
+  std::function<bool(uint64_t*)> advice_waits;           // The newest answer says "wait now", and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
   std::function<std::vector<SeenCast>(uint64_t, uint64_t)> casts;   // A unit's casts since a time (ms), oldest first.

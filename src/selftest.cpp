@@ -4108,6 +4108,87 @@ void test_lua_pool() {
   for (int i = 0; i < 1000; ++i) again.push_back(pool.resize(nullptr, 0, 40));
   for (void* p : again) pool.resize(p, 40, 0);
   CHECK(slabs > 0 && pool.slabs() <= slabs + 1);
+
+  // What nobody holds goes back: to the depot, and its pages to the system. One slab a size may stay.
+  const size_t lent = SlabDepot::get().lent();
+  {
+    LuaPool other;
+    std::vector<void*> many;
+    for (int i = 0; i < 400000; ++i) many.push_back(other.resize(nullptr, 0, 40)), memset(many.back(), 1, 40);
+    void* big = other.resize(nullptr, 0, 100000);
+    CHECK(other.slabs() > 200 && SlabDepot::get().lent() == lent + other.slabs() && other.held() == other.slabs() * LuaPool::kSlab + 100000);
+    big = other.resize(big, 100000, 200000);
+    CHECK(other.held() == other.slabs() * LuaPool::kSlab + 200000);
+    other.resize(big, 200000, 0);
+    auto resident = [] {   // Pages of ours in memory.
+      FILE* f = fopen("/proc/self/statm", "r");
+      size_t all = 0, in = 0;
+      if (f && fscanf(f, "%zu %zu", &all, &in) != 2) in = 0;
+      if (f) fclose(f);
+      return in * static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    };
+    const size_t full = resident(), had = other.held();
+    for (void* p : many) other.resize(p, 40, 0);
+    CHECK(other.slabs() == 1 && SlabDepot::get().lent() == lent + 1);
+    CHECK(resident() + had * 9 / 10 < full);
+    // A slab from the depot is as good as new for another size.
+    many.clear();
+    for (int i = 0; i < 20000; ++i) many.push_back(other.resize(nullptr, 0, 512)), memset(many.back(), 2, 512);
+    for (void* p : many) other.resize(p, 512, 0);
+    CHECK(other.slabs() == 2);
+  }
+  CHECK(SlabDepot::get().lent() == lent);
+}
+
+// `brain memory`: the tables by name, what hangs on each, and what nothing holds any more.
+void test_lua_memory() {
+  std::string dir = strf("/tmp/wb-selftest-memory-%d", getpid()), error;
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "memory = memory or {} memory.quest = {spots = {}, few = {1, 2, 3}}\n"
+             "for i = 1, 3000 do memory.quest.spots['k' .. i] = {x = i, y = i} end\n"
+             "local facts = {} for i = 1, 1000 do facts[i] = {i} end\n"
+             "local both = memory.quest.spots\n"
+             "function decide(obs) for i = 1, 200 do local t = {i, facts[i], both.k1} end end");
+  Loop loop;
+  Bus bus(loop);
+  BrainContext context{&bus, dir, "Sizes", 7, nullptr, nullptr};
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  if (lua) {
+    std::string text = lua->memory(50);
+    auto row = [&](const std::string& name, double* kb) {
+      std::istringstream in(text);
+      for (std::string line; std::getline(in, line);) {
+        size_t entries = 0, tables = 0;
+        int at = 0;
+        if (sscanf(line.c_str(), "%lf %zu %zu %n", kb, &entries, &tables, &at) == 3 && line.substr(static_cast<size_t>(at)) == name) return std::pair(entries, tables);
+      }
+      return std::pair(size_t{0}, size_t{0});
+    };
+    double spots = 0, few = 0, quest = 0;
+    CHECK(row("memory.quest.spots", &spots) == std::pair(size_t{3000}, size_t{3001}));
+    CHECK(row("memory.quest.few", &few) == std::pair(size_t{3}, size_t{1}));
+    CHECK(row("memory.quest", &quest) == std::pair(size_t{2}, size_t{1}));   // Without what has a name of its own.
+    bool named = false;
+    for (size_t at = text.find(": facts"); at != std::string::npos; at = text.find(": facts", at + 1)) named = true;
+    CHECK(named && text.find(": both") == std::string::npos);
+    // 3,000 tables of 64 bytes, each with two nodes of 40, their names, and 4,096 nodes of the outer one.
+    CHECK(spots > 500 && spots < 750 && few < 1 && quest < 1);
+    auto number = [&](const char* key) { size_t i = text.find(key); return i == std::string::npos ? -1.0 : atof(text.c_str() + i + strlen(key)); };
+    CHECK(number("found_kb=") > spots && number("found_kb=") <= number("lua_used_kb=") && number("functions_kb=") > 0);
+    CHECK(lua->memory(1).find("memory.quest.spots") != std::string::npos && lua->memory(1).find("few") == std::string::npos);
+    CHECK(lua->status().find("lua_held_kb=") != std::string::npos);
+    // Reading changes nothing: the policy goes on, and a second reading says the same.
+    CHECK(lua->memory(50) == text);
+    // Read anew, the file has one list of its own by that name; the old one is waste, not a second.
+    CHECK(lua->reload(&error));
+    text = lua->memory(50);
+    size_t lists = 0;
+    for (size_t at = text.find(": facts"); at != std::string::npos; at = text.find(": facts", at + 1)) ++lists;
+    CHECK(lists == 1);
+  }
+  unlink((dir + "/policy.lua").c_str()), rmdir(dir.c_str());
 }
 
 static void test_step_check() {
@@ -5183,14 +5264,16 @@ static void test_advice() {
   CHECK(advisor.newest(&got, &age) && got.spell == 116 && age == 2);
   a.tick = 9;                                    // Overtaken on the way: the newer one stays.
   hear(a, service.path());
-  CHECK(advisor.newest(&got, &age) && got.tick == 10);
+  CHECK(advisor.newest(&got, &age) && got.tick == 10 && !advisor.waits(&age));
 
   // Through a policy.
   BookView book;
   book.advice = [&](Advice* out, uint64_t* ticks) { return advisor.newest(out, ticks); };
   book.advised = [&](std::string_view what) { return advisor.note(what); };
+  book.advice_waits = [&](uint64_t* ticks) { return advisor.waits(ticks); };
   write_file(dir + "/policy.lua",
-             "function decide(obs) local a = wb.advice() if a and a.target == 'f130000123000001' and a.confidence == 0.75 and "
+             "function decide(obs) if wb.advice_waits() == 2 then wb.advised('waited') return end "
+             "local a = wb.advice() if a and a.target == 'f130000123000001' and a.confidence == 0.75 and "
              "a.age_ticks == 2 then wb.cast(a.spell, a.target, 1) wb.advised('pressed') end end");
   struct Sink : ActionSink {
     std::vector<Action> got;
@@ -5203,11 +5286,22 @@ static void test_advice() {
   if (lua) lua->decide(o, sink);
   CHECK(sink.got.size() == 1 && sink.got[0].spell == 116 && sink.got[0].guid == a.target && sink.got[0].tag == 1);
   CHECK(advisor.status().find("advice_received=1\nadvice_rejected=3\nadvice_pressed=1\n") != std::string::npos);
-  a.tick = 12, a.spell = 0;                      // Press nothing.
+  a.tick = 12, a.spell = 0, a.confidence = 0;    // Press nothing: nothing to say.
   hear(a, service.path());
   CHECK(!advisor.newest(&got, &age) && !advisor.note("nonsense"));
+  CHECK(!advisor.waits(&age));                   // Spell 0 and confidence 0: nothing to say, as ever.
   if (lua) lua->decide(o, sink);
   CHECK(sink.got.size() == 1);
+  a.confidence = 0.9f;                           // Spell 0 and sure of it: wait now.
+  hear(a, service.path());
+  o.tick = 14;
+  advisor.send(o, s);
+  CHECK(!advisor.newest(&got, &age) && advisor.waits(&age) && age == 2);
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.got.size() == 1 && advisor.status().find("advice_waited=1\n") != std::string::npos);
+  a.tick = 14, a.spell = 116;                    // A spell again: no wait.
+  hear(a, service.path());
+  CHECK(advisor.newest(&got, &age) && !advisor.waits(&age));
   unlink((dir + "/policy.lua").c_str());
   character.close(), service.close();
   rmdir(dir.c_str());
@@ -5349,6 +5443,52 @@ static void bench_brain() {
   rmdir(dir.c_str());
 }
 
+// What the collector's settings cost and save (WB_BENCH=collector): a policy that holds as much as a newcomer of forty
+// hours (25 MB, in tables as small as the rules' own) and throws away 120 KB a tick, as they do (0.5 MB a second).
+static void bench_collector() {
+  using namespace brain;
+  static Observation o;
+  struct Sink : ActionSink {
+    uint64_t act(const Action&, std::string*) override { return 1; }
+  } sink;
+  std::string dir = strf("/tmp/wb-selftest-collector-%d", getpid()), error;
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "held = {} for i = 1, 110000 do held[i] = {id = i, x = i * 0.5, name = 'n' .. i % 5000} end\n"
+             "local at = 0\n"
+             "function decide(obs) for i = 1, 500 do at = at % 110000 + 1 local t = {id = at, x = i, name = 'n' .. i} if i % 50 == 0 then held[at] = t end end end");
+  Loop loop;
+  Bus bus(loop);
+  for (int pause : {200, 175, 150, 125, 110}) {
+    for (int step : {200, 400, 800}) {
+      setenv("WB_LUA_GC_PAUSE", std::to_string(pause).c_str(), 1), setenv("WB_LUA_GC_STEPMUL", std::to_string(step).c_str(), 1);
+      BrainContext context{&bus, dir, "Bench", 7, nullptr, nullptr};
+      std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+      if (!lua) { fprintf(stderr, "%s\n", error.c_str()); continue; }
+      auto number = [&](const char* key) {
+        std::string s = lua->status();
+        size_t i = s.find(key);
+        return i == std::string::npos ? 0.0 : atof(s.c_str() + i + strlen(key)) / 1024;
+      };
+      for (int i = 0; i < 1000; ++i) lua->decide(o, sink);   // Past the building of the table.
+      double top = 0, held = 0, mean = 0, worst = 0, all = 0;
+      const int ticks = 4000;
+      for (int i = 0; i < ticks; ++i) {
+        auto from = std::chrono::steady_clock::now();
+        lua->decide(o, sink);
+        double us = static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - from).count()) / 1000;
+        all += us, worst = std::max(worst, us);
+        double now_kb = number("lua_memory_kb=");
+        mean += now_kb, top = std::max(top, now_kb), held = std::max(held, number("lua_held_kb="));
+      }
+      fprintf(stderr, "collector: pause %d step %d: Lua %.1f MB in the mean, %.1f at most, pool %.1f at most; a tick %.0f us, the longest %.0f\n",
+              pause, step, mean / ticks, top, held, all / ticks, worst);
+    }
+  }
+  unsetenv("WB_LUA_GC_PAUSE"), unsetenv("WB_LUA_GC_STEPMUL");
+  unlink((dir + "/policy.lua").c_str()), rmdir(dir.c_str());
+}
+
 static void test_example_policies_compile();
 // A policy handed over before the first login has the client's spell data all the same (31 Dec 2026).
 static void test_brain_before_login() {
@@ -5405,7 +5545,7 @@ int main() {
     setenv("WB_CLOCK_FILE", clock_file.c_str(), 1);
   }
 
-  if (getenv("WB_BENCH")) return bench_brain(), 0;
+  if (const char* which = getenv("WB_BENCH")) return strcmp(which, "collector") ? bench_brain() : bench_collector(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
   test_ride_along();
   test_primitives();
@@ -5422,6 +5562,7 @@ int main() {
   test_deck_walk();
   test_step_check();
   test_lua_pool();
+  test_lua_memory();
   test_relay();
   test_way();
   test_caster();

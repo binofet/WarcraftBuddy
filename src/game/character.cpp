@@ -2623,6 +2623,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return out;
   };
   book_view_.advice = [this](brain::Advice* out, uint64_t* age) { return advisor_ && advisor_->newest(out, age); };
+  book_view_.advice_waits = [this](uint64_t* age) { return advisor_ && advisor_->waits(age); };
   book_view_.advised = [this](std::string_view what) { return advisor_ && advisor_->note(what); };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
   book_view_.casts = [this](uint64_t guid, uint64_t since_ms) {
@@ -5026,8 +5027,12 @@ std::string Character::ctl(std::string_view command) {
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
     if (what == "profile") return brain_ ? brain_->profile() : "no brain\n";
+    if (what == "memory") {   // memory [lines]
+      int lines = atoi(std::string(spec).c_str());
+      return brain_ ? brain_->memory(lines > 0 ? static_cast<size_t>(lines) : 30) : "no brain\n";
+    }
     if (!what.empty())
-      return "usage: brain [off | on | reload | profile | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
+      return "usage: brain [off | on | reload | profile | memory [<lines>] | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing

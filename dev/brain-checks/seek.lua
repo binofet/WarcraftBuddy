@@ -49,14 +49,19 @@ local function scene(off, opt)
   on_input("instance tombs")
   local x0 = MEET.x - 1000
   local x, to, least = x0, nil, 999
-  wb.move_to = function(tx, ty) to = tx moves[#moves + 1] = tx return true end
+  local refused = not opt.refuse
+  wb.move_to = function(tx, ty)
+    if not refused and math.abs(tx - (x0 - off)) < 1 and opt.refuse == "late" then refused = true return true end      -- taken, and no way found later: nothing changes
+    if not refused and math.abs(tx - (x0 - off)) < 1 then refused = true return false, "no path: the destination is not on walkable ground" end
+    to = tx moves[#moves + 1] = tx return true
+  end
   wb.stop = function() to = nil return true end
   local far = 0
   local at = x0 - off
   for tick = 1, opt.ticks or 600 do
     local dead = opt.dies and tick > opt.dies and (not opt.up or tick < opt.up)
     if opt.comes then at = at + 1.75 end
-    if opt.word ~= false and not dead and tick % 12 == 0 and (not opt.till or tick < opt.till) then memory.now = (tick + 1000) / 4 on_message("Ourmir", "struck " .. (opt.map or 530)) end
+    if opt.word ~= false and not dead and tick % 12 == 0 and (not opt.till or tick < opt.till) and tick > (opt.from or 0) then memory.now = (tick + 1000) / 4 on_message("Ourmir", "struck " .. (opt.map or 530)) end
     if to then local d = to - x x = math.abs(d) < 1.75 and to or x + (d > 0 and 1.75 or -1.75) if x == to then to = nil end end
     local o = body(tick + 1000, x, MEET.y, 530)
     o.z, o.class, o.power_type, o.power, o.level, o.moving = MEET.z, 1, 1, 0, 63, to ~= nil
@@ -92,6 +97,18 @@ least, far, n, moved = scene(600, { word = false, role = "damage", ticks = 200 }
 expect(not said_has("to it first") and moved > 0, "one who is not our healer, no fight: as before", moved)
 least = scene(1200, { ticks = 60, map = 571 })
 expect(not said_has("fights alone"), "a fight on another land: not on foot", table.concat(said, " | "))
+-- On a long road already when the word comes: out of it at once (Ragdan rode three minutes on, away from Ragmir, 1 Jan 2027, 13:20:16).
+local at_word, later
+least = scene(400, { ticks = 300, from = 200, role = "damage", see = function(t, d) if t == 216 then at_word = d elseif t == 280 then later = d end end })
+expect(at_word > 100 and later < at_word - 60, "on the road when the word comes: turned about at once", tostring(at_word) .. " " .. tostring(later))
+-- The first order refused, and we walk on meanwhile: asked again (Uther's reading of PR 2127).
+at_word, later = nil, nil
+least = scene(400, { ticks = 300, from = 200, role = "damage", refuse = true, see = function(t, d) if t == 216 then at_word = d elseif t == 290 then later = d end end })
+expect(at_word > 100 and later < at_word - 60, "the first order refused: given again", tostring(at_word) .. " " .. tostring(later))
+-- Taken, and no way found a moment later, which nobody tells us: the old walk is over all the same (Uther's reading of PR 2128).
+at_word, later = nil, nil
+least = scene(400, { ticks = 300, from = 200, role = "damage", refuse = "late", see = function(t, d) if t == 216 then at_word = d elseif t == 290 then later = d end end })
+expect(at_word > 100 and later < at_word - 60, "the first order taken and no way found later: given again", tostring(at_word) .. " " .. tostring(later))
 -- Dead on our way to it: we stand, for its frame is the ghost's; up again, to it.
 local at_death, at_up
 least = scene(600, { ticks = 2400, dies = 200, up = 600, till = 200, see = function(t, d) if t == 210 then at_death = d elseif t == 590 then at_up = d end end })

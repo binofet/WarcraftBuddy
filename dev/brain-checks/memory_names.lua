@@ -6,6 +6,7 @@
 -- the kind of value all of them keep in it. Better: a name of the file's own.
 -- Not seen: memory[key], and a write through another name for memory.
 local SHARED = {
+  unsaddled = { "tick: no mount called for thirty seconds after it", "class", "dungeon/saddle" },
   avoid = { "by guid, the tick until which it is passed over", "class", "dungeon/held_back" },
   changed = { "true, a tick, or a guid to mark; nil", "dungeon/asleep", "dungeon/hold", "dungeon/party" },
   charmed = { "guid; nil", "dungeon/hold", "dungeon/party" },
@@ -35,7 +36,7 @@ local SHARED = {
   shy = { "table", "class", "dungeon/bystander", "dungeon/fend", "dungeon/party" },
   sight_until = { "tick", "dungeon/haul", "dungeon/party" },
   sleeper = { "guid", "dungeon/asleep", "dungeon/hold", "dungeon/party" },
-  sleepless = { "table by guid", "dungeon/hold", "dungeon/party" },
+  sleepless = { "table by guid", "dungeon/hold", "dungeon/party", "dungeon/uncharmed" },
   still = { "table: x, y, z, map, tick, said, placed; nil", "dungeon/chance", "dungeon/party" },
   still_wait = { "table: tick, said, placed; nil", "dungeon/chance", "dungeon/party" },
   stone = { "tick of the Healthstone; the party clears what it once kept there", "class", "dungeon/party" },
@@ -46,7 +47,8 @@ local SHARED = {
   traded = { "tick", "classes/warlock", "dungeon/camp", "dungeon/party" },
   trail = { "list of places", "dungeon/field", "dungeon/party" },
   unshaped = { "tick we left a form", "class", "classes/druid" },
-  waited = { "tick", "dungeon/ashore", "dungeon/burst", "dungeon/challenge", "dungeon/crossing", "dungeon/lever", "dungeon/mines", "dungeon/other", "dungeon/party", "dungeon/round_of_ale" },
+  waited = { "tick", "dungeon/ashore", "dungeon/burst", "dungeon/challenge", "dungeon/crossing", "dungeon/lever", "dungeon/mines", "dungeon/other", "dungeon/party", "dungeon/round_of_ale", "dungeon/saddle" },
+  mount_pressed = { "tick our mount was pressed", "class", "dungeon/saddle" },
   waking = { "table: guid, at", "dungeon/asleep", "dungeon/party" },
   water_full = { "table: free, at", "dungeon/camp", "water" },
   water_got = { "tick", "dungeon/camp", "water" },

@@ -13,9 +13,9 @@
 local travel, quest, ride = include("travel"), include("quest"), include("ride")
 local M = {}
 
--- For everybody of the level, or only for those told "outland on". The flight for a word has not been seen live yet: the
--- first few go by name, then this becomes true.
-M.everyone = false
+-- For everybody of the level; false: only for those told "outland on". Both sides were seen from end to end on 31 Dec:
+-- Wyndan (62) to Honor Hold in 10 minutes, Tarnus (62, from Kalimdor) to Thrallmar in 27.
+M.everyone = true
 
 local LEAST = 58        -- the least level the first quest is given at (quest_places/*_0.lua, 10119 and 9407)
 -- Trigger 4354 of the client's data: a box 3.8 yd deep round -11908.9 -3209.1. The walking map ends at -11909.9.
@@ -108,18 +108,57 @@ local function better_here(obs, us)
   return here > there and include("quest_places").best(obs) ~= nil, there, here
 end
 
-local function lowest(obs)          -- what is left behind unfinished gives its place in the log to the first quest
+-- What is left behind gives its place in the log to the first quest: the lowest unfinished one. With none such, the lowest
+-- of the finished: Ardfay, 61, had held eleven whose takers it never got to, and could not set out (1 Jan 2027).
+local function lowest(obs, finished)
   local pick, low
   for _, q in ipairs(obs.quests) do
-    if not q.complete and not include("company").keeps(obs, q.id) then
+    if (q.complete or false) == (finished or false) and not include("company").keeps(obs, q.id) then
       local facts = wb.quest and wb.quest(q.id)
       local level = facts and facts.level or 0
       if not low or level < low then pick, low = q.id, level end
     end
   end
+  if not pick and not finished then return lowest(obs, true) end
   return pick
 end
 local function full(obs) return #obs.quests >= quest.LOG_FULL end
+
+-- Over here to stay, the quests of the old world only fill the log: Calfay, 63, came to Honor Hold with ten and took one of its
+-- quests; Wyndan and Tarnus did 5 and 6 in their first 18 hours (1 Jan 2027). Each whose every giver and taker known to the
+-- data stands elsewhere is dropped, one at a time. Kept: a class's own, and one a company is for.
+-- (wb.spawns tells of the map we stand on only, and names no map.)
+local function old(obs, q)
+  local known = false
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(q.id) or {}) do
+    for _, p in ipairs((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 1) or {}) do
+      if not ride.other_land(STAIR, { map = 530, x = p.x, y = p.y }) then return false end
+    end
+    known = true
+  end
+  return known and not (quest.class_quest and quest.class_quest(q.id)) and not include("company").keeps(obs, q.id)
+end
+local function clear(obs, s)
+  if type(s.cleared) == "number" and obs.tick >= s.cleared and obs.tick - s.cleared <= ANSWER then return s.clearing end
+  s.cleared, s.clearing = obs.tick, nil
+  for _, q in ipairs(wb.quest_drop and obs.quests or {}) do
+    if old(obs, q) and (s.tried or {})[q.id] == nil then
+      s.tried = s.tried or {}
+      s.tried[q.id] = true
+      s.clearing = true
+      wb.log("dropping quest " .. q.id .. ": of the old world, and we live in Outland now")
+      wb.quest_drop(q.id)
+      return true
+    end
+  end
+  return false
+end
+-- Those who live here already: by the stone's home.
+local function lives_here(obs)
+  if not over_there(obs) or not wb.home then return false end
+  local map, _, y = wb.home()
+  return map == 530 and y ~= nil and not ride.other_land(STAIR, { map = 530, y = y, x = 0 })
+end
 
 local function begins(obs)
   local s = store()
@@ -133,13 +172,17 @@ local function begins(obs)
     s.stage, s.deaths = "stair", memory.stats and memory.stats.deaths or 0
     return true
   end
-  if obs.map ~= 0 and obs.map ~= 1 or not include("over_sea").free(obs) or memory.life and memory.life.ride then return false end
+  if obs.map ~= 0 and obs.map ~= 1 or not include("over_sea").free(obs, true) or memory.life and memory.life.ride then return false end
+  -- (A ship that could not be reached rests longer than we do: no try before it can be one.)
+  if (obs.map ~= 0 or ride.other_land(PORTAL, obs)) and ride.resting(obs) then return false end
   local goal = type(memory.quest) == "table" and memory.quest.goal
   if type(goal) == "table" and goal.complete then return false end      -- on the way to hand one in: that first
   if full(obs) and not lowest(obs) then return false end
   local better, there, here = better_here(obs, us)
   if better then return false end
   memory.outland = { word = s.word, read = s.read, rest = r, looked = obs.tick, stage = "road", deaths = memory.stats and memory.stats.deaths or 0 }
+  -- (Tolmir, 62, kept away from Southshore, held still by players, an hour at a time, and so never set out.)
+  if type(memory.life) == "table" then memory.life.leave = nil end
   wb.log(string.format("to Outland by the Dark Portal: %d quests for one of %d at %s, %d in the best town here", there, obs.level, us.hub.name, here))
   return true
 end
@@ -276,6 +319,7 @@ local function word(obs, s, us, walk)
 end
 
 local function arrived(obs, s, us)
+  if clear(obs, s) then return true end      -- before the look round for the town's own
   s.stage, s.rest, s.since, s.talk, s.arrived, s.been = nil, nil, nil, nil, true, true
   local L = memory.life
   if type(L.surveyed) == "table" then L.surveyed[us.hub.name] = nil end
@@ -288,6 +332,7 @@ end
 function M.step(obs, walk)
   local s = store()
   if obs.dead or obs.ghost then return false end
+  if not s.stage and not obs.in_combat and allowed() and obs.level >= LEAST and lives_here(obs) then clear(obs, s) end
   if not s.stage and not begins(obs) then return false end
   s = store()
   local us = mine(obs)
@@ -314,7 +359,11 @@ function M.step(obs, walk)
   end
   if s.stage == "stair" or s.stage == "word" or s.stage == "node" then return stage(s, nil) and false end      -- carried off: by the stone
   if obs.map ~= 0 and obs.map ~= 1 then return aboard and road(obs, s, us, walk) or false end      -- a battleground: after it
-  if not aboard and (memory.stats and memory.stats.deaths or 0) > (s.deaths or 0) then return fail(obs, "killed on the way") end
+  -- Twice, as mount.lua's trips and those for a lesson (lessons_away.lua). Zulmir, 62, fell once to players in Stranglethorn and
+  -- gave it up (1 Jan 2027). After the first the way is asked anew: the spirit healer or the stone may have set us down far off.
+  local fell = (memory.stats and memory.stats.deaths or 0) - (s.deaths or 0)
+  if not aboard and fell >= 2 then return fail(obs, "killed twice on the way") end
+  if not aboard and fell ~= (s.fell or 0) then s.fell, s.route, s.leg = fell, nil, nil end
   if s.stage == "road" then return road(obs, s, us, walk) end
   if apart(obs, PORTAL) > apart(us.by, PORTAL) then return fail(obs, "carried off from the portal") end
   if s.stage == "giver" then return giver(obs, s, us, walk) end

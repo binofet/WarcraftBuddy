@@ -1672,6 +1672,15 @@ local function flight(obs, place)
       end
       local how = walk_on(obs, his and { map = obs.map, x = his.x, y = his.y, z = his.z } or
                             { map = from.map, x = from.x, y = from.y, z = from.z }, his and 4 or 10)
+      -- The plan goes by straight lines; a lift's way is measured. No farther on foot to him than to the goal itself: Zagdan
+      -- (62), up the Great Lift on its way to Orgrimmar, 6,649 yd off, went down again for Marshal's Refuge, 1,603 yd off in a
+      -- line and 8,800 to walk (1 Jan 2027, 09:24). Where no way on foot leads to the goal nothing is weighed against it.
+      local round = how == "going" and not no_foot(obs, place) and lifts().chosen(from)
+      if round and round >= M.distance(obs, place) then
+        lifts().leave()
+        grounded(obs, a, string.format("%.0f yd to walk to %s, and the goal is %.0f yd off", round, tostring(from.name), M.distance(obs, place)))
+        return nil
+      end
       if how == "going" then return "going" end
       if how ~= "there" then grounded(obs, a, "no way to " .. tostring(from.name) .. ": " .. tostring(how)) return nil end
       if his then
@@ -1723,6 +1732,10 @@ end
 -- server sets us down at `into` and at `out`. The mage tower of Stormwind:
 -- Jennea Cannon (quests 1860 and 1919) stands in the sanctum below it, and
 -- every way by the map ended 30 yd over her.
+-- Water too: `dive` are the bends between the ends, swum straight from one to
+-- the next, in that order on the way in. `reach`: what lies behind it lies
+-- within this of its inner end, where GAP_REACH is too short. Only a dungeon's
+-- five is led through water (gaps.lua): what lies behind is no place for one alone.
 local GAPS = {
   { name = "the stairs of Stormwind Keep", map = 0,
     out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
@@ -1731,6 +1744,15 @@ local GAPS = {
     enter = { x = -9017.1, y = 877, z = 148.6 }, into = { x = -9018.6, y = 887.7, z = 29.6 },
     leave = { x = -9020.4, y = 889.1, z = 29.6 }, out = { x = -9015.8, y = 874.9, z = 148.6 },
     walked = "Elnzin, 25 Dec 2026, in 12:59:38 and out 13:00:00" },
+  -- The stairs in the tower of the Temple of Atal'Hakkar go down into water, at -41.4; at their foot a flooded passage
+  -- leads under the wall into the hall, and from there the map has a whole way to the portal (-10175 -3995, 258 yd from
+  -- the inner end as the crow flies). The bends by the building's own walls: each leg clear both ways, 0.7 yd to every side.
+  { name = "the flooded stairs of the Temple of Atal'Hakkar", map = 0, reach = 270,
+    -- (Not -10405 -3835: a ledge of the building lies over the water there, at -39. Ragdan stood on it, 1 Jan 2027 10:03:45:
+    -- "a wall is in the way". From here the first bend is clear from every height from -39 down, a yard and a half round about.)
+    out = { x = -10408.5, y = -3833.6, z = -41.1 }, into = { x = -10375, y = -3840, z = -41.1 },
+    dive = { { x = -10400, y = -3837, z = -47 }, { x = -10382, y = -3840, z = -47 } },
+    walked = "Ragdan's five, 1 Jan 2027, in 10:19:20 to 10:20:52 and out 12:35:58 to 12:40:31" },
 }
 M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
 local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
@@ -1742,11 +1764,14 @@ local PORTAL_FOR = 20         -- ticks: stood in a portal so long and still here
 -- Behind the gap: a whole way from its inner end. true, false, or nil while
 -- the planner works. `from_us`: asked for where we stand, else for `p`.
 local function behind(obs, s, gap, p, from_us)
-  if flat(p.x, p.y, gap.into.x, gap.into.y) > GAP_REACH then return false end
+  if flat(p.x, p.y, gap.into.x, gap.into.y) > (gap.reach or GAP_REACH) then return false end
   if not from_us and not p.z then return false end          -- no height: not to be told apart from the street below
   local key = from_us and "side_us" or "side_goal"
   local m = type(s[key]) == "table" and s[key] or nil
   if m and (m.gap ~= gap.name or obs.tick < m.at or (not from_us and flat(m.x, m.y, p.x, p.y) > 3)) then m = nil end
+  -- Swept through a dive behind another: as far from where we asked as its two ends lie apart, asked again. (Ragdan's four,
+  -- 1 Jan 2027 10:19:41: in the hall behind their leader, still "outside", and back through the water to begin anew.)
+  if m and from_us and gap.dive and type(m.x) == "number" and type(m.y) == "number" and flat(m.x, m.y, p.x, p.y) >= flat(gap.out.x, gap.out.y, gap.into.x, gap.into.y) then m = nil end
   if m and m.inside ~= nil and obs.tick - m.at < SIDE_FOR then return m.inside end
   if not m or m.inside ~= nil then
     m = { gap = gap.name, x = p.x, y = p.y, at = obs.tick }
@@ -1762,12 +1787,12 @@ end
 
 -- The gap between us and `place`, and whether we go in or out; false when
 -- there is none; nil while the planner works.
-function M.gap_to(obs, place)
-  if not (wb.step and wb.path and wb.path_from) or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+function M.gap_to(obs, place, five)      -- five: a dungeon's, and through water too
+  if not (wb.step and wb.path and wb.path_from) or obs.ghost and not five or (place.map and place.map ~= obs.map) then return false end
   local s = state()
   for _, gap in ipairs(GAPS) do
     local rest = type(s.gap_rest) == "table" and s.gap_rest[gap.name]
-    if gap.map == obs.map and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
+    if gap.map == obs.map and (five or not gap.dive) and not (type(rest) == "number" and obs.tick < rest and obs.tick >= rest - 2400) then
       local there = behind(obs, s, gap, place)
       if there == nil then return nil end
       local here = behind(obs, s, gap, obs, true)

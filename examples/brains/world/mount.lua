@@ -15,7 +15,11 @@
 -- is errands.lua's as any class lesson.
 
 local M = {}
-local ride = include("ride")
+local ride
+do  -- (From a dungeon party the folder has to be named.)
+  local ok, r = pcall(include, "ride")
+  ride = ok and r or include("world/ride")
+end
 
 -- By race: the trainer, the seller, where they stand, and what the seller has
 -- for each step (published creature, npc_vendor and item tables).
@@ -294,6 +298,42 @@ local function by_orb(obs, s, t, place, go)
   t.no_orb = (t.no_orb or 0) + 1
   if t.no_orb > 40 then return give_up(obs, s, "no orb here") end
   return true
+end
+
+-- For one of a party that walks together (dungeon/saddle.lua): no trip of our own, no leaving the group.
+-- The books are read as in step(). The step wanted, when it can be paid or its mount lies in the bags.
+local function open_to(obs)
+  local place = M.PLACES[obs.race or 0]
+  if not place or (obs.level or 0) < M.STEPS[1].level or not (wb.skills and wb.spellbook and wb.spell_count) or cut_off(obs) then return nil end
+  local s = state()
+  local t = type(s.stand) == "table" and s.stand or nil
+  if not s.read or obs.tick < s.read or s.level ~= obs.level or obs.tick - s.read > ANEW or wb.spell_count() ~= s.count or t and t.paid and obs.tick % 8 == 0 then
+    local before = s.speed
+    look(obs, s)
+    if before and before < s.speed then wb.log(string.format("riding: a mount of our own, %d%% faster", s.speed)) s.uses = nil end
+  end
+  local w = wanted(obs, s)
+  if not w then return nil end
+  if not w.lesson and carried(obs, place[w.i]) then return place, s, w end
+  if type(s.rest) == "number" and obs.tick < s.rest and s.rest - obs.tick <= REST or obs.money < sum(w) + obs.level * obs.level then return nil end
+  return place, s, w
+end
+function M.owed(obs) return (open_to(obs)) end
+-- At the trainer's and the seller's: true while it uses the tick.
+function M.at(obs, go)
+  local place, s, w = open_to(obs)
+  if not place or place.map ~= obs.map or (place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2 > 40 ^ 2 then
+    if type(memory.mount) == "table" then memory.mount.stand = nil end
+    return false
+  end
+  if learn_it(obs, s, w, place) then return true end
+  if wb.mounted and wb.mounted() then wb.dismount() return true end
+  local t = type(s.stand) == "table" and s.stand or {}
+  s.stand = t
+  if t.paid and not w.lesson and t.of == place.trainer then t.paid = nil end    -- the lesson shows
+  if deal(obs, s, t, w, place, go) then return true end
+  s.stand = nil
+  return false
 end
 
 function M.step(obs, go)

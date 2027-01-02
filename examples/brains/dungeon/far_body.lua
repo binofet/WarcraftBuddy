@@ -6,7 +6,7 @@
 -- How far is not asked. Safe is: a whole way on foot, and nobody in view
 -- whose notice reaches it. It is asked anew each second as more comes into view.
 --
---   far_body.no_way(obs, dead)            why the healer does not go there, or nil
+--   far_body.no_way(obs, dead)            why the healer does not go there, or nil; and true when that is not known yet
 --   far_body.step(obs, on, use)           true while on the way there
 --   far_body.heard(peer, text)            the healer's word that it goes
 local field = include("field")
@@ -26,11 +26,12 @@ local function place(obs, m)
   return { x = m.x, y = m.y, z = z }
 end
 
+-- And true when that is not known yet: the way is being asked.
 local function look(obs, m)
   local at = place(obs, m)
   if not at then return "where it lies is not known" end
-  if not rawget(wb, "path") then return "no way known" end
-  local way = wb.path(at.x, at.y, at.z)
+  local way, no = include("dungeon/body_way").to(obs, at)
+  if not way and no == "planning" then return "the way there is being asked", true end
   if type(way) ~= "table" or way.partial or type(way.points) ~= "table" then return "no way there on foot" end
   local others, p = field.others(obs, {}), { obs.x, obs.y, obs.z }
   for _, q in ipairs(way.points) do
@@ -54,12 +55,13 @@ end
 
 function M.no_way(obs, m)
   local k = memory.far_body
-  if type(k) ~= "table" or k.guid ~= m.guid or type(k.tick) ~= "number" or obs.tick < k.tick or obs.tick - k.tick >= ASK then
-    k = { guid = m.guid, tick = obs.tick, why = look(obs, m) or false, said = type(k) == "table" and k.guid == m.guid and k.said or nil,
+  if type(k) ~= "table" or k.guid ~= m.guid or type(k.tick) ~= "number" or obs.tick < k.tick or obs.tick - k.tick >= ASK or k.asking and obs.tick > k.tick then
+    local why, asking = look(obs, m)
+    k = { guid = m.guid, tick = obs.tick, why = why or false, asking = asking, said = type(k) == "table" and k.guid == m.guid and k.said or nil,
           told = type(k) == "table" and k.told or nil, going = type(k) == "table" and k.guid == m.guid and k.going or nil }
     memory.far_body = k
   end
-  return k.why or nil
+  return k.why or nil, k.asking
 end
 
 -- A body near in a straight line and far on foot, round a wall. (Ragdan's five,
@@ -71,15 +73,18 @@ end
 local function round_about(obs, m)
   if not (type(m.distance) == "number" and m.distance > NEAR) then return false end
   local at = place(obs, m)
-  local way = at and rawget(wb, "path") and wb.path(at.x, at.y, at.z)
+  if not at then return false end
+  local way, no = include("dungeon/body_way").to(obs, at)
+  if not way and no == "planning" then return nil end
   return type(way) == "table" and type(way.length) == "number" and way.length > math.max(3 * NEAR, 60) and way.length > 1.5 * m.distance
 end
 
--- Not to be walked to: round about, and not safe.
+-- Not to be walked to: round about, and not safe. Nor while that is being asked, a few ticks.
 function M.barred(obs, m)
   local b = memory.round_body
-  if type(b) ~= "table" or b.guid ~= m.guid or type(b.tick) ~= "number" or obs.tick < b.tick or obs.tick - b.tick >= ASK then
-    b = { guid = m.guid, tick = obs.tick, no = round_about(obs, m) and M.no_way(obs, m) ~= nil }
+  if type(b) ~= "table" or b.guid ~= m.guid or type(b.tick) ~= "number" or obs.tick < b.tick or obs.tick - b.tick >= ASK or b.asking and obs.tick > b.tick then
+    local round = round_about(obs, m)
+    b = { guid = m.guid, tick = obs.tick, no = round == nil or round and M.no_way(obs, m) ~= nil, asking = round == nil }
     memory.round_body = b
   end
   return b.no
@@ -90,7 +95,10 @@ function M.bound(obs)
   local asked = memory.asked
   if type(asked) ~= "string" or not string.find(asked, "raising the dead", 1, true) then return false end
   for _, m in ipairs(obs.party or {}) do
-    if m.dead and type(m.guid) == "string" and string.find(asked, m.guid, 1, true) then return M.no_way(obs, m) == nil end
+    if m.dead and type(m.guid) == "string" and string.find(asked, m.guid, 1, true) then
+      local no, asking = M.no_way(obs, m)
+      return no == nil or asking == true
+    end
   end
   return false
 end
@@ -131,7 +139,7 @@ function M.first(obs, reach)
   local raise = include("raid/raise")
   for _, m in ipairs(obs.party or {}) do
     if m.dead and m.guid and m.in_view ~= false and type(m.distance) == "number" and m.distance <= reach and
-       not raise.refused(m.guid) and not raise.other_floor(obs, m) and not M.barred(obs, m) then return m end
+       not raise.refused(m.guid) and raise.cut_off(obs, m) == false and not M.barred(obs, m) then return m end
   end
 end
 
@@ -145,13 +153,13 @@ function M.step(obs, on, use)
       local h = name and type(memory.heard) == "table" and memory.heard[name]
       local a = name and type(memory.apart) == "table" and memory.apart[name]
       if m.dead and type(h) == "table" and h.dead and h.map == obs.map and not (type(a) == "table" and a.told) and type(m.distance) == "number" and
-         m.distance > use.reach and (not best or m.distance < best.distance) then best = m end
+         (m.distance > use.reach or include("raid/raise").cut_off(obs, m)) and (not best or m.distance < best.distance) then best = m end
     end
     if not best or M.first(obs, use.reach) then return false end
     local no = M.no_way(obs, best)
     if no then
       -- It showed itself while we walked: not a step farther.
-      if memory.far_body.going then
+      if memory.far_body.going and not memory.far_body.asking then
         memory.far_body.going = nil
         use.say(obs, string.format("not on to %s's body, %.0f yards off: %s", best.name, best.distance, no))
         use.stop(obs)

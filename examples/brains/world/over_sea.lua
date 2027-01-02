@@ -153,7 +153,7 @@ local function pick(obs, route, list)
 end
 
 -- Nobody is carried off from what it is in the middle of (the Alliance lead's list, 26 Dec).
-local function free(obs)
+local function free(obs, for_good)          -- for_good: we leave this land, so a town to keep away from holds nobody
   local function of(name, ...)
     local t = memory[name]
     for _, k in ipairs({ ... }) do t = type(t) == "table" and t[k] or nil end
@@ -161,9 +161,13 @@ local function free(obs)
   end
   if #(obs.party or {}) > 0 or include("company").on() or include("abroad").on() or include("outland").on() then return false end
   if of("quest", "trip") or of("mount", "trip") or of("errands", "far") or of("errands", "job", "trip") or of("trades", "job", "far") then return false end
-  if of("travel", "sail") or of("travel", "tunnel") or of("jump", "ride") or travel.island(obs) or travel.homing(obs) then return false end
+  -- travel.tunnel is weighed anew within a minute on the way to its door (travel.lua, to_tunnel). Left from a place that was
+  -- flown to (air), or older, it is no journey: Sormir, 63, was held by one for 18 hours from Outland (31 Dec).
+  local door = of("travel", "tunnel")
+  if type(door) == "table" and not door.air and type(door.at) == "number" and obs.tick >= door.at and obs.tick - door.at < 240 then return false end
+  if of("travel", "sail") or of("jump", "ride") or travel.island(obs) or travel.homing(obs) then return false end
   if of("errands", "broken") or of("errands", "ragged") then return false end       -- the mender first
-  return not (of("life", "landed") or of("life", "leave") or of("life", "leaving") or of("life", "settling"))
+  return not (of("life", "landed") or not for_good and of("life", "leave") or of("life", "leaving") or of("life", "settling"))
 end
 
 local function town_there(obs, side, dock, ride)

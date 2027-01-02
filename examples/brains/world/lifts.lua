@@ -56,6 +56,13 @@ local function client_knows()
   return knows == true
 end
 
+-- The walk to this place by the lift chosen for it, in yards, until we are on that lift; and the choice let go.
+function M.chosen(place)
+  local r = store().ride
+  if type(r) == "table" and not r.aboard and r.length and flat(r.x, r.y, place.x, place.y) <= 40 then return r.length end
+end
+function M.leave() store().ride = nil end
+
 -- Do lifts carry us at all? Not on an older client, nor, until the next
 -- restart, once we stood at a landing and none came.
 function M.ride_them() return client_knows() and store().none ~= true end
@@ -314,7 +321,7 @@ function M.to(obs, place, within, walk, ghosts)
     s.look.often = true
     return "stuck"
   end
-  s.ride = { only = foot.short and true or nil, i = e.i, from = e.from, to = e.to, at = obs.tick, seen = obs.tick, x = place.x, y = place.y, z = place.z }
+  s.ride = { only = foot.short and true or nil, i = e.i, from = e.from, to = e.to, at = obs.tick, seen = obs.tick, x = place.x, y = place.y, z = place.z, length = length }
   wb.log(string.format("lift: %s by %s to %.0f %.0f, %.0f yd to walk (%s)", e.to == "top" and "up" or "down", row.at, place.x, place.y, length,
     foot.short and "no way on foot" or string.format("%.0f on foot", foot.length)))
   return "going"

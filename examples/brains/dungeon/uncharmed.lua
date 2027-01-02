@@ -25,6 +25,14 @@ end
 function M.known(entry) return entry ~= nil and kinds()[entry] ~= nil end
 
 local function missed(obs, c, say)
+  -- It was held before in this fight: its kind can be, and that one no more now. (A Vault Warder, 1 January 2027, 14:31 to 14:33, from the
+  -- warlock's presses: three Banishes in a row held, then three in a row came to nothing.) Given up at once, and nothing learned of its kind.
+  if memory.charm_held == c.guid then
+    memory.sleepless = type(memory.sleepless) == "table" and memory.sleepless or {}
+    memory.sleepless[c.guid] = true
+    say(obs, string.format("%s no more holds %s, which it held before: fought now", tostring(c.what), c.name))
+    return
+  end
   memory.uncharmed_missed = type(memory.uncharmed_missed) == "table" and memory.uncharmed_missed or {}
   local n = (tonumber(memory.uncharmed_missed[c.entry]) or 0) + 1
   memory.uncharmed_missed[c.entry] = n
@@ -69,6 +77,7 @@ function M.watch(obs, say)
     if not on or on.dead then c = nil
     elseif camp.aura(c.guid, "Seduction") or camp.aura(c.guid, "Banish") then
       if type(memory.uncharmed_missed) == "table" then memory.uncharmed_missed[c.entry] = nil end
+      memory.charm_held = c.guid
       c, her = nil, nil
     elseif c.done then
       if her or memory.charmed ~= c.guid then missed(obs, c, say) c = nil end

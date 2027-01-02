@@ -26,6 +26,7 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "data/taxi.h"
 #include "brain/lua_brain.h"
+#include "brain/lua_memory.h"
 #include "brain/lua_pool.h"
 #include "brain/emotes.h"
 #include "base/disk.h"
@@ -68,6 +69,12 @@ using namespace brain;
 // A guard against a policy that hoards without end, not a ration: on 28 December 2026 the fullest of 2,131 characters held
 // 52 MB, the middle one 18, against a limit of 64 then.
 constexpr size_t kMemoryLimit = 256u << 20;
+// When the next collection begins, in % of what the last one left, and how much faster than the policy asks for memory
+// it then works; WB_LUA_GC_PAUSE and WB_LUA_GC_STEPMUL set others. Lua's own are 200 and 200. Measured on 2 Jan 2027
+// (WB_BENCH=collector; 27 MB in use, 120 KB thrown away a tick, as a newcomer of forty hours has it), Lua's memory in
+// the mean and at most, and a tick's time: 200/200 46 and 64 MB, 219 us; 150/200 39 and 51, 241; 125/400 32 and 38,
+// 307; 110/400 30 and 34, 337. 88 us a tick more are 2% of a processor for fifty characters, for 0.7 GB less.
+constexpr int kGcPause = 125, kGcStepMul = 400;
 constexpr int kHookEvery = 10000;
 constexpr int kInstructionBudget = 5'000'000;  // Per call into the policy.
 const char* const kStageNames[] = {"not_sent", "sent", "started", "launched", "failed", "unknown"};
@@ -594,6 +601,7 @@ class LuaBrain final : public Brain {
   }
 
   uint64_t sources() const override { return sources_; }
+  std::string memory(size_t lines) override { return lua_memory_text(L_, used_, lines); }
   std::string profile() override {
     uint64_t ticks = ticks_ - prof_ticks0_;
     std::string out = strf("window: %llu ticks, %llu samples (one per %d instructions), %.1f samples a tick\n",
@@ -642,11 +650,11 @@ class LuaBrain final : public Brain {
     for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
     return strf("script=%s\nrevision=%u\nsource_sha1=%s\nfiles_sha1=%s\nfiles=%zu\nfiles_changed_on_disk=%zu\n"
                 "included=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
-                "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
+                "last_error=%s\nlua_memory_kb=%zu\nlua_held_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
                 "decide_mean_us=%llu\nunits_beyond_last=%zu\nunits_beyond_max=%zu\nunits_beyond_mean=%.2f\n",
                 path_.c_str(), revision_, source_sha1_.c_str(), files_.sha1().c_str(), files_.count(),
                 files_.changed_on_disk(), included.c_str(), static_cast<unsigned long long>(ticks_),
-                static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
+                static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024, pool_.held() / 1024,
                 static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
                 static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0), beyond_last_, beyond_max_,
                 ticks_ ? static_cast<double>(beyond_total_) / static_cast<double>(ticks_) : 0.0);
@@ -2334,7 +2342,16 @@ class LuaBrain final : public Brain {
     set(L, "confidence", static_cast<double>(a.confidence));
     return 1;
   }
-  // wb.advised(what): counts "pressed", "refused", "fell_back", "rotation" or "rotation_refused"
+  // wb.advice_waits(): the age in ticks of the service's newest answer when that answer is "wait now", else nil.
+  // Only a service that leads says so (serve.py --lead); from one that advises, and with none, always nil.
+  static int l_advice_waits(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t age = 0;
+    if (!book || !book->advice_waits || !book->advice_waits(&age)) return 0;
+    lua_pushnumber(L, static_cast<double>(age));
+    return 1;
+  }
+  // wb.advised(what): counts "pressed", "refused", "fell_back", "rotation", "rotation_refused", "masked" or "waited"
   // for `wb ctl <name> brain`. False when nobody advises.
   static int l_advised(lua_State* L) {
     const BookView* book = self(L)->context_.book;
@@ -3755,9 +3772,16 @@ class LuaBrain final : public Brain {
     return lua_error(L);
   }
 
+  static int collector_setting(const char* name, int otherwise) {
+    const char* text = getenv(name);
+    return text && atoi(text) > 0 ? atoi(text) : otherwise;
+  }
+
   void open() {
     L_ = lua_newstate(allocate, this);
     if (!L_) return;
+    lua_gc(L_, LUA_GCSETPAUSE, collector_setting("WB_LUA_GC_PAUSE", kGcPause));
+    lua_gc(L_, LUA_GCSETSTEPMUL, collector_setting("WB_LUA_GC_STEPMUL", kGcStepMul));
     lua_atpanic(L_, panic);
     const luaL_Reg libraries[] = {{"", luaopen_base}, {LUA_MATHLIBNAME, luaopen_math},
                                   {LUA_STRLIBNAME, luaopen_string}, {LUA_TABLIBNAME, luaopen_table}};
@@ -3806,7 +3830,7 @@ class LuaBrain final : public Brain {
         {"alight", l_alight}, {"deck_walk", l_deck_walk}, {"deck", l_deck}, {"deck_offset", l_deck_offset}, {"riding", l_riding}, {"board_player", l_board_player}, {"leave_vehicle", l_leave_vehicle}, {"vehicle", l_vehicle}, {"played", l_played}, {"bobber", l_bobber}, {"show", l_show}, {"watched", l_watched}, {"life_event", l_life_event}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points}, {"talent_wipe_cost", l_talent_wipe_cost}, {"talent_wipe", l_talent_wipe}, {"unlearn", l_unlearn},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"walk", l_walk}, {"walking", l_walking}, {"online", l_online}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"reaction", l_reaction}, {"channeling", l_channeling}, {"totems", l_totems}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"walk", l_walk}, {"walking", l_walking}, {"online", l_online}, {"trade_gold", l_trade_gold}, {"trade_show", l_trade_show}, {"cast_trade", l_cast_trade}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"flying", l_flying}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"reaction", l_reaction}, {"channeling", l_channeling}, {"totems", l_totems}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advice_waits", l_advice_waits}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"tameable", l_tameable}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     fns_.clear(), fn_names_.clear();

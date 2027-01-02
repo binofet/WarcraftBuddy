@@ -10,7 +10,7 @@ READY, CAST, CHANNEL = 1, 2, 6                  # columns of SpellVisual: what i
 SPELL_VISUAL, SPELL_FLAGS, SHOT = 131, 4, 0x2   # columns of Spell; the flag of what is shot with the weapon for it
 KIT_MOVEMENT = 2                                # column of SpellVisualKit
 STAND_IN = 5                                    # column of AnimationData
-CHANNELS, STANDING = 0x16, 0x4A                 # an entity's fields: the spell it holds; how it sits or stands (its lowest byte)
+STANDING = 0x4A                                 # an entity's field: how it sits or stands (its lowest byte)
 IN_COMBAT = 0x80000                             # of the unit's flags
 FORWARD, SWIMMING = 0xF, 0x200000                   # of the move flags
 SITS = 1
@@ -78,7 +78,7 @@ class Doing:
             return self.line["clip"], "round", self.line["rate"]                  # the next word about them is late
         if b.casting and now < b.casting[1] and (name := fit(self.spells.of(b.casting[0], READY))):
             return name, "round", 1
-        if (spell := b.fields.get(CHANNELS)) and (name := fit(self.spells.of(spell, CHANNEL))):
+        if (spell := b.fields.get(live.CHANNELS)) and (name := fit(self.spells.of(spell, CHANNEL))):
             return name, "round", 1
         self.fights &= bool(b.fields.get(live.FLAGS, 0) & IN_COMBAT)
         if self.fights and (name := fit(self.hands.get("ready"))):
@@ -94,7 +94,7 @@ class Doing:
             if kind == "blow":
                 self.fights = True
                 once = self.spells.fit(self.hands.get("left" if what else "right"), self.clips) or once
-            else:
+            elif kind == "spell":
                 name = self.spells.of(what, CAST)
                 once = name and self.spells.fit(self.hands.get("shot") if name == "shot" else name, self.clips) or once
         name, play, rate = self.round(b, has, now)

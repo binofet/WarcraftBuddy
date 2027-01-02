@@ -11,10 +11,11 @@ import time
 
 REPO = Path(__file__).resolve().parent.parent.parent
 BUS, BATCH = 0x31424257, 0x31435053                                 # "WBB1", "SPC1"
-BEGIN, END, ENTITY, MOVE, VALUES, CAST, COMBAT, DESTROY, CLEAR = 1, 2, 3, 4, 5, 7, 8, 9, 10
+BEGIN, END, ENTITY, MOVE, VALUES, AURAS, CAST, COMBAT, DESTROY, CLEAR = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 CREATURE, PLAYER = 3, 4
 # Places in an entity's fields, as src/game/update_fields.h counts them; the worn things others see are from the same client's list.
 ENTRY, SCALE, TARGET, RACE_CLASS, HEALTH, LEVEL, HELD, DISPLAY, OWN_DISPLAY, MOUNT, STATE, SKIN, BEARD, GENDER, WORN = 3, 4, 0x12, 0x17, 0x18, 0x36, 0x38, 0x43, 0x44, 0x45, 0x4F, 0x99, 0x9A, 0x9B, 0x11B
+CHANNELS = 0x16                                 # the spell it holds
 FLAGS, FLAGS_2, STUNNED, NO_TURNING = 0x3B, 0x3C, 0x40000, 0x8000
 STEPPING = 0xFF                                 # of the move flags: forward, back, to a side, turning (moveflag in src/game)
 PLACES = {0: "head", 2: "shoulders", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrists", 9: "hands", 14: "back", 15: "main_hand", 16: "off_hand", 17: "ranged"}
@@ -31,7 +32,8 @@ class Being:
         self.kind, self.fields, self.at, self.facing, self.path = kind, {}, None, 0, None
         self.steps, self.walked, self.walks = 0, False, False              # how often it was told anew where it is; whether it was on foot before that, and is now
         self.flags, self.when = 0, 0            # its move flags, and when they and its place were told
-        self.casting, self.acts = None, []      # (spell, until when); what it did since somebody last took note: ("blow", with the left) or ("spell", number)
+        self.casting, self.acts = None, []      # (spell, until when); what it did since somebody last took note: ("blow", with the left), ("spell", number) or ("struck", by what spell)
+        self.auras = frozenset()                # the spells on it
 
     def place(self, now):
         """Where it is, and which way it looks, at a time of the stream's clock; on its way that is some way along its path."""
@@ -141,6 +143,7 @@ class View:
             where = 48
             if bits & 2:
                 b.path, where = self._path(data, where, when)
+            b.auras = self._auras(data, where, auras)
             where += 24 * auras
             b.fields = {k: v for k, v in struct.iter_unpack("<HI", data[where:where + 6 * fields])}
         elif guid in self.beings:
@@ -158,11 +161,21 @@ class View:
                     b.casting = None
                 if stage == 1:
                     b.acts.append(("spell", spell))
+            elif kind == AURAS:
+                b.auras = self._auras(data, 4, struct.unpack_from("<H", data)[0])
             elif kind == COMBAT:
-                if data[0] == 0:
-                    b.acts.append(("blow", bool(data[1] & 16)))
+                what, how, outcome = data[:3]
+                target, spell = struct.unpack_from("<QI", data, 4)
+                if what == 0:
+                    b.acts.append(("blow", bool(how & 16)))
+                elif outcome == 0 and not how & 2 and target in self.beings:          # no tick of something that lasts
+                    self.beings[target].acts.append(("struck", spell))
             elif kind == VALUES:
                 b.fields.update(struct.iter_unpack("<HI", data[4:4 + 6 * struct.unpack_from("<H", data)[0]]))
+
+    @staticmethod
+    def _auras(data, at, many):
+        return frozenset(struct.unpack_from("<I", data, at + 24 * i + 4)[0] for i in range(many))
 
     @staticmethod
     def _path(data, at, when):

@@ -119,4 +119,12 @@ expect(not has("our fighting place") and memory.anchor.x == 12, "what was plante
 world(nil)
 fight({ boss(18), shroom, idle }, 3, { late = IDLE, leash = { ticks = 2 }, anchor = { x = 12, y = 0, z = 0 }, plan = "hold", planted_ground = { [SHROOM] = true } })
 expect(memory.anchor.x == 12, "an old shape in memory: no harm", table.concat(said, " | "))
+-- 7. Out of a dungeon into a fight before its door: the trail laid inside is no way back out here.
+world(nil)
+memory.trail.map = 109
+local ok, why = pcall(fight, { boss(28), idle }, 2, { late = IDLE, on_map = 109, anchor = { x = -315, y = 97, z = 0 } })
+expect(ok and memory.anchor and memory.anchor.x == 0, "through a door with a fight on: its place is where we stand", why)
+said = {}
+fight({ boss(28), idle }, 20, { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
+expect(not has("falling back") and memory.anchor.x == 0, "out of the dungeon: no falling back along the trail laid inside", table.concat(said, " | "))
 if bad > 0 then error(bad .. " wrong") end

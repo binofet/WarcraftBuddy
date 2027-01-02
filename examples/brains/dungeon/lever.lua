@@ -17,6 +17,9 @@
 -- is dead. Pressed again only if nothing at all has come.
 -- Or it makes them come for ever (`stills`; the Larva Spewer, Maraudon): struck
 -- until it is gone or can be struck no more, and on. It opens nothing.
+-- Or it stays pressed (`stays`; the six statues of the Temple of Atal'Hakkar, in
+-- their order): done once the server marks it so that no hand can press it again.
+-- Pressed out of its turn it is not so marked, and we do not go on as if it were.
 local M = {}
 
 local WAIT = 2400     -- ticks from the press: ten minutes, and on without it
@@ -35,6 +38,7 @@ local QUIET = 60      -- ticks a fire burns with no fight, and its wave is taken
 local WOKE = 56       -- ticks
 
 local NO_CLICK = 16   -- the flag of an object that cannot be selected now
+local NO_USE = 4      -- the flag of one that cannot be used now
 local function shown(obs, entry)
   if memory.run and memory.run.down and memory.run.down[entry] then return true end
   for _, u in ipairs(obs.units or {}) do
@@ -146,6 +150,10 @@ function M.pull(obs, stop, use)
   if stop.brings then
     open = shown(obs, stop.brings)
     ready = ready and math.floor((lever.flags or 0) / NO_CLICK) % 2 == 0
+  end
+  if stop.stays and lever then
+    local flags = lever.flags or 0
+    open = math.floor(flags / NO_CLICK) % 2 == 1 or math.floor(flags / NO_USE) % 2 == 1
   end
   if stop.wakes then
     local down = memory.run and memory.run.down

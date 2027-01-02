@@ -119,10 +119,10 @@ expect(clean, "banished for twenty seconds beside three others: never the target
 
 -- Learned from the warlock's own casts: twice nothing on one kind. He strikes the first one the
 -- while, so his own target says nothing of whom he banishes.
-local KEEP, LAUNCHED
+local KEEP, LAUNCHED, FIRST
 local LOCK = "0000000000000403"
 local function casts(how, ticks)
-  KEEP, LAUNCHED = nil, nil
+  KEEP, LAUNCHED, FIRST = nil, nil, nil
   local at, now
   local r2 = leader(4, 0, 4, { before = function(o, tick)
     wb.kept = function() return KEEP end
@@ -130,10 +130,12 @@ local function casts(how, ticks)
     local ch = memory.charmed
     if not ch then at = nil return end
     if ch ~= now then now, at = ch, tick end
+    FIRST = FIRST or ch
     local n = (tick - at) % 12
     local he = { guid = LOCK, name = "Degvar", class = 9, is_player = true, hostile = false, dead = false, x = -5, y = 0, z = 0, distance = 5, health = 900, max_health = 900, unit_flags = 0x8, target = memory.target }
     if n < (how == "stopped" and 3 or 6) and not held[ch] then he.casting_spell, he.cast_remaining = 710, 1.5 - n * 0.25 end
     if n == 6 and how == "lands" then held[ch] = 710 end
+    if how == "once" then if tick - at == 6 then held[ch] = 710 elseif tick - at == 24 then held[ch] = nil end end
     if n == 6 and how ~= "stopped" then LAUNCHED = o.time end
     wb.casts = function(g, seconds)
       local ago = LAUNCHED and o.time - LAUNCHED
@@ -148,6 +150,9 @@ r, kept = casts(nil)
 expect(not r.charmed and kept == "Cultist", "nothing came of it, twice: its kind is not named again, and kept", tostring(r.charmed) .. " " .. tostring(kept))
 r, kept = casts(nil, 14)
 expect(r.charmed and not kept, "once: still named", tostring(kept))
+-- Held once, and then nothing comes of the next: that one is given up at once, its kind is not.
+r, kept = casts("once", 64)
+expect(r.charmed ~= FIRST and FIRST and not kept, "held before, then one for nothing: given up, nothing learned of its kind", tostring(r.charmed) .. " " .. tostring(kept))
 for _, how in ipairs({ "lands", "stopped" }) do
   r, kept = casts(how)
   expect(not kept, "his cast " .. how .. ": nothing learned", kept)
@@ -183,7 +188,9 @@ expect(memory.fighting and not FOUGHT[KEPT], "banished and the last: waited for,
 r, seen = last_one(50, 900)
 expect(memory.target == KEPT and FOUGHT[KEPT] and not r.charmed, "back again: fought", tostring(memory.target))
 r, seen = last_one(50, 90)
-expect(seen[70].charmed == KEPT and not FOUGHT[KEPT], "back again, the healer dry: to be banished again", tostring(seen[70].charmed))
+expect(seen[70].charmed == KEPT and FOUGHT[KEPT], "back again, the healer dry: to be banished again, and struck until it is", tostring(seen[70].charmed) .. " " .. tostring(FOUGHT[KEPT]))
+r, seen = last_one(999, 90)
+expect(seen[70].charmed == KEPT and not FOUGHT[KEPT], "banished and the healer dry: not struck", tostring(FOUGHT[KEPT]))
 r, seen = last_one(999, 900, 30)
 expect(memory.fighting and not FOUGHT[KEPT], "the warlock dead meanwhile: waited for all the same", tostring(memory.fighting))
 

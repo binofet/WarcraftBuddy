@@ -134,6 +134,7 @@ check "resident: its town's inn, bound once" "$here/resident.lua"
 check "resident days: temperament, stretches, queues left" "$here/days.lua"
 check "lineage: a life's record, kept across restarts" "$here/lineage.lua"
 check "artisan: gathering, switched off, within skill, safe, experience kept" "$here/artisan.lua"
+check "artisan: an enemy behind a wall that has us: walked off from, and fought where it comes round" "$here/artisan_lost_sight.lua"
 check "artisan: brews, buys vials, trains, sells greys only, goes for what is lacking" "$here/artisan_work.lua"
 check "artisan: hunts grey creatures for cloth and hides, learns and sews bags" "$here/artisan_hunt.lua"
 check "an artisan dives for a plant: from the shore, one a dive, up at half the breath" "$here/artisan_dive.lua"
@@ -287,6 +288,8 @@ check "class.burn: every damage cooldown the book has, trinkets, an elixir, mana
 check "one of our own group turned against us is held, never harmed" "$here/turned.lua"
 check "a party's priest with creatures on it fades first" "$here/fade.lua"
 check "the stay_out word keeps a character out of new companies, over a restart" "$here/stay_out.lua"
-check "those of 58 and more go to Outland by the Dark Portal, by the word, and live there" "$here/outland.lua"
+check "no flight whose master is farther to walk to, by a lift, than the goal is" "$here/flight_by_lift.lua"
+check "a resident of Outland moves on to the town with more quests open than are left at its own" "$here/onward.lua"
+check "those of 58 and more go to Outland by the Dark Portal and live there" "$here/outland.lua"
 report
 exit $bad

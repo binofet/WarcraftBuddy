@@ -135,7 +135,12 @@ local function run(n, each)
 end
 
 start("alliance", 61, 0, 2269, -5345)
-expect(out.everyone == false and run(500) == false and #said == 0, "as shipped nobody goes unasked", said[1])
+expect(out.everyone == true, "as shipped everyone of the level goes", out.everyone)
+run(20)
+expect(out.on() and has("to Outland by the Dark Portal"), "unasked", table.concat(said, " | "))
+start("alliance", 61, 0, 2269, -5345)
+out.everyone = false
+expect(run(500) == false and #said == 0, "with the switch off nobody goes unasked", said[1])
 expect(out.input("outland on") and kept.outland == true, "told to: kept for a restart", kept.outland)
 expect(not out.input("outland maybe"), "another word is not ours")
 flown = false
@@ -162,6 +167,22 @@ for _, from in ipairs({ { 1, 1633, -4439, "Orgrimmar" }, { 1, -6839, 760, "Silit
   run(2500)
   expect(flown and has("in Outland, by Thrallmar"), "Horde of 61 from " .. from[4] .. ": to Thrallmar", table.concat(said, " | ") .. " / " .. table.concat(seen, ", "))
 end
+
+-- The Deeprun tunnel, weighed on some walk long ago and flown instead, is no journey (Sormir); on the way to its door is one.
+for _, c in ipairs({ { { into = "south", air = true, at = 900 }, true, "weighed just now, and flown: goes" }, { { into = "south", at = 1 }, true, "on foot to it, long ago: goes" },
+                     { { into = "south", at = 990 }, false, "on foot to its door now: not" } }) do
+  start("alliance", 63, 0, -5253, -1289)
+  memory.travel = memory.travel or {}
+  memory.travel.tunnel = { into = c[1].into, air = c[1].air, at = c[1].at, x = -3828, y = -832 }
+  run(1)
+  expect(out.on() == c[2], "the tunnel " .. c[3], table.concat(said, " | "))
+end
+
+-- No try while the ship that could not be reached rests.
+start("horde", 61, 1, 1633, -4439)
+memory.ride = { failed_till = 1000 + 7000 }
+run(20)
+expect(not out.on() and #said == 0, "from Kalimdor, the ships at rest: not yet", table.concat(said, " | "))
 
 -- Who does not go.
 local function stays(what, side, level, over, prepare)
@@ -197,6 +218,43 @@ run(400)
 expect(#dropped == 1 and dropped[1] == 5, "a full log: the lowest goes, one only", table.concat(dropped, ","))
 expect(o.map == 530, "and on", o.map)
 
+-- A log full of finished ones whose takers were never reached: the lowest of them goes.
+start("alliance", 61, 0, -11004, -3300) kept = { outland = true }
+for i = 1, quest.LOG_FULL do o.quests[i] = { id = i, complete = true, objectives = {} } end
+wb.quest_drop = function(id) dropped[#dropped + 1] = id table.remove(o.quests, holds(id)) end
+run(400)
+expect(#dropped == 1 and dropped[1] == 5 and o.map == 530, "a log full of finished ones: the lowest goes, and on", table.concat(dropped, ",") .. " " .. o.map)
+-- Kept away from a town that players hold: no reason to stay on its land.
+start("alliance", 62, 0, 2747, -5406) kept = { outland = true }
+memory.life.leave = { till = 1000 + 14400, map = 0, from = "Innkeeper Anderson" }
+expect(include("over_sea").free(o) == false, "a leave is on: no sea trip")
+run(20)
+expect(out.on() and not memory.life.leave, "but to Outland, and the leave is over", table.concat(said, " | "))
+
+-- The quests of the old world are dropped on arrival, before the town's own are looked for; and by those who live here already.
+-- (As the client: wb.spawns tells of the map we stand on only, and names no map.)
+local function people()
+  wb.quest_givers = function(id) return { { kind = "creature", entry = id, ender = true } } end
+  wb.spawns = function(e) return o.map == 530 and e >= 100 and { { x = -700, y = 2700, z = 95, distance = 1 } } or e == 50 and o.map == 530 and { { x = -4000, y = -11800, z = 1, distance = 9 } } or {} end
+  wb.quest_drop = function(id) dropped[#dropped + 1] = id if holds(id) then table.remove(o.quests, holds(id)) end end
+end
+start("alliance", 61, 0, -11004, -3300) kept = { outland = true } people()
+o.quests = { { id = 7, complete = true, objectives = {} }, { id = 8, objectives = {} }, { id = 50, objectives = {} }, { id = 9, objectives = {} } }
+quest.class_quest = function(id) return id == 9 end
+run(900)
+table.sort(dropped)
+expect(has("in Outland, by Honor Hold") and table.concat(dropped, ",") == "7,8,50", "arrived: those of Azeroth and the draenei's isles go, a class's own stays", table.concat(dropped, ","))
+start("alliance", 64, 530, -708, 2739) kept = {} people()
+wb.home = function() return 530, -708, 2739, 95 end
+o.quests = { { id = 7, complete = true, objectives = {} }, { id = 10058, objectives = {} }, { id = 8, objectives = {} } }
+run(60)
+expect(table.concat(dropped, ",") == "7,8" and holds(10058), "living here already: the same", table.concat(dropped, ","))
+start("alliance", 64, 530, -708, 2739) kept = {} people()
+wb.home = function() return 0, -8867, 673, 97 end
+o.quests = { { id = 7, objectives = {} } }
+run(60)
+expect(#dropped == 0, "a visitor whose home is in Azeroth keeps them", table.concat(dropped, ","))
+
 -- What goes wrong.
 start("alliance", 61, 0, -11004, -3300) kept = { outland = true } given = false
 run(400)
@@ -209,7 +267,15 @@ start("alliance", 61, 0, 2269, -5345) kept = { outland = true }
 run(20)
 memory.stats.deaths = 1
 run(2)
-expect(has("not to Outland: killed on the way") and not out.on(), "killed on the way: not on into it", table.concat(said, " | "))
+expect(out.on() and not has("not to Outland"), "killed once on the way: on", table.concat(said, " | "))
+memory.stats.deaths = 2
+run(2)
+expect(has("not to Outland: killed twice on the way") and not out.on(), "twice: not on into it", table.concat(said, " | "))
+start("horde", 61, 0, -11004, -3300) kept = { outland = true }
+run(2)
+o.map, o.x, o.y, memory.stats.deaths = 1, 1633, -4439, 1
+run(5)
+expect(has("to Outland: first the Orgrimmar-Grom'gol zeppelin"), "carried home over the sea by the stone: the ship again", table.concat(said, " | "))
 start("alliance", 61, 0, -11004, -3300) kept = { outland = true }
 refuse = function(p) return p.x == -11909 end
 run(400)

@@ -9,7 +9,7 @@
 --            absence) finishes the stop.
 --   levels   whom it suits; with them the residents' board has a row for it by
 --            itself (world/dungeon_rows.lua). `quests`: whoever holds one of them
---            is asked first. `team = "raid"`: the raid team's alone, no row
+--            is asked first. `untried` (in `outside`): only for a party told to. `team = "raid"`: the raid team's alone, no row
 local M = {}
 
 M.instances = {
@@ -451,6 +451,78 @@ M.instances.zf = {
     -- from there, "30 yards off, no nearer after two approaches", the door shut; from 1880 1213, Jixdan 03:15:38, he went.)
     { talk = 7607, opens = 146084, says = "door", name = "Weegli Blastfuse and the End Door", x = 1880.0, y = 1213.0, z = 9.2 },
     { boss = 7267, name = "Chief Ukorz Sandscalp", x = 1727.5, y = 1017.4, z = 54.9 },
+  },
+}
+
+-- The Temple of Atal'Hakkar, the Sunken Temple. Levels: the client's own table of dungeons (LFGDungeons.dbc: 45 to 55,
+-- best from 47). Places: the published spawns and area triggers 446 and 448; every leg asked of the map. The way in is
+-- through water (travel.lua, GAPS). First cleared, and swum in and out, by Ragdan's five on 1 January 2027.
+--   The statues: south, north, south-west, south-east, north-west, north-east (the public guides; "Atal'ai Statue",
+--     warcraft.wiki.gg). The last brings Atal'alarion up in the pit below.
+--   The six on the balcony: the sixth death opens the forcefield before Jammal'an.
+--   Jammal'an: his whole room first, for the rest joins (the same guide, on the temple). He turns one of us for a while.
+--   Every dragon still alive comes to the Shade's fight (the same guide, on the Shade): so each place where one stands is
+--     a stop, the four drakes among them. Dreamscythe and Weaver show themselves once Jammal'an is dead.
+-- Left out: the Avatar of Hakkar, who is called with the Egg of Hakkar only, a quest's.
+local DRAGONS = { [5277] = true, [5280] = true, [5283] = true, [5291] = true, [8319] = true, [5719] = true, [5720] = true, [5721] = true, [5722] = true }
+M.instances.st = {
+  levels = { 47, 55 },
+  name = "Sunken Temple", map = 109,
+  -- (The door: inside trigger 446 of the client's AreaTrigger.dbc, middle -10162.7 -3998.7 -108, reach 11. -10175.1 -3995.2 is
+  -- where the way out sets one down, 14 yards from it: Ragdan's five stood there from 10:26:32 on, 1 Jan 2027.)
+  outside = { map = 0, door = { x = -10170.0, y = -3997.0, z = -113.6 }, meet = { x = -10188.0, y = -3991.5, z = -107.5 }, unchecked = true },
+  -- From Grom'gol 4,784 yards to Stonard by the map, and nothing of 50 or more near it that would strike us.
+  across = { horde = { by = { x = -12441.3, y = 215.0, z = 31.3 } } },
+  hearth_out = { inn = { horde = { map = 0, x = -10487.4, y = -3257.1, z = 21.0 }, alliance = { map = 0, x = -10516.0, y = -1161.0, z = 28.0 } } },
+  exit = { x = -308.3, y = 99.0, z = -131.6 },   -- where the ground ends: 8 yards from the middle of the trigger, which reaches 13
+  opened_by = { [149431] = { 5712, 5713, 5714, 5715, 5716, 5717 } },
+  -- Yards: the farthest of his room stands 74 from him; the farthest dragon of the Shade's end of the temple 147.
+  clear_first = {
+    [5710] = { yards = 75, calls = { [5263] = true, [5269] = true, [5271] = true, [5273] = true } },
+    [5711] = { yards = 75, calls = { [5263] = true, [5269] = true, [5271] = true, [5273] = true } },
+    [5709] = { yards = 148, calls = DRAGONS },
+  },
+  stops = {
+    { name = "the south statue", click = 148830, stays = true, x = -515.6, y = 95.3, z = -148.7 },
+    { name = "the north statue", click = 148831, stays = true, x = -419.8, y = 94.5, z = -148.7 },
+    { name = "the south-west statue", click = 148832, stays = true, x = -491.4, y = 136.0, z = -148.7 },
+    { name = "the south-east statue", click = 148833, stays = true, x = -491.5, y = 53.5, z = -148.7 },
+    { name = "the north-west statue", click = 148834, stays = true, x = -443.9, y = 136.1, z = -148.7 },
+    { name = "the north-east statue", click = 148835, stays = true, x = -443.4, y = 53.8, z = -148.7 },
+    { boss = 8580, name = "Atal'alarion", x = -480.0, y = 97.0, z = -189.0 },
+    { boss = 5712, name = "Zolo", x = -529.0, y = 130.0, z = -66.4 },
+    { boss = 5713, name = "Gasher", x = -528.0, y = 59.0, z = -66.4 },
+    { boss = 5714, name = "Loro", x = -467.0, y = 24.0, z = -66.4 },
+    { boss = 5715, name = "Hukku", x = -406.0, y = 60.0, z = -67.0 },
+    { boss = 5717, name = "Mijan", x = -406.0, y = 131.0, z = -66.7 },
+    { boss = 5716, name = "Zul'Lor", x = -467.0, y = 166.0, z = -66.4 },
+    { name = "the dragons' ring, south-west", x = -505.0, y = 160.0, z = -90.9, visit = true },
+    { name = "the dragons' ring, south", x = -512.0, y = 124.0, z = -91.1, visit = true },
+    { name = "the dragons' ring, west", x = -430.0, y = 160.0, z = -90.8, visit = true },
+    { name = "the dragons' ring, north-west", x = -433.0, y = 124.0, z = -90.9, visit = true },
+    { name = "the dragons' ring, north", x = -400.0, y = 95.0, z = -91.0, visit = true },
+    { name = "the dragons' ring, the middle", x = -440.0, y = 73.0, z = -91.1, visit = true },
+    { name = "the dragons' ring, north-east", x = -424.0, y = 17.0, z = -90.3, visit = true },
+    { name = "the dragons' ring, south-east", x = -500.0, y = 60.0, z = -91.1, visit = true },
+    { name = "the south passage", x = -543.0, y = 95.0, z = -90.8, visit = true },
+    { name = "the south passage's end", x = -596.0, y = 92.0, z = -90.8, visit = true },
+    { name = "before the prophet's room", x = -553.0, y = -68.0, z = -90.8, visit = true },
+    { name = "the prophet's room, south-east", x = -485.0, y = -110.0, z = -90.7, visit = true },
+    { name = "the prophet's room, north-east", x = -447.0, y = -112.0, z = -90.7, visit = true },
+    { name = "the prophet's room, north-west", x = -447.0, y = -58.0, z = -90.7, visit = true },
+    { name = "the prophet's room, south-west", x = -485.0, y = -58.0, z = -90.7, visit = true },
+    { boss = 5711, name = "Ogom the Wretched", x = -426.0, y = -94.0, z = -88.1 },
+    { boss = 5710, name = "Jammal'an the Prophet", x = -426.0, y = -86.0, z = -88.1 },
+    { boss = 5721, name = "Dreamscythe", x = -453.0, y = 137.0, z = -90.3 },
+    { boss = 5720, name = "Weaver", x = -459.0, y = 128.0, z = -91.2 },
+    { name = "Hakkar's sanctum, the north side", x = -399.0, y = 209.0, z = -90.8, visit = true },
+    { name = "Hakkar's sanctum, the north-west corner", x = -380.0, y = 260.0, z = -90.8, visit = true },
+    { name = "Hakkar's sanctum, the altar", x = -480.0, y = 285.0, z = -90.4, visit = true },
+    { name = "Hakkar's sanctum, the south-west corner", x = -556.0, y = 271.0, z = -90.8, visit = true },
+    { name = "Hakkar's sanctum, the south side", x = -536.0, y = 203.0, z = -90.8, visit = true },
+    { boss = 5719, name = "Morphaz", x = -668.0, y = 103.0, z = -90.8 },
+    { boss = 5722, name = "Hazzas", x = -667.0, y = 81.0, z = -90.8 },
+    { boss = 5709, name = "Shade of Eranikus", x = -658.0, y = -36.0, z = -90.8 },
   },
 }
 

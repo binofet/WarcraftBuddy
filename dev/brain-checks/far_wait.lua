@@ -79,6 +79,17 @@ run(function() return "Degmir" end, 560, nil, function(tick) return 605 - tick e
 expect(first == nil, "on the way to us: not gone to", tostring(first))
 run(function() return "Degmir" end, 900, nil, function(tick) return 605 - math.min(tick, 300) end)
 expect(first and first > 700 and first < 860, "they stop on the way: two minutes from then", tostring(first))
+-- Two yards nearer every forty seconds, and standing between (Ragbol, the Sunken Temple, 1 January 2027, 16:12 to 16:19): gone to.
+run(function() return "Degmir" end, 900, nil, function(tick) return 123 - 2 * math.floor(tick / 160) end)
+expect(first and first > 480 and first < 560, "creeping nearer, two yards in forty seconds: to them after two minutes of standing", tostring(first))
+-- On a winding way, nearer for five seconds and as far again for five: waited for all the while it gains on the whole.
+run(function() return "Degmir" end, 900, nil, function(tick) local s = tick % 40 return 605 - math.floor(tick / 40) * 10 - (s < 20 and s or 40 - s) end)
+expect(first == nil, "by a winding way, walking: waited for", tostring(first))
+-- Two on their way side by side, the farther one by turns: waited for (Uther's reading of PR 2132).
+for _, turn in ipairs({ 1, 2, 3, 5 }) do
+  run(function(tick) return math.floor(tick / turn) % 2 == 0 and "Degmir" or "Degzan" end, 900, nil, function(tick) return 905 - tick end)
+  expect(first == nil, "two on their way, the farther one by turns of " .. turn .. ": waited for", tostring(first))
+end
 -- Alone, the four 311 yards off and not coming (Ouldan, the Slave Pens, 2026-12-26 14:06:41):
 -- by a whole way nobody watches, or not at all, and then all of us out.
 local function far_off() return 311 end
