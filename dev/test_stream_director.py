@@ -460,6 +460,13 @@ people[3].update(dead="yes")
 d.learn(people, 724)
 assert d.hints()["over"] == "R3 has fallen"
 assert d.hints()["first"] is None
+# The studio has no character in it and is not over for that: this sent the director away from it after 15 seconds (30 December).
+d.look_on(["studio"], {"studio": {"here": True}})
+assert d.hints()["over"] == "" and d.hints()["on"] == [] and d.hints()["next"]
+d.look_on([], {"studio": {"here": True}})
+assert d.hints()["over"] == "nobody is in the picture"
+d.look_on(["R3", "studio"], {"studio": {"here": True}})
+assert d.hints()["over"] == "R3 has fallen"
 # Five of one party are on air, on every client there is: the hints name the best elsewhere, and which of the five to take alone first.
 walk = [one("W%s" % c, 450 + i, map=36, x=i, target=MOB(77, 1), group="w", scene="w", scene_kind="dungeon") for i, c in enumerate("abcde")]
 d = sd.Director(sd.Places("/nowhere"))

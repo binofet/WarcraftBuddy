@@ -348,6 +348,7 @@ class Director:
     def __init__(self, places):
         self.places, self.deeds, self.rank = places, Deeds(), cr.Rank()
         self.on = None                                     # the View on air
+        self.set_piece = False                             # while another directs: the studio is on air, a picture with no character of ours in it
         self.since = self.look = 0.0
         self.next = None
         self.layouts, self.scenes = {}, {}                 # when each was last on air
@@ -852,8 +853,10 @@ class Director:
             self.visit, f.began = None, None               # nothing to see there now: the world goes on
 
     # while somebody else directs
-    def look_on(self, names):
-        """What is on air by another's choice: this counts it as shown and goes on from it when the seat is free."""
+    def look_on(self, names, fixed=()):
+        """What is on air by another's choice: this counts it as shown and goes on from it when the seat is free.
+        fixed: the switcher's sources that are no characters, as the studio."""
+        self.set_piece = any(n in fixed for n in names)
         names = tuple(n for n in dict.fromkeys(names) if n in self.by)
         if self.visit:
             self.leave()
@@ -871,7 +874,7 @@ class Director:
         alone = self.views() if full else []
         v = [x for x in self.views(full) if not full or not set(x.names) <= set(self.on.names)][:SETTINGS.get("seat", {}).get("hints", 3)]
         return dict(first=dict(layout="one", names=alone[0].names, why="everybody else can only be loaded once fewer are on air") if alone else None,
-                    at=round(self.now, 1), on=list(self.on.names) if self.on else [], over=self.spoiled() if self.on else "nobody is in the picture",
+                    at=round(self.now, 1), on=list(self.on.names) if self.on else [], over=self.spoiled() if self.on else "" if self.set_piece else "nobody is in the picture",
                     next=[dict(layout=SETTINGS.get("stage", {}).get("layouts", {}).get(x.kind + " " + x.layout) or SETTINGS.get("stage", {}).get("layouts", {}).get(x.layout, x.layout),
                                names=x.names, header=self.title(x), why=self.sentence(x)) for x in v],
                     focus=[dict(title=f.title, why=f.why, seconds=round(f.hot - self.now)) for f in self.focuses.values() if f.members and f.hot > self.now])
@@ -1268,7 +1271,7 @@ def main():
                     if has != "mine" and stage:
                         stage.cut_now = None               # whoever has the picture may have set another transition: ours is told anew
                     if has == "taken":
-                        d.look_on(switcher.names())
+                        d.look_on(switcher.names(), switcher.state.get("fixed") or ())
                         if a.hints and looks > 4:
                             with open(a.hints + ".new", "w") as f:
                                 json.dump(d.hints(), f)
