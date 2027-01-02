@@ -426,6 +426,11 @@ end
 
 local function set_phase(obs, phase)
   if memory.phase ~= phase then
+    if include("raid/begun").holds(obs, here.stops and here.stops[memory.stop or 0], phase,
+         { is_boss = is_boss, ours = function(guid) return allies.find(obs, guid) ~= nil end }) then
+      if memory.phase == "fight" then return end
+      phase = "fight"
+    end
     memory.phase, memory.since, memory.changed = phase, obs.tick, true
     say(obs, "phase " .. phase)
   end

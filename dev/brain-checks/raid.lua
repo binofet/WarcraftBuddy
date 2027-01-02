@@ -6042,6 +6042,24 @@ do
   expect(walked == 2 and swung > 0, "struck on a walk a rule ordered: he strikes back", walked .. " " .. swung)
   wb.attack = attack
 end
+-- The leader believes that nothing has begun, far inside, and his boss is on another tank: no order to gather at the door.
+start("Maldan", 1, { "Defensive Stance" })
+do
+  data = include("data")
+  on_input("raid first")
+  local him, group = foe(1, "m6", 300000, data.instances.mc.stops[1].boss), wb.group
+  for _, s in ipairs(data.instances.mc.stops) do if s.boss > 0 then him.entry = s.boss break end end
+  members = { { guid = "m6", name = "Vendan" } }
+  wb.group = function() return { { name = "Vendan", guid = "m6" } } end
+  local roster, asked = wb.roster, {}
+  wb.roster = function() return { raid = true, members = { { guid = "m6", name = "Vendan", in_view = true, distance = 5, class = 1, health = 9, max_health = 9, x = 1, y = 1, z = -180 } } } end
+  memory.phase, memory.begun, memory.run = "fight", nil, { n = 1, at = 1 }
+  local holds = include("raid/begun").holds
+  include("raid/begun").holds = function(...) local r = holds(...) asked[#asked + 1] = { select(3, ...), r } return r end
+  decide(look(1, 1, { map = 409, x = 5000, y = -900, in_combat = true, units = { him } }))
+  expect(#asked > 0 and asked[#asked][1] == "door" and memory.phase == "fight", "his boss on Vendan: no gathering at the door", #asked .. " " .. tostring(memory.phase))
+  wb.group, wb.roster = group, roster
+end
 -- Nefarian's call makes a totem by a healer, 25 yards off: a rogue stays on him, a hunter takes it.
 for _, who in ipairs({ { "Ventok", 4, 11583 }, { "Malbel", 3, 14664 } }) do
   follower(who[1], who[2], {})
